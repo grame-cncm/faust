@@ -134,48 +134,51 @@
      ENVIRONMENT = 350,
      WAVEFORM = 351,
      ROUTE = 352,
-     ENABLE = 353,
-     CONTROL = 354,
-     IPAR = 355,
-     ISEQ = 356,
-     ISUM = 357,
-     IPROD = 358,
-     INPUTS = 359,
-     OUTPUTS = 360,
-     STRING = 361,
-     FSTRING = 362,
-     IDENT = 363,
-     EXTRA = 364,
-     DECLARE = 365,
-     CASE = 366,
-     ARROW = 367,
-     ASSERTBOUNDS = 368,
-     LOWEST = 369,
-     HIGHEST = 370,
-     FLOATMODE = 371,
-     DOUBLEMODE = 372,
-     QUADMODE = 373,
-     FIXEDPOINTMODE = 374,
-     BDOC = 375,
-     EDOC = 376,
-     BEQN = 377,
-     EEQN = 378,
-     BDGM = 379,
-     EDGM = 380,
-     BLST = 381,
-     ELST = 382,
-     BMETADATA = 383,
-     EMETADATA = 384,
-     DOCCHAR = 385,
-     NOTICE = 386,
-     LISTING = 387,
-     LSTTRUE = 388,
-     LSTFALSE = 389,
-     LSTDEPENDENCIES = 390,
-     LSTMDOCTAGS = 391,
-     LSTDISTRIBUTED = 392,
-     LSTEQ = 393,
-     LSTQ = 394
+     ONDEMAND = 353,
+     UPSAMPLING = 354,
+     DOWNSAMPLING = 355,
+     ENABLE = 356,
+     CONTROL = 357,
+     IPAR = 358,
+     ISEQ = 359,
+     ISUM = 360,
+     IPROD = 361,
+     INPUTS = 362,
+     OUTPUTS = 363,
+     STRING = 364,
+     FSTRING = 365,
+     IDENT = 366,
+     EXTRA = 367,
+     DECLARE = 368,
+     CASE = 369,
+     ARROW = 370,
+     ASSERTBOUNDS = 371,
+     LOWEST = 372,
+     HIGHEST = 373,
+     FLOATMODE = 374,
+     DOUBLEMODE = 375,
+     QUADMODE = 376,
+     FIXEDPOINTMODE = 377,
+     BDOC = 378,
+     EDOC = 379,
+     BEQN = 380,
+     EEQN = 381,
+     BDGM = 382,
+     EDGM = 383,
+     BLST = 384,
+     ELST = 385,
+     BMETADATA = 386,
+     EMETADATA = 387,
+     DOCCHAR = 388,
+     NOTICE = 389,
+     LISTING = 390,
+     LSTTRUE = 391,
+     LSTFALSE = 392,
+     LSTDEPENDENCIES = 393,
+     LSTMDOCTAGS = 394,
+     LSTDISTRIBUTED = 395,
+     LSTEQ = 396,
+     LSTQ = 397
    };
 #endif
 /* Tokens.  */
@@ -274,48 +277,51 @@
 #define ENVIRONMENT 350
 #define WAVEFORM 351
 #define ROUTE 352
-#define ENABLE 353
-#define CONTROL 354
-#define IPAR 355
-#define ISEQ 356
-#define ISUM 357
-#define IPROD 358
-#define INPUTS 359
-#define OUTPUTS 360
-#define STRING 361
-#define FSTRING 362
-#define IDENT 363
-#define EXTRA 364
-#define DECLARE 365
-#define CASE 366
-#define ARROW 367
-#define ASSERTBOUNDS 368
-#define LOWEST 369
-#define HIGHEST 370
-#define FLOATMODE 371
-#define DOUBLEMODE 372
-#define QUADMODE 373
-#define FIXEDPOINTMODE 374
-#define BDOC 375
-#define EDOC 376
-#define BEQN 377
-#define EEQN 378
-#define BDGM 379
-#define EDGM 380
-#define BLST 381
-#define ELST 382
-#define BMETADATA 383
-#define EMETADATA 384
-#define DOCCHAR 385
-#define NOTICE 386
-#define LISTING 387
-#define LSTTRUE 388
-#define LSTFALSE 389
-#define LSTDEPENDENCIES 390
-#define LSTMDOCTAGS 391
-#define LSTDISTRIBUTED 392
-#define LSTEQ 393
-#define LSTQ 394
+#define ONDEMAND 353
+#define UPSAMPLING 354
+#define DOWNSAMPLING 355
+#define ENABLE 356
+#define CONTROL 357
+#define IPAR 358
+#define ISEQ 359
+#define ISUM 360
+#define IPROD 361
+#define INPUTS 362
+#define OUTPUTS 363
+#define STRING 364
+#define FSTRING 365
+#define IDENT 366
+#define EXTRA 367
+#define DECLARE 368
+#define CASE 369
+#define ARROW 370
+#define ASSERTBOUNDS 371
+#define LOWEST 372
+#define HIGHEST 373
+#define FLOATMODE 374
+#define DOUBLEMODE 375
+#define QUADMODE 376
+#define FIXEDPOINTMODE 377
+#define BDOC 378
+#define EDOC 379
+#define BEQN 380
+#define EEQN 381
+#define BDGM 382
+#define EDGM 383
+#define BLST 384
+#define ELST 385
+#define BMETADATA 386
+#define EMETADATA 387
+#define DOCCHAR 388
+#define NOTICE 389
+#define LISTING 390
+#define LSTTRUE 391
+#define LSTFALSE 392
+#define LSTDEPENDENCIES 393
+#define LSTMDOCTAGS 394
+#define LSTDISTRIBUTED 395
+#define LSTEQ 396
+#define LSTQ 397
 
 
 
@@ -331,7 +337,7 @@ typedef union YYSTYPE
     int numvariant;
 }
 /* Line 1529 of yacc.c.  */
-#line 335 "faustparser.hpp"
+#line 341 "faustparser.hpp"
 	YYSTYPE;
 # define yystype YYSTYPE /* obsolescent; will be withdrawn */
 # define YYSTYPE_IS_DECLARED 1
