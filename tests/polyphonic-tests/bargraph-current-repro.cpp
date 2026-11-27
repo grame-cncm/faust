@@ -104,13 +104,16 @@ class BargraphUI : public GenericUI {
 
 int main()
 {
-    mydsp_poly poly(new bargraph_tone(), 2, true, true);
-    poly.init(48000);
-
     // This is the path used by the Max external: MIDI is delivered through
-    // a midi_interface that has registered the polyphonic DSP.
+    // a midi_interface that has registered the polyphonic DSP. The handler
+    // and the MidiUI are declared first so that they outlive the DSP, whose
+    // destructor unregisters from the MidiUI (as the architectures do:
+    // the DSP is deleted before its MidiUI).
     midi_handler midi_handler;
     MidiUI midi_ui(&midi_handler);
+
+    mydsp_poly poly(new bargraph_tone(), 2, true, true);
+    poly.init(48000);
     poly.buildUserInterface(&midi_ui);
 
     BargraphUI ui;
