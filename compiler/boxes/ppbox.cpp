@@ -40,7 +40,7 @@ const char* prim0name(Tree (*ptr)())
 
 const char* prim1name(Tree (*ptr)(Tree))
 {
-    if (ptr == sigDelay1) {
+    if (ptr == primDelay1) {
         return "mem";
     }
     if (ptr == sigIntCast) {
@@ -115,10 +115,10 @@ const char* prim2name(Tree (*ptr)(Tree, Tree))
         return "!=";
     }
 
-    if (ptr == sigDelay) {
+    if (ptr == primDelay) {
         return "@";
     }
-    if (ptr == sigPrefix) {
+    if (ptr == primPrefix) {
         return "prefix";
     }
     if (ptr == sigAttach) {

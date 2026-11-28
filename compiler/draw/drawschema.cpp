@@ -710,7 +710,9 @@ static schema* generateInsideSchema(Tree t, const StepContext* ctx)
             Tree    slotenv2 = lift(ctx->fSlotEnv);
             siglist l0(in2);
             for (int k = 0; k < in2; k++) {
-                l0[k] = sigDelay1(sigProj(k, ref(1)));
+                Tree clk = clkSamples();
+                Tree y   = sigProj(k, ref(1));
+                l0[k]    = sigDelay1(clk, y);
             }
             siglist l1 = propagate(slotenv2, ctx->fPath, b, l0);
             siglist la = l1;

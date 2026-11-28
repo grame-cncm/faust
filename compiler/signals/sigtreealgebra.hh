@@ -24,6 +24,7 @@
 #include "sigs-export.hh"
 #include "sigs-state.hh"
 #include "signalAlgebra.hh"
+#include "sigclock.hh"
 
 /**
  * THE INITIAL ALGEBRA: the interpretation whose carrier is the signal tree itself.
@@ -99,9 +100,19 @@ class SIGS_API TreeAlgebra : public SignalDispatch<Tree> {
     Tree Control(const Tree& x, const Tree& y) const override { return tree(sigs::g.SIGCONTROL, x, y); }
 
     //--- time and memory --------------------------------------------------------------
-    Tree Mem(const Tree& x) const override { return tree(sigs::g.SIGDELAY1, x); }
-    Tree Delay(const Tree& x, const Tree& n) const override { return tree(sigs::g.SIGDELAY, x, n); }
-    Tree Prefix(const Tree& x, const Tree& y) const override { return tree(sigs::g.SIGPREFIX, x, y); }
+    // the clock is the first branch of an operation that counts time
+    Tree Mem(const Clock<Tree>& clk, const Tree& x) const override
+    {
+        return tree(sigs::g.SIGDELAY1, clkTree(clk), x);
+    }
+    Tree Delay(const Clock<Tree>& clk, const Tree& x, const Tree& n) const override
+    {
+        return tree(sigs::g.SIGDELAY, clkTree(clk), x, n);
+    }
+    Tree Prefix(const Clock<Tree>& clk, const Tree& x, const Tree& y) const override
+    {
+        return tree(sigs::g.SIGPREFIX, clkTree(clk), x, y);
+    }
 
     //--- casts ------------------------------------------------------------------------
     Tree IntCast(const Tree& x) const override { return tree(sigs::g.SIGINTCAST, x); }

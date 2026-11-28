@@ -779,7 +779,7 @@ class AffineOps : public Base {
     }
 
     // Public API: enclose Mem over the horizon, retaining possible invalidity.
-    AffItv Mem(const AffItv& x) const override
+    AffItv Mem(const Clock<AffItv>&, const AffItv& x) const override
     {
         return ftz(numericMem(x).withInvalid(x.mayBeInvalid));
     }
@@ -787,13 +787,13 @@ class AffineOps : public Base {
     // Public API: enclose Delay after int32 conversion of the sample count.
     // Exactly zero preserves every coefficient; possibly positive counts include
     // initial zero. Retain invalidity of either operand and the delay domain.
-    AffItv Delay(const AffItv& x, const AffItv& n) const override
+    AffItv Delay(const Clock<AffItv>&, const AffItv& x, const AffItv& n) const override
     {
         return ftz(numericDelay(x, n).withInvalid(detail::delayInvalid(toItv(x, fT), toItv(n, fT))));
     }
 
     // Public API: enclose Prefix over the horizon, retaining possible invalidity.
-    AffItv Prefix(const AffItv& x, const AffItv& y) const override
+    AffItv Prefix(const Clock<AffItv>&, const AffItv& x, const AffItv& y) const override
     {
         return ftz(numericPrefix(x, y).withInvalid(x.mayBeInvalid || y.mayBeInvalid));
     }
@@ -1117,7 +1117,7 @@ class AffineOps : public Base {
             real             = real || ck.lsb < 0;
             // a null coefficient adds nothing, unless it moves past the horizon
             if (!ck.isEmpty() && !ck.moving() && ck.a0 == 0 && ck.b0 == 0 && !ck.mayBeInvalid) continue;
-            AffItv term = (k == 0) ? this->Mul(ck, x) : this->Mul(ck, this->Delay(x, this->IntNum(int(k))));
+            AffItv term = (k == 0) ? this->Mul(ck, x) : this->Mul(ck, this->Delay(Clock<AffItv>(), x, this->IntNum(int(k))));
             acc         = first ? term : this->Add(acc, term);
             overflow    = overflow || term.mayOverflow || acc.mayOverflow;
             first       = false;

@@ -166,7 +166,7 @@ Tree SignalRetimer::transformation(Tree sig)
         return res;
     } else if (isSigDelay1(sig, x)) {
         Tree v       = self(x);
-        Tree res     = sigRegister(1, sigDelay1(v));
+        Tree res     = sigRegister(1, sigDelay1(sigClock(sig), v));
         fTiming[res] = fTiming[v] + 1;
         return res;
     } else if (isSigDelay(sig, x, y)) {
@@ -175,7 +175,7 @@ Tree SignalRetimer::transformation(Tree sig)
         int  tm  = std::max(fTiming[v], fTiming[w]);
         Tree rv  = addRegisters(v, tm - fTiming[v]);
         Tree rw  = addRegisters(w, tm - fTiming[w]);
-        Tree res = sigRegister(1, sigDelay(rv, rw));
+        Tree res = sigRegister(1, sigDelay(sigClock(sig), rv, rw));
         fTiming[res] = tm + 1;
         return res;
     } else if (isSigPrefix(sig, x, y)) {
@@ -184,7 +184,7 @@ Tree SignalRetimer::transformation(Tree sig)
         int  tm  = std::max(fTiming[x2], fTiming[y2]);
         Tree rx  = addRegisters(x2, tm - fTiming[x2]);
         Tree ry  = addRegisters(y2, tm - fTiming[y2]);
-        Tree res = sigRegister(1, sigPrefix(rx, ry));
+        Tree res = sigRegister(1, sigPrefix(sigClock(sig), rx, ry));
         fTiming[res] = tm + 1;
         return res;
     } else if (isSigBinOp(sig, &i, x, y)) {

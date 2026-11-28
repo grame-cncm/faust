@@ -101,7 +101,7 @@ Tree delaySigFIR(Tree s1, Tree s2)
             return s1;
         }
     } else {
-        return sigDelay(s1, s2);
+        return sigDelay(clkPending(), s1, s2);
     }
 }
 
@@ -576,7 +576,10 @@ Tree convertFIR2Sig(Tree sig)
                 if (i == 1) {
                     r = sigAdd(r, sigMul(c, s));  // no delay for the first coefficient
                 } else {
-                    r = sigAdd(r, sigMul(c, sigDelay(s, sigInt(i - 1))));
+                    Tree clk = clkPending();
+                    Tree amt = sigInt(i - 1);
+                    Tree tap = sigDelay(clk, s, amt);
+                    r        = sigAdd(r, sigMul(c, tap));
                 }
             }
         }

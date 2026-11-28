@@ -279,9 +279,11 @@ class StepSignalPrefix : public SignalIdentity {
    protected:
     virtual Tree transformation(Tree sig)
     {
-        Tree x, y;
-        if (isSigPrefix(sig, x, y)) {
-            return sigPrefix(self(x), sigDelay1(self(y)));
+        Tree clk, x, y;
+        if (isSigPrefix(sig, clk, x, y)) {
+            Tree x2 = self(x);
+            Tree y2 = sigDelay1(clk, self(y));
+            return sigPrefix(clk, x2, y2);
         } else {
             return SignalIdentity::transformation(sig);
         }

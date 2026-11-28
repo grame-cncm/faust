@@ -84,9 +84,9 @@ Tree normalizeAddTerm(Tree t)
  * \param s the term to be delayed by 1 sample
  * \return the normalized term
  */
-Tree normalizeDelay1Term(Tree s)
+Tree normalizeDelay1Term(Tree clk, Tree s)
 {
-    return normalizeDelayTerm(s, tree(1));
+    return normalizeDelayTerm(clk, s, tree(1));
 }
 
 /**
@@ -96,7 +96,7 @@ Tree normalizeDelay1Term(Tree s)
  *     	0@d -> 0
  *     	(k*s)@d -> k*(s@d)
  *		(s/k)@d -> (s@d)/k
- * 		(s@n)@m -> s@(n+m) and n is constant
+ * 		(s@n)@m -> s@(n+m) and n is constant, the two delays on the same clock
  * Note that the same rules can't be applied to
  * + and - because the value of the first d samples
  * would be wrong.
@@ -104,14 +104,14 @@ Tree normalizeDelay1Term(Tree s)
  * \param d the value of the delay
  * \return the normalized term
  */
-Tree normalizeDelayTerm(Tree s, Tree d)
+Tree normalizeDelayTerm(Tree clk, Tree s, Tree d)
 {
     Tree x, y, r;
     int  i;
 
     if (isZero(d)) {
         if (isProj(s, &i, r)) {
-            return sigDelay(s, d);
+            return sigDelay(clk, s, d);
         } else {
             return s;
         }
@@ -121,11 +121,11 @@ Tree normalizeDelayTerm(Tree s, Tree d)
 
     } else if (isSigMul(s, x, y)) {
         if (sigs::sigOrder(x) < 2) {
-            return /*simplify*/ (sigMul(x, normalizeDelayTerm(y, d)));
+            return /*simplify*/ (sigMul(x, normalizeDelayTerm(clk, y, d)));
         } else if (sigs::sigOrder(y) < 2) {
-            return /*simplify*/ (sigMul(y, normalizeDelayTerm(x, d)));
+            return /*simplify*/ (sigMul(y, normalizeDelayTerm(clk, x, d)));
         } else {
-            return sigDelay(s, d);
+            return sigDelay(clk, s, d);
         }
 
     } else if (tvec fs; isSigProd(s, fs)) {
@@ -139,40 +139,41 @@ Tree normalizeDelayTerm(Tree s, Tree d)
             }
         }
         if (n > 1) {
-            return sigDelay(s, d);
+            return sigDelay(clk, s, d);
         }
         if (j < 0) {
             j = int(fs.size()) - 1;
         }
         tvec ds = fs;
-        ds[j]   = normalizeDelayTerm(fs[j], d);
+        ds[j]   = normalizeDelayTerm(clk, fs[j], d);
         return sigProd(ds);
 
     } else if (isSigNeg(s, x)) {
         // (-x)@d -> -(x@d)
-        return sigNeg(normalizeDelayTerm(x, d));
+        return sigNeg(normalizeDelayTerm(clk, x, d));
 
     } else if (isSigDiv(s, x, y)) {
         if (sigs::sigOrder(y) < 2) {
-            return /*simplify*/ (sigDiv(normalizeDelayTerm(x, d), y));
+            return /*simplify*/ (sigDiv(normalizeDelayTerm(clk, x, d), y));
         } else {
-            return sigDelay(s, d);
+            return sigDelay(clk, s, d);
         }
 
-    } else if (isSigDelay(s, x, y)) {
-        if (sigs::sigOrder(y) < 2) {
+    } else if (Tree inner; isSigDelay(s, inner, x, y)) {
+        // two delays merge when they count on the same clock
+        if (inner == clk && sigs::sigOrder(y) < 2) {
             // (x@n)@m = x@(n+m) when n is constant
             // Local fold only : d and y are already simplified, and a full
             // simplify() here would be a transformation inside a transformation
             // (re-entrant driver on a freshly built tree -- the duplication bug
             // fixed structurally in tlib 89742b3 ; the neighbouring commented
             // /*simplify*/ calls show the same doctrine applied historically).
-            return normalizeDelayTerm(x, simplifyExpression(sigAdd(d, y)));
+            return normalizeDelayTerm(clk, x, simplifyExpression(sigAdd(d, y)));
         } else {
-            return sigDelay(s, d);
+            return sigDelay(clk, s, d);
         }
 
     } else {
-        return sigDelay(s, d);
+        return sigDelay(clk, s, d);
     }
 }

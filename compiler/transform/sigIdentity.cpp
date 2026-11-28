@@ -49,6 +49,16 @@ void SignalIdentity::traceExit(Tree t, Tree r)
          << endl;
 }
 
+Tree SignalIdentity::selfClock(Tree clk)
+{
+    Tree p, r;
+    if (isClkDerive(clk, p, r)) {
+        Tree p2 = selfClock(p);
+        return clkDerive(p2, self(r));
+    }
+    return clk;
+}
+
 Tree SignalIdentity::transformation(Tree sig)
 {
     int     i;
@@ -75,11 +85,16 @@ Tree SignalIdentity::transformation(Tree sig)
     } else if (isSigOutput(sig, &i, x)) {
         return sigOutput(i, self(x));
     } else if (isSigDelay1(sig, x)) {
-        return sigDelay1(self(x));
+        Tree clk = selfClock(sigClock(sig));
+        return sigDelay1(clk, self(x));
     } else if (isSigDelay(sig, x, y)) {
-        return sigDelay(self(x), self(y));
+        Tree clk = selfClock(sigClock(sig));
+        Tree x2  = self(x);
+        return sigDelay(clk, x2, self(y));
     } else if (isSigPrefix(sig, x, y)) {
-        return sigPrefix(self(x), self(y));
+        Tree clk = selfClock(sigClock(sig));
+        Tree x2  = self(x);
+        return sigPrefix(clk, x2, self(y));
     } else if (isSigBinOp(sig, &i, x, y)) {
         return sigBinOp(i, self(x), self(y));
     }

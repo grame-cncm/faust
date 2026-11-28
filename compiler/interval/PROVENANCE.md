@@ -11,3 +11,14 @@ directories `interval/` and `FaustAlgebra/` of the interval library :
 
 A change is made and tested there first, then copied here ; this file names the commit the
 copy was taken from, and changes with every copy.
+
+## Changes made in this branch
+
+This prototype of the clock calculus changes the copy in place ; the changes are to be
+brought back to the library when the calculus is settled.
+
+- `FaustAlgebra/Clock.hh` is new : a clock, as an algebra receives it.
+- `Mem`, `Delay` and `Prefix` take the clock on which their instants are counted as their
+  first operand (`FaustAlgebra.hh`, `FaustCoreAlgebra.hh`), and the interval algebras
+  follow (`interval_algebra.hh`, `intervalValidity.cpp`, `intervalKernel.cpp`,
+  `affine_ops.hh`). They do not read it yet.

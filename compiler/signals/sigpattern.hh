@@ -285,15 +285,28 @@ template <class X, class Y> inline auto Or  (X x, Y y) { return binop(kOR,   std
 template <class X, class Y> inline auto Xor (X x, Y y) { return binop(kXOR,  std::move(x), std::move(y)); }
 // clang-format on
 
+// An operation that counts time carries its clock as its first branch. The patterns
+// with a clock bind or test it ; those without accept any clock, for a reading that
+// does not depend on it.
+template <class K, class X>
+inline auto Mem(K clk, X x)
+{
+    return node(Node(sigs::g.SIGDELAY1), std::move(clk), std::move(x));
+}
 template <class X>
 inline auto Mem(X x)
 {
-    return node(Node(sigs::g.SIGDELAY1), std::move(x));
+    return Mem(any(), std::move(x));
+}
+template <class K, class X, class N>
+inline auto Delay(K clk, X x, N n)
+{
+    return node(Node(sigs::g.SIGDELAY), std::move(clk), std::move(x), std::move(n));
 }
 template <class X, class N>
 inline auto Delay(X x, N n)
 {
-    return node(Node(sigs::g.SIGDELAY), std::move(x), std::move(n));
+    return Delay(any(), std::move(x), std::move(n));
 }
 template <class X>
 inline auto IntCast(X x)
@@ -350,10 +363,15 @@ inline auto Output(C chan, X x)
 {
     return node(Node(sigs::g.SIGOUTPUT), std::move(chan), std::move(x));
 }
+template <class K, class X, class Y>
+inline auto Prefix(K clk, X x, Y y)
+{
+    return node(Node(sigs::g.SIGPREFIX), std::move(clk), std::move(x), std::move(y));
+}
 template <class X, class Y>
 inline auto Prefix(X x, Y y)
 {
-    return node(Node(sigs::g.SIGPREFIX), std::move(x), std::move(y));
+    return Prefix(any(), std::move(x), std::move(y));
 }
 template <class X>
 inline auto Gen(X x)

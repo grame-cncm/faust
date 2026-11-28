@@ -193,9 +193,9 @@ class NatureAlgebra : public SignalAlgebra<int> {
     int Select2(const int&, const int& x, const int& y) const override { return x | y; }
 
     //--- delays: the delay AMOUNT does not contribute its nature
-    int Mem(const int& x) const override { return x; }
-    int Delay(const int& x, const int&) const override { return x; }
-    int Prefix(const int& x, const int& y) const override { return x | y; }
+    int Mem(const Clock<int>&, const int& x) const override { return x; }
+    int Delay(const Clock<int>&, const int& x, const int&) const override { return x; }
+    int Prefix(const Clock<int>&, const int& x, const int& y) const override { return x | y; }
     int AssertBounds(const int&, const int&, const int& x) const override { return x; }
 
     //--- tables. A table node carries the nature of its CONTENT, which is what a read
@@ -364,9 +364,9 @@ class VariabilityAlgebra : public SignalAlgebra<int> {
     }
 
     //--- delays are what makes a signal sample-rate
-    int Mem(const int&) const override { return kSamp; }
-    int Delay(const int&, const int&) const override { return kSamp; }
-    int Prefix(const int&, const int&) const override { return kSamp; }
+    int Mem(const Clock<int>&, const int&) const override { return kSamp; }
+    int Delay(const Clock<int>&, const int&, const int&) const override { return kSamp; }
+    int Prefix(const Clock<int>&, const int&, const int&) const override { return kSamp; }
     int AssertBounds(const int&, const int&, const int& x) const override { return x; }
 
     //--- tables. A read-only table is built once, so it RESETS variability to kKonst
@@ -525,9 +525,9 @@ class ComputabilityAlgebra : public SignalAlgebra<int> {
     }
 
     // a delay does not change WHEN a value can be computed, only how fast it changes
-    int Mem(const int& x) const override { return x; }
-    int Delay(const int& x, const int& n) const override { return x | n; }  // n consulted
-    int Prefix(const int& x, const int& y) const override { return x | y; }
+    int Mem(const Clock<int>&, const int& x) const override { return x; }
+    int Delay(const Clock<int>&, const int& x, const int& n) const override { return x | n; }  // n consulted
+    int Prefix(const Clock<int>&, const int& x, const int& y) const override { return x | y; }
     int AssertBounds(const int&, const int&, const int& x) const override { return x; }
 
     // a table is filled at init, a floor its content cannot lower
@@ -690,9 +690,9 @@ class VectorabilityAlgebra : public SignalAlgebra<int> {
         return sel | x | y;
     }
 
-    int Mem(const int& x) const override { return x; }
-    int Delay(const int& x, const int& n) const override { return x | n; }  // n consulted
-    int Prefix(const int& x, const int& y) const override { return x | y; }
+    int Mem(const Clock<int>&, const int& x) const override { return x; }
+    int Delay(const Clock<int>&, const int& x, const int& n) const override { return x | n; }  // n consulted
+    int Prefix(const Clock<int>&, const int& x, const int& y) const override { return x | y; }
     int AssertBounds(const int&, const int&, const int& x) const override { return x; }
 
     int Table(const int&, const int&) const override { return kVect; }
@@ -847,9 +847,9 @@ class BooleanAlgebra : public SignalAlgebra<int> {
     //--- selection: like nature, the SELECTOR is excluded
     int Select2(const int&, const int& x, const int& y) const override { return x | y; }
 
-    int Mem(const int& x) const override { return x; }
-    int Delay(const int& x, const int&) const override { return x; }
-    int Prefix(const int& x, const int& y) const override { return x | y; }
+    int Mem(const Clock<int>&, const int& x) const override { return x; }
+    int Delay(const Clock<int>&, const int& x, const int&) const override { return x; }
+    int Prefix(const Clock<int>&, const int& x, const int& y) const override { return x | y; }
     int AssertBounds(const int&, const int&, const int& x) const override { return x; }
 
     int Table(const int&, const int& content) const override { return content; }

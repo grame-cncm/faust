@@ -21,6 +21,8 @@
 #include <string>
 #include <vector>
 
+#include "Clock.hh"
+
 //=====================================================================================================================
 // The operations shared by the two languages of the compiler : the normal form, whose
 // signature is FaustAlgebra, and the computation form, whose signature is ComputeAlgebra.
@@ -138,7 +140,7 @@ class FaustCoreAlgebra
 
     // x at the first sample, then y one sample late : a state of one sample, held by the
     // node itself
-    virtual T Prefix(const T& x, const T& y) const = 0;
+    virtual T Prefix(const Clock<T>& clk, const T& x, const T& y) const = 0;
 
     // Tables and SoundFiles
     // Bounds refine numeric values but must still be visible to analyses that

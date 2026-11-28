@@ -79,7 +79,9 @@ class ConstantPropagationAlgebra final : public TransformAlgebra {
         // The backends expect no nested delay and no x@0.
         Tree x, d;
         if (r.out != orig && isSigDelay(r.out, x, d)) {
-            return o(normalizeDelayTerm(x, d));
+            // the delay counts on its clock, taken from the rebuilt side
+            Tree clk = sigClock(r.out);
+            return o(normalizeDelayTerm(clk, x, d));
         }
         if (Tree b = selectedBranch(r.out)) return o(b);
         return o(numericFrame(r.out));

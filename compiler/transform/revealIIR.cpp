@@ -782,7 +782,9 @@ static bool isMaxBound(Tree t, Tree& u)
 // the normal form of x@1 - x
 static Tree backwardDifference(Tree x)
 {
-    Tree x1 = sigDelay(x, sigInt(1));
+    Tree clk = clkPending();
+    Tree one = sigInt(1);
+    Tree x1  = sigDelay(clk, x, one);
     Tree dx = sigSub(x1, x);
     return simplify(dx);
 }

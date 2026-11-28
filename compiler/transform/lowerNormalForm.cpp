@@ -54,7 +54,9 @@ class SignalLowering : public SignalIdentity {
         Tree y   = sigProj(0, ref(var));
         Tree d   = def(y);
         rec(var, list1(d));
-        return sigDelay(y, sigInt(0));
+        Tree clk  = clkPending();
+        Tree zero = sigInt(0);
+        return sigDelay(clk, y, zero);
     }
 
     Tree transformation(Tree sig) override
@@ -112,7 +114,12 @@ class SignalLowering : public SignalIdentity {
                     continue;
                 }
                 Tree c   = self(cs[k]);
-                Tree tap = (k == 1 && !proj) ? x : sigDelay(x, sigInt(int(k) - 1));
+                Tree tap = x;
+                if (k != 1 || proj) {
+                    Tree clk = clkPending();
+                    Tree amt = sigInt(int(k) - 1);
+                    tap      = sigDelay(clk, x, amt);
+                }
                 Tree term = isOne(c) ? tap : sigMul(c, tap);
                 acc       = (acc == nullptr) ? term : sigAdd(acc, term);
             }
@@ -131,7 +138,9 @@ class SignalLowering : public SignalIdentity {
                     if (isZero(c[k])) {
                         continue;
                     }
-                    Tree tap  = sigDelay(y, sigInt(int(k) + 1));
+                    Tree clk  = clkPending();
+                    Tree amt  = sigInt(int(k) + 1);
+                    Tree tap  = sigDelay(clk, y, amt);
                     Tree term = isOne(c[k]) ? tap : sigMul(c[k], tap);
                     acc       = sigAdd(acc, term);
                 }
@@ -143,7 +152,9 @@ class SignalLowering : public SignalIdentity {
             Tree x = self(tx);
             Tree p = self(tp);
             return recursion([&](Tree y) {
-                Tree prev = sigDelay(y, sigInt(1));
+                Tree clk  = clkPending();
+                Tree one  = sigInt(1);
+                Tree prev = sigDelay(clk, y, one);
                 Tree dif  = sigSub(prev, x);
                 return sigAdd(x, sigMul(p, dif));
             });

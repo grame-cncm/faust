@@ -152,7 +152,9 @@ static Tree delayCoef(Tree c, int d)
         return c;  // no need to delay constant real coefficients
     }
     // non constant coefficients need to be delayed
-    return sigDelay(c, sigInt(d));
+    Tree clk = clkPending();
+    Tree amt = sigInt(d);
+    return sigDelay(clk, c, amt);
 }
 
 //-------------------------------------------------------------------------
@@ -225,7 +227,7 @@ Tree delaySigIIR_real(Tree rt, Tree x, Tree y)
             return ::nil();  // can't be expressed as an IIR
         }
     }
-    return sigDelay(x, y);  // x and y are not concerned IIR, normal delay
+    return sigDelay(clkPending(), x, y);  // x and y are not concerned IIR, normal delay
 }
 
 Tree delaySigIIR(Tree rt, Tree x, Tree y)

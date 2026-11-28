@@ -19,6 +19,7 @@
 
 #include <vector>
 
+#include "Clock.hh"
 #include "FaustCoreAlgebra.hh"
 
 //=====================================================================================================================
@@ -75,9 +76,13 @@ class FaustAlgebra : public FaustCoreAlgebra<T>
     virtual T Fir(const T& x, const std::vector<T>& coefs) const = 0;
     virtual T Irm(const T& x, const T& c) const                  = 0;
 
-    // Delays
-    virtual T Mem(const T& x) const               = 0;
-    virtual T Delay(const T& x, const T& y) const = 0;
+    // Delays. An operation that counts time carries its clock : the clock on which its
+    // instants are counted, that does not follow from its operands (a constant delayed in a
+    // region is on the clock of the region, not on the root clock of the constant).
+    //   Mem(clk, x)      = x(n - 1), n an instant of clk
+    //   Delay(clk, x, y) = x(n - y(n))
+    virtual T Mem(const Clock<T>& clk, const T& x) const               = 0;
+    virtual T Delay(const Clock<T>& clk, const T& x, const T& y) const = 0;
 
    protected:
     //--------------------------------------------------------------------------------

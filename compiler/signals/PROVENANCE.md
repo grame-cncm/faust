@@ -11,3 +11,13 @@ library, except `simplify.hh`, which the compiler takes from `compiler/normalize
 
 A change is made and tested there first, then copied here ; this file names the commit the
 copy was taken from, and changes with every copy.
+
+## Changes made in this branch
+
+This prototype of the clock calculus changes the copy in place ; the changes are to be
+brought back to the library when the calculus is settled.
+
+- `sigclock.hh` and `sigclock.cpp` are new : the clocks as trees, with their own signature.
+- `Mem`, `Delay` and `Prefix` carry their clock as their first branch : the constructors
+  (`signals.hh`), the patterns (`sigpattern.hh`), the dispatch (`signalAlgebra.hh`), the
+  tree and transformation algebras, the attribute algebras and the kernels follow.

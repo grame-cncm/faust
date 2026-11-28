@@ -102,7 +102,9 @@ static std::vector<Tree> firTaps(const tvec& fir)
             taps.push_back(t);
         } else {
             // x@k, a recursive projection read at delay 0 written x@0 as the normal form does
-            Tree d = sigDelay(x, sigInt(int(k) - 1));
+            Tree clk = clkPending();
+            Tree amt = sigInt(int(k) - 1);
+            Tree d   = sigDelay(clk, x, amt);
             Tree t = sigMul(fir[k], d);
             taps.push_back(t);
         }
@@ -174,7 +176,12 @@ static std::vector<Tree> writeFirs(const std::map<Tree, mterm, NormalFormTreeLes
             // one tap left : the term c * x@d
             int  d  = cs.begin()->first;
             Tree c  = cs.begin()->second;
-            Tree xd = (d == 0) ? x : sigDelay(x, sigInt(d));
+            Tree xd = x;
+            if (d != 0) {
+                Tree clk = clkPending();
+                Tree amt = sigInt(d);
+                xd       = sigDelay(clk, x, amt);
+            }
             Tree t  = sigMul(c, xd);
             written.push_back(t);
             continue;

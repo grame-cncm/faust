@@ -316,7 +316,9 @@ static siglist makeSigProjList(Tree t, int n)
 {
     siglist l(n);
     for (int i = 0; i < n; i++) {
-        l[i] = sigDelay0(sigProj(i, t));
+        Tree clk = clkSamples();
+        Tree y   = sigProj(i, t);
+        l[i]     = sigDelay0(clk, y);
     }
     return l;
 }
@@ -326,7 +328,9 @@ static siglist makeMemSigProjList(Tree t, int n)
 {
     siglist l(n);
     for (int i = 0; i < n; i++) {
-        l[i] = sigDelay1(sigProj(i, t));
+        Tree clk = clkSamples();
+        Tree y   = sigProj(i, t);
+        l[i]     = sigDelay1(clk, y);
     }
     return l;
 }
@@ -744,7 +748,9 @@ static siglist realPropagate(Tree slotenv, Tree path, Tree box, const siglist& l
         for (const auto& exp : l2) {
             if (exp->aperture() > 0) {
                 // it is a regular recursive expression branch
-                ol[p] = sigDelay0(sigProj(p, g));
+                Tree clk = clkSamples();
+                Tree y   = sigProj(p, g);
+                ol[p]    = sigDelay0(clk, y);
             } else {
                 // this expression is a closed term,
                 // it doesn't need to be inside this recursion group.

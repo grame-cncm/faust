@@ -30,6 +30,7 @@
 #include "fixpoint.hh"
 #include "prim2.hh"
 #include "sigOpcode.hh"
+#include "sigclock.hh"
 #include "signals.hh"
 #include "tlib.hh"
 #include "xtended.hh"
@@ -98,12 +99,17 @@ class SignalDispatch : public FaustAlgebra<V> {
         for (size_t k = 1; k < t.size(); k++) acc = this->Mul(acc, t[k]);
         return acc;
     }
+    /// The clock of the delays that define a kernel, as long as a kernel does not carry
+    /// its own : the root clock. The algebras that call these definitions, the exact
+    /// attributes, do not read the clock of a delay.
+    static Clock<V> pendingClock() { return Clock<V>(); }
+
     V firDefinition(const V& x, const std::vector<V>& c) const
     {
         if (c.empty()) return this->IntNum(0);
         V acc = this->Mul(c[0], x);
         for (size_t k = 1; k < c.size(); k++) {
-            acc = this->Add(acc, this->Mul(c[k], this->Delay(x, this->IntNum(int(k)))));
+            acc = this->Add(acc, this->Mul(c[k], this->Delay(pendingClock(), x, this->IntNum(int(k)))));
         }
         return acc;
     }
@@ -114,12 +120,15 @@ class SignalDispatch : public FaustAlgebra<V> {
     {
         V acc = x;
         for (size_t k = 0; k < c.size(); k++) {
-            acc = this->Add(acc, this->Mul(c[k], this->Delay(x, this->IntNum(int(k) + 1))));
+            acc = this->Add(acc, this->Mul(c[k], this->Delay(pendingClock(), x, this->IntNum(int(k) + 1))));
         }
         return acc;
     }
     /// y = mix(c, x, y@1), y replaced by x in the feedback read, as for the IIR
-    V irmFeedforward(const V& x, const V& c) const { return this->Mix(c, x, this->Delay(x, this->IntNum(1))); }
+    V irmFeedforward(const V& x, const V& c) const
+    {
+        return this->Mix(c, x, this->Delay(pendingClock(), x, this->IntNum(1)));
+    }
     /// Bpf as its chain of selections : x < t1 ? r0 : (x < t2 ? r1 : ... rn)
     V bpfDefinition(const V& x, const std::vector<V>& t, const std::vector<V>& r) const
     {
@@ -130,6 +139,19 @@ class SignalDispatch : public FaustAlgebra<V> {
 
 
     virtual V combine(Tree sig, const std::vector<V>& c, FixPointEvaluator<V>& ev) const;
+
+    /// The clock that a node carries as a branch, its cadences interpreted in V : the
+    /// evaluator gives the value of each cadence, from the clock up to the root clock.
+    static Clock<V> clockOf(Tree clk, FixPointEvaluator<V>& ev)
+    {
+        std::vector<V> cadences;
+        Tree           p, r;
+        while (isClkDerive(clk, p, r)) {
+            cadences.push_back(ev.eval(r));
+            clk = p;
+        }
+        return Clock<V>(std::move(cadences));
+    }
 
     //----------------------------------------------------------------------------------
     // Constructors of the SIGNAL language that FaustAlgebra does not name.
@@ -302,9 +324,13 @@ V SignalDispatch<V>::combine(Tree sig, const std::vector<V>& c,
         switch (op) {
             case sigs::SignalOpcode::Input: return this->Input(c[0]);
             case sigs::SignalOpcode::Output: return this->Output(c[0], c[1]);
-            case sigs::SignalOpcode::Delay1: return this->Mem(c[0]);
-            case sigs::SignalOpcode::Delay: return this->Delay(c[0], c[1]);
-            case sigs::SignalOpcode::Prefix: return this->Prefix(c[0], c[1]);
+            // an operation that counts time : branch 0 is its clock, not a signal
+            case sigs::SignalOpcode::Delay1:
+                return this->Mem(clockOf(sig->branch(0), ev), c[1]);
+            case sigs::SignalOpcode::Delay:
+                return this->Delay(clockOf(sig->branch(0), ev), c[1], c[2]);
+            case sigs::SignalOpcode::Prefix:
+                return this->Prefix(clockOf(sig->branch(0), ev), c[1], c[2]);
             case sigs::SignalOpcode::ReadTable: return this->RDTbl(c[0], c[1]);
             case sigs::SignalOpcode::WriteTable:
                 isSigWRTbl(sig, x, y, z, u);

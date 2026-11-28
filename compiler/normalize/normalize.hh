@@ -26,7 +26,7 @@
 
 Tree normalizeAddTerm(Tree t);
 
-Tree normalizeDelay1Term(Tree s);
-Tree normalizeDelayTerm(Tree s, Tree d);
+Tree normalizeDelay1Term(Tree clk, Tree s);
+Tree normalizeDelayTerm(Tree clk, Tree s, Tree d);
 
 #endif

@@ -137,7 +137,10 @@ void completeTypes(Tree result, const std::unordered_map<Tree, Tree>& memo)
             continue;
         }
         for (int k = 0; k < t->arity(); k++) {
-            work.push_back(t->branch(k));
+            // a clock is not an operand : it has no type, and a lowering builds none
+            if (!isClock(t->branch(k))) {
+                work.push_back(t->branch(k));
+            }
         }
         if (untyped(t) && isSignalNode(t, signature)) {
             pending.push_back(t);
@@ -149,6 +152,9 @@ void completeTypes(Tree result, const std::unordered_map<Tree, Tree>& memo)
         for (int k = 0; k < t->arity(); k++) {
             if (k == 0 && isSigBinOp(t, &op, x, y)) {
                 continue;  // the opcode
+            }
+            if (isClock(t->branch(k))) {
+                continue;  // the clock of an operation that counts time
             }
             if (untyped(t->branch(k))) {
                 return false;

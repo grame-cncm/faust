@@ -1685,7 +1685,7 @@ class HorizonAlgebra : public itv::AffineOps<SignalAlgebra<AffItv>> {
             for (size_t k = 0; k < cs.size(); k++) {
                 const AffItv& ck = cs[k];
                 if (!ck.moving() && ck.a0 == 0 && ck.b0 == 0 && !ck.mayBeInvalid) continue;
-                acc = this->Add(acc, this->Mul(ck, this->Delay(y, this->IntNum(int(k) + 1))));
+                acc = this->Add(acc, this->Mul(ck, this->Delay(Clock<AffItv>(), y, this->IntNum(int(k) + 1))));
             }
             return acc;
         };

@@ -582,11 +582,11 @@ static Tree simplification(Tree sig)
     }
 
     // delays go to their normal-form engine
-    if (Mem(var(x)).match(sig)) {
-        return normalizeDelay1Term(x);
+    if (Tree clk; Mem(var(clk), var(x)).match(sig)) {
+        return normalizeDelay1Term(clk, x);
     }
-    if (Delay(var(x), var(y)).match(sig)) {
-        return normalizeDelayTerm(x, y);
+    if (Tree clk; Delay(var(clk), var(x), var(y)).match(sig)) {
+        return normalizeDelayTerm(clk, x, y);
     }
 
     // casts fold on literals

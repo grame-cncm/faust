@@ -179,7 +179,7 @@ class interval_algebra : public FaustAlgebra<interval> {
     interval Select2(const interval& x, const interval& y, const interval& z) const override;
     // Public API: Prefix encloses valid numeric results and conservatively retains
     // input invalidity and any possible operation-domain violation.
-    interval Prefix(const interval& x, const interval& y) const override;
+    interval Prefix(const Clock<interval>& clk, const interval& x, const interval& y) const override;
     // Public API: RDTbl encloses valid numeric results and conservatively retains
     // input invalidity and any possible operation-domain violation.
     interval RDTbl(const interval& wtbl, const interval& ri) const override;
@@ -404,7 +404,7 @@ class interval_algebra : public FaustAlgebra<interval> {
     // Public API: enclose Delay after int32 conversion of the sample count.
     // Exactly zero preserves bounds and LSB; possibly positive counts include
     // initial zero. Retain invalidity of either operand and the delay domain.
-    interval Delay(const interval& x, const interval& y) const override;
+    interval Delay(const Clock<interval>& clk, const interval& x, const interval& y) const override;
     // Public API: enclose comparison after target operand conversions.
     // Normalize widened integers before deciding a predicate.
     // Empty stays empty; a nonempty result is integer zero, one or both.
@@ -498,7 +498,7 @@ class interval_algebra : public FaustAlgebra<interval> {
     interval Max(const interval& x, const interval& y) const override;
     // Public API: Mem encloses valid numeric results and conservatively retains
     // input invalidity and any possible operation-domain violation.
-    interval Mem(const interval& x) const override;
+    interval Mem(const Clock<interval>& clk, const interval& x) const override;
     // Public API: enclose minimum after target operand conversions.
     // Empty stays empty; widened integers recover their signed hull.
     // The result is floating exactly when either operand is floating.

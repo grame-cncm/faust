@@ -389,14 +389,14 @@ static Tree applyDelayFloor(Tree L, int K)
 {
     const int excursion = 32 * K;
     return treeRewrite(L, [K, excursion](Tree t) -> Tree {
-        Tree x, y;
+        Tree clk, x, y;
         int  d;
-        if (isSigDelay(t, x, y) && !isSigInt(y, &d)) {
+        if (isSigDelay(t, clk, x, y) && !isSigInt(y, &d)) {
             ::Type ty = getSigType(y);  // null-safe: renamed-rec subtrees are untyped
             if (ty) {
                 interval I = ty->getInterval();
                 if ((int)I.lo() < K && (int)I.hi() >= excursion) {
-                    return sigDelay(x, sigMax(y, sigInt(K)));
+                    return sigDelay(clk, x, sigMax(y, sigInt(K)));
                 }
             }
         }
@@ -4448,6 +4448,9 @@ void LoopSplitEmitter::emit(Tree L, const std::vector<Tree>& sched, int nouts)
                 seen.insert(t);
                 int  itmp;
                 Tree ff, largs, ftype, fname, ffile;
+                if (isClock(t)) {
+                    return 0;  // the clock of an operation that counts time : not a signal
+                }
                 if (isNum(t) || isSlow(t) || isSigInput(t, &itmp) || fSN.indexOf(t) >= 0) {
                     return 0;  // buffer read, constant or slow : not tail work
                 }
@@ -8835,7 +8838,9 @@ bool ScalarCompiler::isSigSimpleRec(Tree sig)
             // The maximum delay of sig is 1 and the delay count is 1
             if ((mxd == 1) && (count == 1)) {
                 // sig@1 has only a single occurence (therefore in the definition of sig)
-                Tree f = sigDelay(sig, sigInt(1));  // check if it is a delay
+                Tree clk = clkPending();
+                Tree one = sigInt(1);
+                Tree f   = sigDelay(clk, sig, one);  // check if it is a delay
                 if (fOccMarkup->retrieve(f)) {
                     // this projection is used
                     return !fOccMarkup->retrieve(f)->hasMultiOccurrences();
@@ -8917,7 +8922,9 @@ DelayType ScalarCompiler::analyzeDelayTypeAux(Tree sig)
         int  i;
         Tree x, var, le;
         if (isProj(sig, &i, x) && isRec(x, var, le)) {
-            Tree         f  = sigDelay(sig, sigInt(1));
+            Tree         clk = clkPending();
+            Tree         one = sigInt(1);
+            Tree         f   = sigDelay(clk, sig, one);
             Occurrences* fo = fOccMarkup->retrieve(f);
             if (fo) {
                 bool unique = (count == 1) && !fo->hasMultiOccurrences();
@@ -9234,7 +9241,8 @@ void ScalarCompiler::censusProjectionReads(Tree Lx)
         for (int k = 0; k < t->arity(); k++) {
             int  j;
             Tree g;
-            if (isProj(t->branch(k), &j, g) && !(constRead && k == 0)) {
+            // branch 1 of a delay is its delayed operand (branch 0 is its clock)
+            if (isProj(t->branch(k), &j, g) && !(constRead && k == 1)) {
                 fProjOtherReads.insert(t->branch(k));
             }
         }

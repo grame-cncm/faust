@@ -73,6 +73,7 @@ static Tree dissolveDelayedAliases(Tree L)
     struct Alias {
         Tree payload;
         int  amount;
+        Tree clock;  // the clock of the delay the alias stands for, nullptr at depth 0
     };
     map<Tree, Alias, treeorder> raw;
     {
@@ -96,7 +97,7 @@ static Tree dissolveDelayedAliases(Tree L)
                 int i = 0;
                 for (Tree l = body; isList(l); l = tl(l), i++) {
                     Tree def = hd(l);
-                    Tree y, ny;
+                    Tree y, ny, clk;
                     int  amt, j;
                     Tree h;
                     // The rule is UNIFORM over n >= 0 : for all d,
@@ -117,12 +118,12 @@ static Tree dissolveDelayedAliases(Tree L)
                     // never fires today (corpus byte-identical with and
                     // without it, 2026-08-15) : the uniformity is kept for
                     // the semantics, not for the corpus.
-                    if (isSigDelay(def, y, ny) && isSigInt(ny, &amt) && amt >= 1) {
-                        raw[proj(i, n)] = {y, amt};
+                    if (isSigDelay(def, clk, y, ny) && isSigInt(ny, &amt) && amt >= 1) {
+                        raw[proj(i, n)] = {y, amt, clk};
                     } else if (isProj(def, j, h) ||
                                (isSigDelay(def, y, ny) && isSigInt(ny, &amt) && amt == 0 &&
                                 isProj(y, j, h))) {
-                        raw[proj(i, n)] = {isProj(def, j, h) ? def : y, 0};
+                        raw[proj(i, n)] = {isProj(def, j, h) ? def : y, 0, nullptr};
                     }
                     work.push_back(def);
                 }
@@ -217,14 +218,16 @@ static Tree dissolveDelayedAliases(Tree L)
     function<Tree(Tree, Tree)> rule = [&](Tree orig, Tree rebuilt) -> Tree {
         int  i;
         Tree g;
-        Tree op, oy;
-        // a delay over an alias projection folds : (proj@n)@k -> payload@(n+k)
-        if (isSigDelay(orig, op, oy)) {
+        Tree oclk, op, oy;
+        // a delay over an alias projection folds : (proj@n)@k -> payload@(n+k), when the two
+        // delays count on the same clock
+        if (isSigDelay(orig, oclk, op, oy)) {
             auto a = resolved.find(op);
-            if (a != resolved.end()) {
+            if (a != resolved.end() && (a->second.clock == nullptr || a->second.clock == oclk)) {
                 Tree pay = treeRewritePaired(a->second.payload, rule, memo);
-                Tree k   = rebuilt->branch(1);  // the rewritten amount
-                return sigDelay(pay,
+                Tree clk = rebuilt->branch(0);  // the rewritten clock
+                Tree k   = rebuilt->branch(2);  // the rewritten amount
+                return sigDelay(clk, pay,
                                 simplifyExpression(sigAdd(sigInt(a->second.amount), k)));
             }
         }
@@ -234,8 +237,11 @@ static Tree dissolveDelayedAliases(Tree L)
             auto a = resolved.find(orig);
             if (a != resolved.end()) {
                 Tree pay = treeRewritePaired(a->second.payload, rule, memo);
-                return a->second.amount == 0 ? pay
-                                             : sigDelay(pay, sigInt(a->second.amount));
+                if (a->second.amount == 0) {
+                    return pay;
+                }
+                Tree amount = sigInt(a->second.amount);
+                return sigDelay(a->second.clock, pay, amount);
             }
         }
         return rebuilt;
@@ -500,8 +506,8 @@ static Tree simplifyToNormalFormAux(Tree LS)
     // 2026-07-27 reference milestone : impulse responses at rounding level
     // on the whole corpus, cost within noise.
     // The classifier tells normalizeRecGroups which branches shift time :
-    // branch 0 of a delay whose amount is a literal >= 1, the delayed branch
-    // of mem and prefix. Every other reference counts as instantaneous, so
+    // the delayed branch of a delay whose amount is a literal >= 1, the delayed
+    // branch of mem and prefix. Every other reference counts as instantaneous, so
     // the member order of each rebuilt group puts current-tick dependencies
     // first -- the order the backends that emit definitions in list order
     // rely on (a member read undelayed one position too early costs exactly
@@ -517,14 +523,15 @@ static Tree simplifyToNormalFormAux(Tree LS)
     L1 = normalizeRecGroups(L1, true, [](Tree t, int k) -> bool {
         Tree x, y;
         int  n;
+        // branch 0 of these operations is their clock
         if (isSigDelay(t, x, y)) {
-            return k == 0 && isSigInt(y, &n) && n >= 1;
+            return k == 1 && isSigInt(y, &n) && n >= 1;
         }
         if (isSigDelay1(t, x)) {
-            return k == 0;
+            return k == 1;
         }
         if (isSigPrefix(t, x, y)) {
-            return k == 1;
+            return k == 2;
         }
         return false;
     });

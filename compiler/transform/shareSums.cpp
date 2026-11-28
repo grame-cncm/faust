@@ -785,7 +785,8 @@ Tree Planner::buildAtom(int a, std::unordered_map<Tree, Tree>& memo)
         Tree g;
         if (def.orig.delay > 0 || isProj(def.orig.base, &i, g)) {
             Tree d = sigInt(def.orig.delay);
-            t      = sigDelay(t, d);
+            Tree clk = clkPending();
+            t        = sigDelay(clk, t, d);
         }
     } else if (def.kind == AtomDef::kProduct) {
         Tree c = coefficientTree(def, false);

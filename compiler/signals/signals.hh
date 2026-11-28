@@ -31,6 +31,7 @@
 #include "sigs-state.hh"
 #include "num.hh"
 #include "tlib.hh"
+#include "sigclock.hh"
 
 #if defined(_WIN32) && !defined(__GNUC__)
 #pragma warning(disable : 4800)
@@ -66,16 +67,32 @@ Tree              sigOutput(int i, Tree t);
 SIGS_API bool isSigInput(Tree t, int* i);
 SIGS_API bool isSigOutput(Tree t, int* i, Tree& t0);
 
-// Delay
-Tree              sigDelay0(Tree t);
-SIGS_API Tree sigDelay1(Tree t);
+// Delay. An operation that counts time carries its clock (sigclock.hh), on which its
+// instants are counted : a constructor always receives it. A matcher without a clock
+// accepts any clock, for a reading that does not depend on it ; a rewriting reads the
+// clock with the other form, to give it to what it builds.
+Tree              sigDelay0(Tree clk, Tree t);
+SIGS_API Tree sigDelay1(Tree clk, Tree t);
 SIGS_API bool isSigDelay1(Tree t, Tree& t0);
+SIGS_API bool isSigDelay1(Tree t, Tree& clk, Tree& t0);
 
-SIGS_API Tree sigDelay(Tree t0, Tree t1);
+SIGS_API Tree sigDelay(Tree clk, Tree t0, Tree t1);
 SIGS_API bool isSigDelay(Tree t, Tree& t0, Tree& t1);
+SIGS_API bool isSigDelay(Tree t, Tree& clk, Tree& t0, Tree& t1);
 
-Tree              sigPrefix(Tree t0, Tree t1);
+Tree              sigPrefix(Tree clk, Tree t0, Tree t1);
 SIGS_API bool isSigPrefix(Tree t, Tree& t0, Tree& t1);
+SIGS_API bool isSigPrefix(Tree t, Tree& clk, Tree& t0, Tree& t1);
+
+/// The delays of the box primitives ' @ and prefix : written on the clock of the samples,
+/// until the propagation gives them its current clock
+SIGS_API Tree primDelay1(Tree t);
+SIGS_API Tree primDelay(Tree t0, Tree t1);
+SIGS_API Tree primPrefix(Tree t0, Tree t1);
+
+/// The clock that an operation counting time carries (a delay, a prefix), nullptr for
+/// any other signal
+SIGS_API Tree sigClock(Tree t);
 
 // Int, Bitcast and Double casting
 SIGS_API Tree sigIntCast(Tree t);

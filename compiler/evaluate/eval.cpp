@@ -1409,7 +1409,7 @@ static Tree realApplyList(Tree fun, Tree larg)
             throw faustexception(error.str());
         }
 
-        if ((outs == 1) && ((isBoxPrim2(fun, &p2) && (p2 != sigPrefix)) ||
+        if ((outs == 1) && ((isBoxPrim2(fun, &p2) && (p2 != primPrefix)) ||
                             (getUserData(fun) && ((xtended*)getUserData(fun))->isSpecialInfix()))) {
             // special case : /(3) ==> _,3 : /
             Tree larg2 = concat(nwires(ins - outs), larg);

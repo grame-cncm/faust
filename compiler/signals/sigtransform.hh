@@ -62,6 +62,17 @@ class SIGS_API TransformAlgebra : public SignalDispatch<XSig> {
     /// The stored type of a child's ORIGINAL subtree.
     static Type typeOf(const XSig& s) { return getCertifiedSigType(s.orig); }
 
+    /// The transformed clock : the clock whose cadences are the transformed cadences.
+    static Clock<Tree> outOf(const Clock<XSig>& clk)
+    {
+        std::vector<Tree> cadences;
+        cadences.reserve(clk.depth());
+        for (const XSig& r : clk.cadences()) {
+            cadences.push_back(r.out);
+        }
+        return Clock<Tree>(std::move(cadences));
+    }
+
     //--- transform-level applications (carry their original node) ---------------------
     /// An extended-primitive application. Default: identity rebuild from the xtended.
     virtual XSig xtdApp(Tree orig, xtended* p, const std::vector<XSig>& c) const;
@@ -138,14 +149,17 @@ class SIGS_API TransformAlgebra : public SignalDispatch<XSig> {
     }
 
     //--- time and memory --------------------------------------------------------------
-    XSig Mem(const XSig& x) const override { return o(fBuild.Mem(x.out)); }
-    XSig Delay(const XSig& x, const XSig& n) const override
+    XSig Mem(const Clock<XSig>& clk, const XSig& x) const override
     {
-        return o(fBuild.Delay(x.out, n.out));
+        return o(fBuild.Mem(outOf(clk), x.out));
     }
-    XSig Prefix(const XSig& x, const XSig& y) const override
+    XSig Delay(const Clock<XSig>& clk, const XSig& x, const XSig& n) const override
     {
-        return o(fBuild.Prefix(x.out, y.out));
+        return o(fBuild.Delay(outOf(clk), x.out, n.out));
+    }
+    XSig Prefix(const Clock<XSig>& clk, const XSig& x, const XSig& y) const override
+    {
+        return o(fBuild.Prefix(outOf(clk), x.out, y.out));
     }
 
     //--- casts ------------------------------------------------------------------------

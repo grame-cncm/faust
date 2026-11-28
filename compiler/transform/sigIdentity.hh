@@ -39,6 +39,8 @@ class SignalIdentity : public TreeTransform {
    protected:
     bool         fVisitGen;
     virtual Tree transformation(Tree t);
+    /// The transformation of a clock : the same clock, its cadences transformed
+    Tree selfClock(Tree clk);
     virtual void traceEnter(Tree t);
     virtual void traceExit(Tree t, Tree r);
 };

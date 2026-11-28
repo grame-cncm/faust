@@ -307,7 +307,7 @@ interval interval_algebra::Fir(const interval& x, const std::vector<interval>& c
         const interval& ck = coefs[k];
         real               = real || ck.lsb() < 0;
         if (!ck.isEmpty() && ck.lo() == 0 && ck.hi() == 0 && !ck.mayBeInvalid()) continue;
-        const interval term = (k == 0) ? Mul(ck, x) : Mul(ck, Delay(x, IntNum(int(k))));
+        const interval term = (k == 0) ? Mul(ck, x) : Mul(ck, Delay(Clock<interval>(), x, IntNum(int(k))));
         acc                 = first ? term : Add(acc, term);
         overflow            = overflow || term.mayOverflow() || acc.mayOverflow();
         first               = false;

@@ -233,18 +233,20 @@ LIBFAUST_API Tree sigSoundfile(const string& label)
 
 LIBFAUST_API Tree sigSelf()
 {
-    return sigDelay1(sigProj(0, ref(1)));
+    return primDelay1(sigProj(0, ref(1)));
 }
 
 LIBFAUST_API Tree sigRecursion(Tree s)
 {
-    return sigDelay0(sigProj(0, rec(cons(s, gGlobal->nil))));
+    Tree clk = clkSamples();
+    Tree y   = sigProj(0, rec(cons(s, gGlobal->nil)));
+    return sigDelay0(clk, y);
 }
 
 // Version for a N x M block
 LIBFAUST_API Tree sigSelfN(int i)
 {
-    return sigDelay1(sigProj(i, ref(1)));
+    return primDelay1(sigProj(i, ref(1)));
 }
 
 LIBFAUST_API tvec sigRecursionN(const tvec& ins)
@@ -256,7 +258,9 @@ LIBFAUST_API tvec sigRecursionN(const tvec& ins)
     for (const auto& exp : ins) {
         if (exp->aperture() > 0) {
             // it is a regular recursive expression branch
-            outs[p] = sigDelay0(sigProj(p, out));
+            Tree clk = clkSamples();
+            Tree y   = sigProj(p, out);
+            outs[p]  = sigDelay0(clk, y);
         } else {
             // this expression is a closed term,
             // it doesn't need to be inside this recursion group.
@@ -265,6 +269,17 @@ LIBFAUST_API tvec sigRecursionN(const tvec& ins)
         p++;
     }
     return outs;
+}
+
+// The delays of the API are written on the clock of the samples
+LIBFAUST_API Tree sigDelay(Tree t0, Tree del)
+{
+    return primDelay(t0, del);
+}
+
+LIBFAUST_API Tree sigDelay1(Tree t0)
+{
+    return primDelay1(t0);
 }
 
 // =============
@@ -332,12 +347,12 @@ LIBFAUST_API Tree CsigInput(int idx)
 
 LIBFAUST_API Tree CsigDelay(Tree t0, Tree del)
 {
-    return sigDelay(t0, del);
+    return primDelay(t0, del);
 }
 
 LIBFAUST_API Tree CsigDelay1(Tree t0)
 {
-    return sigDelay1(t0);
+    return primDelay1(t0);
 }
 
 LIBFAUST_API Tree CsigIntCast(Tree s)
@@ -1469,17 +1484,17 @@ LIBFAUST_API string createSourceFromBoxes(const string& name_app, Tree box, cons
 
 LIBFAUST_API Tree boxDelay()
 {
-    return boxPrim2(sigDelay);
+    return boxPrim2(primDelay);
 }
 
 LIBFAUST_API Tree boxDelay1()
 {
-    return boxPrim1(sigDelay1);
+    return boxPrim1(primDelay1);
 }
 
 LIBFAUST_API Tree boxPrefix()
 {
-    return boxPrim2(sigPrefix);
+    return boxPrim2(primPrefix);
 }
 
 LIBFAUST_API Tree boxIntCast()

@@ -277,9 +277,9 @@ interval interval_algebra::CoshBounds(const interval& x) const
 // Public API: enclose Delay after int32 conversion of the sample count.
 // Exactly zero preserves bounds and LSB; possibly positive counts include
 // initial zero. Retain invalidity of either operand and the delay domain.
-interval interval_algebra::Delay(const interval& x, const interval& y) const
+interval interval_algebra::Delay(const Clock<interval>& clk, const interval& x, const interval& y) const
 {
-    if (movesAny(x, y)) return withMotionFrom(Delay(still(x), still(y)), Delay(forAllTime(x), forAllTime(y)));
+    if (movesAny(x, y)) return withMotionFrom(Delay(clk, still(x), still(y)), Delay(clk, forAllTime(x), forAllTime(y)));
     return flushedToZero(numericDelay(x, y).withInvalid(detail::delayInvalid(x, y)));
 }
 
@@ -572,9 +572,9 @@ interval interval_algebra::Max(const interval& xInput, const interval& yInput) c
 
 // Public API: Mem encloses valid numeric results and conservatively retains
 // input invalidity and any possible operation-domain violation.
-interval interval_algebra::Mem(const interval& x) const
+interval interval_algebra::Mem(const Clock<interval>& clk, const interval& x) const
 {
-    if (movesAny(x)) return withMotionFrom(Mem(still(x)), Mem(forAllTime(x)));
+    if (movesAny(x)) return withMotionFrom(Mem(clk, still(x)), Mem(clk, forAllTime(x)));
     return flushedToZero(numericMem(x).withInvalid(detail::inputInvalid(x)));
 }
 
@@ -669,9 +669,9 @@ interval interval_algebra::PowBounds(const interval& xIn, const interval& yIn) c
 
 // Public API: Prefix encloses valid numeric results and conservatively retains
 // input invalidity and any possible operation-domain violation.
-interval interval_algebra::Prefix(const interval& x, const interval& y) const
+interval interval_algebra::Prefix(const Clock<interval>& clk, const interval& x, const interval& y) const
 {
-    if (movesAny(x, y)) return withMotionFrom(Prefix(still(x), still(y)), Prefix(forAllTime(x), forAllTime(y)));
+    if (movesAny(x, y)) return withMotionFrom(Prefix(clk, still(x), still(y)), Prefix(clk, forAllTime(x), forAllTime(y)));
     return flushedToZero(numericPrefix(x, y).withInvalid(detail::inputInvalid(x, y)));
 }
 

@@ -348,9 +348,9 @@ class SignalPromotionAlgebra : public TransformAlgebra {
     }
 
     //--- the delay amount is an int ---------------------------------------------------
-    XSig Delay(const XSig& x, const XSig& n) const override
+    XSig Delay(const Clock<XSig>& clk, const XSig& x, const XSig& n) const override
     {
-        return o(fBuild.Delay(x.out, smartIntCast(typeOf(n), n.out)));
+        return o(fBuild.Delay(outOf(clk), x.out, smartIntCast(typeOf(n), n.out)));
     }
 
     //--- binary operators, by family --------------------------------------------------
@@ -514,16 +514,16 @@ class SignalPromotionAlgebra : public TransformAlgebra {
         return o(sigFFun(ff, listConvert(clargs)));
     }
 
-    XSig Prefix(const XSig& x, const XSig& y) const override
+    XSig Prefix(const Clock<XSig>& clk, const XSig& x, const XSig& y) const override
     {
         Type tx = typeOf(x);
         Type ty = typeOf(y);
         if (tx->nature() == ty->nature()) {
-            return o(fBuild.Prefix(x.out, y.out));
+            return o(fBuild.Prefix(outOf(clk), x.out, y.out));
         }
         Tree fx = smartFloatCast(tx, x.out);
         Tree fy = smartFloatCast(ty, y.out);
-        return o(fBuild.Prefix(fx, fy));
+        return o(fBuild.Prefix(outOf(clk), fx, fy));
     }
 
     XSig Select2(const XSig& sel, const XSig& x, const XSig& y) const override
@@ -841,11 +841,11 @@ class TablePromotionAlgebra final : public TransformAlgebra {
     // negative, beyond INT_MAX, or of unknown bounds) is refused here, before any guard
     // could hide it. Its validity is judged by the certified typing, after the saturation
     // of the int casts.
-    XSig Delay(const XSig& x, const XSig& n) const override
+    XSig Delay(const Clock<XSig>& clk, const XSig& x, const XSig& n) const override
     {
         int k;
         if (isSigInt(n.orig, &k)) {
-            return o(fBuild.Delay(x.out, n.out));
+            return o(fBuild.Delay(outOf(clk), x.out, n.out));
         }
         interval n_i = sigInterval(n.orig);
         if (n_i.isEmpty() || n_i.isUnbounded() || n_i.lo() < 0 || n_i.hi() > double(INT_MAX)) {
@@ -864,7 +864,7 @@ class TablePromotionAlgebra final : public TransformAlgebra {
         // within it, which makes the size of the line and its minimal delay hold for all time
         const bool moves = n_i.moves();
         if (!waived && (boundedBy(n.orig, lo, hi) || (!indexed && !moves))) {
-            return o(fBuild.Delay(x.out, n.out));
+            return o(fBuild.Delay(outOf(clk), x.out, n.out));
         }
         if (gAllWarning) {
             stringstream error;
@@ -875,7 +875,7 @@ class TablePromotionAlgebra final : public TransformAlgebra {
         }
         Tree low  = sigInt(lo);
         Tree high = sigMin(n.out, sigInt(hi));
-        return o(fBuild.Delay(x.out, sigMax(low, high)));
+        return o(fBuild.Delay(outOf(clk), x.out, sigMax(low, high)));
     }
 };
 
@@ -1322,9 +1322,9 @@ class SignAlgebra final : public SignalAlgebra<int> {
     int Select2(const int&, const int& x, const int& y) const override { return join2(x, y); }
 
     // delays : the initial 0 is positive
-    int Mem(const int& x) const override { return x; }
-    int Delay(const int& x, const int&) const override { return x; }
-    int Prefix(const int& x, const int& y) const override { return join2(x, y); }
+    int Mem(const Clock<int>&, const int& x) const override { return x; }
+    int Delay(const Clock<int>&, const int& x, const int&) const override { return x; }
+    int Prefix(const Clock<int>&, const int& x, const int& y) const override { return join2(x, y); }
     int AssertBounds(const int&, const int&, const int& x) const override { return x; }
 
     int Table(const int&, const int&) const override { return kUnknownSign; }

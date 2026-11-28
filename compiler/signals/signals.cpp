@@ -143,32 +143,69 @@ SIGS_API bool isSigOutput(Tree t, int* i, Tree& t0)
     return pat::Output(pat::var(x), pat::var(t0)).match(t) && isInt(x->node(), i);
 }
 
-Tree sigDelay0(Tree t0)
+Tree sigDelay0(Tree clk, Tree t0)
 {
-    return sigDelay(t0, sigInt(0));
+    Tree zero = sigInt(0);
+    return sigDelay(clk, t0, zero);
 }
 
-SIGS_API Tree sigDelay1(Tree t0)
+SIGS_API Tree sigDelay1(Tree clk, Tree t0)
 {
-    return A().Mem(t0);
+    return A().Mem(clkOf(clk), t0);
 }
 SIGS_API bool isSigDelay1(Tree t, Tree& t0)
 {
     return pat::Mem(pat::var(t0)).match(t);
 }
-
-SIGS_API Tree sigDelay(Tree t0, Tree t1)
+SIGS_API bool isSigDelay1(Tree t, Tree& clk, Tree& t0)
 {
-    return A().Delay(t0, t1);
+    return pat::Mem(pat::var(clk), pat::var(t0)).match(t);
+}
+
+SIGS_API Tree sigDelay(Tree clk, Tree t0, Tree t1)
+{
+    return A().Delay(clkOf(clk), t0, t1);
 }
 SIGS_API bool isSigDelay(Tree t, Tree& t0, Tree& t1)
 {
     return pat::Delay(pat::var(t0), pat::var(t1)).match(t);
 }
-
-Tree sigPrefix(Tree t0, Tree t1)
+SIGS_API bool isSigDelay(Tree t, Tree& clk, Tree& t0, Tree& t1)
 {
-    return A().Prefix(t0, t1);
+    return pat::Delay(pat::var(clk), pat::var(t0), pat::var(t1)).match(t);
+}
+
+SIGS_API Tree primDelay1(Tree t)
+{
+    return sigDelay1(clkSamples(), t);
+}
+
+SIGS_API Tree primDelay(Tree t0, Tree t1)
+{
+    return sigDelay(clkSamples(), t0, t1);
+}
+
+SIGS_API Tree primPrefix(Tree t0, Tree t1)
+{
+    return sigPrefix(clkSamples(), t0, t1);
+}
+
+SIGS_API Tree sigClock(Tree t)
+{
+    Tree clk, x, y;
+    if (isSigDelay1(t, clk, x) || isSigDelay(t, clk, x, y) || isSigPrefix(t, clk, x, y)) {
+        return clk;
+    }
+    return nullptr;
+}
+
+Tree sigPrefix(Tree clk, Tree t0, Tree t1)
+{
+    return A().Prefix(clkOf(clk), t0, t1);
+}
+SIGS_API bool isSigPrefix(Tree t, Tree& clk, Tree& t0, Tree& t1)
+{
+    return pat::Prefix(pat::var(clk), pat::var(t0), pat::var(t1)).match(t);
 }
 SIGS_API bool isSigPrefix(Tree t, Tree& t0, Tree& t1)
 {

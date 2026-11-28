@@ -625,7 +625,8 @@ Tree gatherAndLay(Tree L, const LaneOrder* order, std::unordered_map<Tree, Tree>
                 Tree d = rf[0];
                 if (k > 1) {
                     Tree amount = sigInt(int(k - 1));
-                    d           = sigDelay(rf[0], amount);
+                    Tree clk    = clkPending();
+                    d           = sigDelay(clk, rf[0], amount);
                 }
                 taps.push_back(sigMul(rf[k], d));
             }
