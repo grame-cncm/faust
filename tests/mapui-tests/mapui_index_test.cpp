@@ -43,6 +43,50 @@ static void check(bool cond, int index, const char* what)
     }
 }
 
+// Check that adding another root group removes obsolete shortnames.
+static void checkShortnameRebuild()
+{
+    FAUSTFLOAT first  = 0;
+    FAUSTFLOAT second = 0;
+    FAUSTFLOAT third  = 0;
+    MapUI      ui;
+
+    ui.openVerticalBox("First");
+    ui.addHorizontalSlider("gain", &first, 0, 0, 1, 0.01);
+    ui.closeBox();
+
+    check(ui.getParamShortname(0) == "gain", 0, "first shortname missing");
+
+    ui.openVerticalBox("Second");
+    ui.addHorizontalSlider("gain", &second, 0, 0, 1, 0.01);
+    ui.closeBox();
+
+    check(ui.getParamsCount() == 2, 1, "wrong parameter count");
+    check(ui.getParamShortname(0) == "First_gain", 0, "first shortname not updated");
+    check(ui.getParamShortname(1) == "Second_gain", 1, "second shortname not assigned");
+    check(ui.getShortnameMap().size() == 2, 1, "stale shortname remains");
+    check(ui.getShortnameMap().count("gain") == 0, 1, "obsolete gain alias remains");
+
+    ui.openVerticalBox("Third");
+    ui.addHorizontalSlider("cutoff", &third, 0, 0, 1, 0.01);
+    ui.closeBox();
+
+    check(ui.getShortnameMap().size() == 3, 2, "wrong shortname map size");
+    check(ui.getParamShortname(2) == "cutoff", 2, "new shortname missing");
+
+    ui.setParamValue("First_gain", FAUSTFLOAT(0.25));
+    ui.setParamValue("Second_gain", FAUSTFLOAT(0.5));
+    ui.setParamValue("cutoff", FAUSTFLOAT(0.75));
+
+    check(first == FAUSTFLOAT(0.25), 0, "first shortname targets wrong zone");
+    check(second == FAUSTFLOAT(0.5), 1, "second shortname targets wrong zone");
+    check(third == FAUSTFLOAT(0.75), 2, "third shortname targets wrong zone");
+
+    ui.setParamValue("gain", FAUSTFLOAT(0.125));
+    check(first == FAUSTFLOAT(0.25), 0, "obsolete shortname shadows label");
+    check(second == FAUSTFLOAT(0.125), 1, "current label targets wrong zone");
+}
+
 int main()
 {
     FAUSTFLOAT zones[8] = {};
@@ -98,6 +142,9 @@ int main()
     check(ui.getParamLabel(count) == "" && ui.getParamLabel1(-1) == nullptr, count, "label out of range");
     check(ui.getParamZone(count) == nullptr, count, "zone out of range");
 
+    checkShortnameRebuild();
+
+    std::printf("Checked 3 additional controls across root groups\n");
     std::printf("%s: %d controls, %d errors\n", (gErrors == 0) ? "PASS" : "FAIL", count, gErrors);
     return (gErrors == 0) ? 0 : 1;
 }
