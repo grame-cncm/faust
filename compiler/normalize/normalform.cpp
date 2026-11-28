@@ -36,6 +36,7 @@
 #include "placeGains.hh"
 #include "sigPromotion.hh"
 #include "sigtyperules.hh"
+#include "sigclockrules.hh"
 #include "simplify.hh"
 #include "timing.hh"
 #include "tree.hh"
@@ -225,8 +226,9 @@ static Tree dissolveDelayedAliases(Tree L)
             auto a = resolved.find(op);
             if (a != resolved.end() && (a->second.clock == nullptr || a->second.clock == oclk)) {
                 Tree pay = treeRewritePaired(a->second.payload, rule, memo);
-                Tree clk = rebuilt->branch(0);  // the rewritten clock
-                Tree k   = rebuilt->branch(2);  // the rewritten amount
+                Tree clk, x2, k;  // the rewritten clock, the rewritten amount
+                const bool delay = isSigDelay(rebuilt, clk, x2, k);
+                faustassert(delay);
                 return sigDelay(clk, pay,
                                 simplifyExpression(sigAdd(sigInt(a->second.amount), k)));
             }
@@ -240,8 +242,11 @@ static Tree dissolveDelayedAliases(Tree L)
                 if (a->second.amount == 0) {
                     return pay;
                 }
+                // the clock of the delay, as the rewriting leaves it : the cadence it
+                // carries is a signal, rewritten as the others
+                Tree clk    = treeRewritePaired(a->second.clock, rule, memo);
                 Tree amount = sigInt(a->second.amount);
-                return sigDelay(a->second.clock, pay, amount);
+                return sigDelay(clk, pay, amount);
             }
         }
         return rebuilt;
@@ -412,6 +417,16 @@ static int countRecGroups(Tree t)
     return static_cast<int>(groups.size());
 }
 
+/// Under FAUST_OPT=FAUST_CLOCK_STAGES the clock rules are checked after each pass of the
+/// normal form : the first pass that does not preserve the clocks is named.
+static void clockStage(Tree L, const char* pass)
+{
+    static const bool on = global::isOpt("FAUST_CLOCK_STAGES");
+    if (on) {
+        checkClockRules(L, std::string("after the pass ") + pass);
+    }
+}
+
 static Tree normalizeFixpoint(Tree L)
 {
     // (-etar : the input arrives already normalized -- the entry pass of
@@ -452,9 +467,12 @@ static Tree normalizeFixpoint(Tree L)
         // with CONTENT-DERIVED variable names (deBruijn2Sym), so every name-derived
         // order is a pure function of the structure, stable across iterations
         L = deBruijn2Sym(d);
+        clockStage(L, "deBruijn2Sym");
         typeAnnotation(L, gGlobal->gLocalCausalityCheck);
         L = newConstantPropagation(L);
+        clockStage(L, "newConstantPropagation");
         L = simplify(L);
+        clockStage(L, "simplify");
         if (gGlobal->gEtaRegroup) {
             // -etar : complete the loop's two half-measures -- the merge (this
             // loop's deBruijn round trip) and the dissolution (the eta harvest
@@ -465,9 +483,11 @@ static Tree normalizeFixpoint(Tree L)
             // the regroup of this iteration exposes new simplifications to the
             // next one -- the AC judge stops at their joint fixpoint.
             L = normalizeRecGroups(L, false);
+            clockStage(L, "normalizeRecGroups");
         }
         // the eta rule: harvest the definitions the simplifications made invariant
         Tree Lh = degroupInvariants(L);
+        clockStage(Lh, "degroupInvariants");
         if (Lh != L) {
             // a harvest substitutes definition trees for projections, creating
             // compositions (nested delays, foldable constants) the backends must
@@ -476,10 +496,13 @@ static Tree normalizeFixpoint(Tree L)
             L = Lh;
             typeAnnotation(L, gGlobal->gLocalCausalityCheck);
             L = newConstantPropagation(L);
+            clockStage(L, "newConstantPropagation");
             L = simplify(L);
+            clockStage(L, "simplify");
         }
         typeAnnotation(L, gGlobal->gLocalCausalityCheck);
         L = signalPromote(L);
+        clockStage(L, "signalPromote");
         iter++;
     }
 
@@ -494,6 +517,7 @@ static Tree simplifyToNormalFormAux(Tree LS)
     // Convert deBruijn recursion into symbolic recursion
     startTiming("deBruijn2Sym");
     Tree L1 = deBruijn2Sym(LS);
+    clockStage(L1, "deBruijn2Sym");
     endTiming("deBruijn2Sym");
 
     // Normalize the recursive structure AT THE BIRTH of the symbolic form,
@@ -518,6 +542,7 @@ static Tree simplifyToNormalFormAux(Tree LS)
     // classifier below. The old shiftTerm/reshift callbacks are gone.
     startTiming("dissolveDelayedAliases");
     L1 = dissolveDelayedAliases(L1);
+    clockStage(L1, "dissolveDelayedAliases");
     endTiming("dissolveDelayedAliases");
     startTiming("normalizeRecGroups");
     L1 = normalizeRecGroups(L1, true, [](Tree t, int k) -> bool {
@@ -536,6 +561,7 @@ static Tree simplifyToNormalFormAux(Tree LS)
         return false;
     });
     endTiming("normalizeRecGroups");
+    clockStage(L1, "normalizeRecGroups");
 /*
     // PROBE: cost of the symbolic -> deBruijn -> symbolic round-trip on the
     // recursive-group representation (scalarization abandoned: n-ary groups
@@ -558,6 +584,7 @@ static Tree simplifyToNormalFormAux(Tree LS)
         // Generate safe values for range UI items (sliders and nentry)
         startTiming("Safe values for range UI items");
         L1 = signalUIPromote(L1);
+        clockStage(L1, "signalUIPromote");
         endTiming("Safe values for range UI items");
     }
 
@@ -565,12 +592,14 @@ static Tree simplifyToNormalFormAux(Tree LS)
         // Freeze range UI items (sliders and nentry) to their init value
         startTiming("Freeze values for range UI items");
         L1 = signalUIFreezePromote(L1);
+        clockStage(L1, "signalUIFreezePromote");
         endTiming("Freeze values for range UI items");
     }
 
     // The multiplicative algebra, before the natures : x/x is 1, (n*4)/(n*2) is 2
     startTiming("Multiplicative algebra");
     L1 = multiplicativeForm(L1);
+    clockStage(L1, "multiplicativeForm");
     endTiming("Multiplicative algebra");
 
     // Annotate L1 with type information
@@ -583,6 +612,7 @@ static Tree simplifyToNormalFormAux(Tree LS)
     {
         startTiming("Nature of the powers of integers");
         Tree L1p = signalPowerNaturePromote(L1);
+        clockStage(L1p, "signalPowerNaturePromote");
         endTiming("Nature of the powers of integers");
         if (L1p != L1) {
             L1 = L1p;
@@ -594,6 +624,7 @@ static Tree simplifyToNormalFormAux(Tree LS)
         // Wrap real signals with FTZ
         startTiming("FTZ on recursive signals");
         L1 = signalFTZPromote(L1);
+        clockStage(L1, "signalFTZPromote");
         endTiming("FTZ on recursive signals");
 
         // Annotate L1 with type information
@@ -607,33 +638,39 @@ static Tree simplifyToNormalFormAux(Tree LS)
     // algebra (the noise generators compute modulo 2^32)
     startTiming("Cast and Promotion");
     Tree L2 = signalPromote(L1);
+    clockStage(L2, "signalPromote");
     endTiming("Cast and Promotion");
 
     // Simplify by executing every computable operation
     startTiming("L2 simplification");
     Tree L3 = simplify(L2);
+    clockStage(L3, "simplify");
     endTiming("L2 simplification");
 
     // the linear recursions of the normal form, y = x + FIR[y, 0, c1, ...] or x + c y@k,
     // become IIR[x, c1, ...] nodes (the smoothers are mixes already)
     startTiming("IIR revealer");
     L3 = revealIIR(L3);
+    clockStage(L3, "revealIIR");
     endTiming("IIR revealer");
 
     // the smoothers y = mix(c, x, y@1) become IRM nodes, bounded by an invariant of the mix
     startTiming("IRM revealer");
     L3 = revealIRM(L3);
+    clockStage(L3, "revealIRM");
     endTiming("IRM revealer");
 
     // the chains of select2 on x < constant become Bpf nodes, bounded region by region
     startTiming("Bpf revealer");
     L3 = revealBpf(L3);
+    clockStage(L3, "revealBpf");
     endTiming("Bpf revealer");
 
     // one place for a gain through a FIR, an IIR or an IRM, whatever the writing : a number
     // in the coefficients of a FIR, any other gain at the output of the node
     startTiming("Gain placement");
     L3 = placeGains(L3);
+    clockStage(L3, "placeGains");
     endTiming("Gain placement");
 
     // Annotate L3 with type information
@@ -645,11 +682,13 @@ static Tree simplifyToNormalFormAux(Tree LS)
     // completes : the promotion and the typing below see the new nodes
     startTiming("Phase revealer");
     L3 = revealPhase(L3);
+    clockStage(L3, "revealPhase");
     endTiming("Phase revealer");
     typeAnnotation(L3, gGlobal->gLocalCausalityCheck, false);
 
     startTiming("Cast and Promotion");
     Tree L4 = signalPromote(L3);
+    clockStage(L4, "signalPromote");
     endTiming("Cast and Promotion");
 
     startTiming("L4 typeAnnotation");
@@ -661,6 +700,7 @@ static Tree simplifyToNormalFormAux(Tree LS)
         // Check and generate safe access to rdtable/rwtable
         startTiming("Safe access to rdtable/rwtable");
         L4 = signalTablePromote(L4);
+        clockStage(L4, "signalTablePromote");
         endTiming("Safe access to rdtable/rwtable");
 
         // Annotate L4 with type information
@@ -676,6 +716,7 @@ static Tree simplifyToNormalFormAux(Tree LS)
         // further effect.
         startTiming("Safe float to integer conversion");
         L4 = signalIntCastPromote(L4);
+        clockStage(L4, "signalIntCastPromote");
         endTiming("Safe float to integer conversion");
 
         // Annotate L4 with type information
@@ -687,6 +728,7 @@ static Tree simplifyToNormalFormAux(Tree LS)
     if (gGlobal->gEtaHarvest) {
         startTiming("normalizeFixpoint");
         L4 = normalizeFixpoint(L4);
+        clockStage(L4, "normalizeFixpoint");
         endTiming("normalizeFixpoint");
     }
 

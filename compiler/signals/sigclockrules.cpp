@@ -8,9 +8,11 @@
 
 #include "sigclockrules.hh"
 
-#include <map>
+#include <string>
 #include <sstream>
 #include <unordered_map>
+#include <unordered_set>
+#include <vector>
 
 #include "ppsig.hh"
 #include "sigclock.hh"
@@ -42,15 +44,25 @@ Tree deepest(Tree c1, Tree c2)
     return nullptr;
 }
 
-/// The judgement ⊢ s : c. The hypotheses give a clock to the recursive groups whose
-/// definitions are being checked ; a judgement made under a hypothesis is not kept.
+/// The judgement ⊢ s : c.
+///
+/// The clock of a recursive group is the deepest of the clocks of its definitions, which
+/// read the group itself : (proj) checks them under the hypothesis (hyp) that the group has
+/// that clock. The hypotheses are found by iteration. Every group starts on the root clock,
+/// which hides nothing ; a pass computes the clock of every signal under the current
+/// hypotheses, and gives to each group the deepest of the clocks of its definitions ; the
+/// passes go on until no hypothesis changes. A clock only gets deeper from a pass to the
+/// next, and a signal seen from too high is visible from more places, not from fewer : a
+/// rule that fails during a pass fails in the last one. The last pass, where no hypothesis
+/// changes, is the derivation : each signal is judged once in it, under the hypotheses that
+/// its group satisfies.
 class ClockRules {
-    std::unordered_map<Tree, Tree> fClocks;       ///< the closed judgements
-    std::unordered_map<Tree, Tree> fGroupClocks;  ///< the clock of each recursive group
-    std::unordered_map<Tree, bool> fChecked;      ///< ⊢ c ok
-
-    using Hyps  = std::map<Tree, Tree>;
-    using Cache = std::unordered_map<Tree, Tree>;
+    std::unordered_map<Tree, Tree> fGroupClocks;  ///< the hypotheses : the clock of each recursive group
+    std::unordered_map<Tree, Tree> fClocks;       ///< the judgements of the current pass
+    std::unordered_set<Tree>       fOpen;         ///< the groups whose definitions are being judged
+    std::unordered_set<Tree>       fJudged;       ///< the groups whose definitions are judged, in this pass
+    std::unordered_set<Tree>       fChecked;      ///< ⊢ c ok, in this pass
+    bool                           fChanged = false;
 
     /// ⊢ c ok : the cadence of each clock, up to the root clock, is visible from its parent
     void wellFormed(Tree c, Tree at)
@@ -59,82 +71,70 @@ class ClockRules {
         if (!isClkDerive(c, p, r) || fChecked.count(c)) {
             return;
         }
-        fChecked[c] = true;  // a cadence may depend on its own region, through a delay
+        fChecked.insert(c);  // a cadence may depend on its own region, through a delay
         wellFormed(p, at);
-        Tree a = clockOf(r, {}, fClocks);
+        Tree a = clockOf(r);
         if (!clkLeq(p, a)) {
-            fChecked.erase(c);
-            fail("the cadence of the clock " + clockName(c) + " is on the clock " + clockName(a) +
-                     ", not visible from its parent",
-                 at);
+            const std::string cn = clockName(c);
+            const std::string an = clockName(a);
+            fail("the cadence of the clock " + cn + " is on the clock " + an + ", not visible from its parent", at);
         }
     }
 
-    void visible(Tree from, Tree arg, const Hyps& hyps, Cache& cache, Tree at)
+    void visible(Tree from, Tree arg, Tree at)
     {
-        Tree a = clockOf(arg, hyps, cache);
+        Tree a = clockOf(arg);
         if (!clkLeq(from, a)) {
-            fail("an operation of the clock " + clockName(from) + " reads a signal of the clock " +
-                     clockName(a) + ", not visible from it",
+            const std::string fn = clockName(from);
+            const std::string an = clockName(a);
+            fail("an operation of the clock " + fn + " reads a signal of the clock " + an + ", not visible from it",
                  at);
         }
     }
 
-    Tree groupClock(Tree group, Tree var, Tree body, const Hyps& hyps)
+    /// (hyp) : the clock that the current hypotheses give to a group
+    Tree hypothesis(Tree group) const
     {
-        if (auto h = hyps.find(group); h != hyps.end()) {
-            return h->second;  // (hyp)
+        auto h = fGroupClocks.find(group);
+        return (h != fGroupClocks.end()) ? h->second : clkRoot();
+    }
+
+    /// (proj) : the definitions of a group are judged once in a pass, under the hypotheses ;
+    /// the group takes the deepest of their clocks
+    Tree groupClock(Tree group, Tree body)
+    {
+        if (fOpen.count(group) || fJudged.count(group)) {
+            return hypothesis(group);
         }
-        if (auto g = fGroupClocks.find(group); g != fGroupClocks.end()) {
-            return g->second;
-        }
-        // (proj) : the definitions are checked under the hypothesis that the group has the
-        // clock c, then c must be the deepest of their clocks. c is found with the
-        // hypothesis of the root clock, which hides nothing : it is the deepest of what the
-        // definitions read besides the group.
-        auto under = [&](Tree hyp) {
-            Hyps h2   = hyps;
-            h2[group] = hyp;
-            Cache local;
-            Tree  c = clkRoot();
-            for (Tree l = body; isList(l); l = tl(l)) {
-                Tree d = deepest(c, clockOf(hd(l), h2, local));
-                if (d == nullptr) {
-                    fail("the definitions of a recursive group are on incompatible clocks", hd(l));
-                }
-                c = d;
+        fOpen.insert(group);
+        Tree c = clkRoot();
+        for (Tree l = body; isList(l); l = tl(l)) {
+            Tree d = deepest(c, clockOf(hd(l)));
+            if (d == nullptr) {
+                fail("the definitions of a recursive group are on incompatible clocks", hd(l));
             }
-            return c;
-        };
-        Tree c = under(clkRoot());
-        if (under(c) != c) {
-            fail("the projections of a recursive group do not share a clock", body);
+            c = d;
         }
-        if (hyps.empty()) {
+        fOpen.erase(group);
+        fJudged.insert(group);
+        if (c != hypothesis(group)) {
             fGroupClocks[group] = c;
+            fChanged            = true;
         }
-        (void)var;
         return c;
     }
 
-   public:
-    Tree clockOf(Tree sig, const Hyps& hyps, Cache& cache)
+    Tree clockOf(Tree sig)
     {
         if (auto k = fClocks.find(sig); k != fClocks.end()) {
             return k->second;
         }
-        if (auto k = cache.find(sig); k != cache.end()) {
-            return k->second;
-        }
-        Tree c = rule(sig, hyps, cache);
-        cache[sig] = c;
+        Tree c       = rule(sig);
+        fClocks[sig] = c;
         return c;
     }
 
-    Tree clockOf(Tree sig) { return clockOf(sig, {}, fClocks); }
-
-   private:
-    Tree rule(Tree sig, const Hyps& hyps, Cache& cache)
+    Tree rule(Tree sig)
     {
         int  i;
         Tree x, y, var, body, group, clk;
@@ -146,12 +146,12 @@ class ClockRules {
             if (!isRec(group, var, body)) {
                 fail("a projection of a group that is not in symbolic form", sig);
             }
-            return groupClock(group, var, body, hyps);
+            return groupClock(group, body);
         }
         if (isSigGen(sig, x)) {
             // the content of a table : computed on the clock of the samples, outside every
             // region ; the table itself is a signal of the root clock
-            Tree a = clockOf(x, hyps, cache);
+            Tree a = clockOf(x);
             if (!clkLeq(clkSamples(), a)) {
                 fail("the content of a table is on the clock " + clockName(a) +
                          ", it must be computed outside every region",
@@ -161,7 +161,7 @@ class ClockRules {
         }
         if (isSigUp(sig, clk, y)) {  // (up)
             wellFormed(clk, sig);
-            visible(clk, y, hyps, cache, sig);
+            visible(clk, y, sig);
             return clkParent(clk);
         }
         tvec subs;
@@ -172,7 +172,7 @@ class ClockRules {
             }
             wellFormed(clk, sig);
             for (Tree s : subs) {
-                visible(clk, s, hyps, cache, sig);
+                visible(clk, s, sig);
             }
             return clk;
         }
@@ -180,15 +180,42 @@ class ClockRules {
         // root clock when there is none
         Tree c = clkRoot();
         for (Tree s : subs) {
-            Tree d = deepest(c, clockOf(s, hyps, cache));
+            Tree a = clockOf(s);
+            Tree d = deepest(c, a);
             if (d == nullptr) {
-                fail("an operation reads signals of incompatible clocks, " + clockName(c) + " and " +
-                         clockName(clockOf(s, hyps, cache)),
-                     sig);
+                const std::string cn = clockName(c);
+                const std::string an = clockName(a);
+                fail("an operation reads signals of incompatible clocks, " + cn + " and " + an, sig);
             }
             c = d;
         }
         return c;
+    }
+
+   public:
+    /// Judges the signals of L, passes after passes until the hypotheses are stable ; gives
+    /// their clocks, in the order of L
+    std::vector<Tree> judge(Tree L)
+    {
+        std::vector<Tree> clocks;
+        // a pass that changes a hypothesis makes the clock of a group deeper : there are
+        // at most as many of them as there are groups times the depth of the clocks
+        for (int pass = 0;; pass++) {
+            if (pass > 10000) {
+                fail("the clocks of the recursive groups are not found", L);
+            }
+            fChanged = false;
+            fClocks.clear();
+            fJudged.clear();
+            fChecked.clear();
+            clocks.clear();
+            for (Tree l = L; isList(l); l = tl(l)) {
+                clocks.push_back(clockOf(hd(l)));
+            }
+            if (!fChanged) {
+                return clocks;
+            }
+        }
     }
 };
 
@@ -211,15 +238,17 @@ SIGS_API std::string clockName(Tree clk)
 SIGS_API Tree sigClockOf(Tree sig)
 {
     ClockRules rules;
-    return rules.clockOf(sig);
+    return rules.judge(cons(sig, nil()))[0];
 }
 
 SIGS_API void checkClockRules(Tree L, const std::string& when)
 {
     ClockRules rules;
     gWhen = when;
-    for (Tree l = L; isList(l); l = tl(l)) {
-        Tree c = rules.clockOf(hd(l));
+    const std::vector<Tree> clocks = rules.judge(L);
+    size_t                  k      = 0;
+    for (Tree l = L; isList(l); l = tl(l), k++) {
+        Tree c = clocks[k];
         if (!clkLeq(clkSamples(), c)) {
             fail("an output of the program is on the clock " + clockName(c) +
                      ", not visible from the clock of the samples",

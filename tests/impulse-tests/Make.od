@@ -74,7 +74,7 @@ TIMING_down := -DOD_SR=88200 -DOD_HOLD=2
 # the timing of the run of the program alone, that gives what 'up' is expected to give
 TIMING_plain := -DOD_SR=88200 -DOD_HOLD=2 -DOD_RATE=2
 
-.PHONY: all help
+.PHONY: all help clocks
 .DELETE_ON_ERROR:
 # the wrappers and the expected responses are kept, to be read when a test fails
 .SECONDARY:
@@ -99,10 +99,24 @@ endif
 
 all: filesCompare ir/$(outdir) $(listfiles) $(listsame)
 
+# The clocks of the wrapped programs : each wrapper is compiled with the clock rules
+# checked after each pass of the normal form (FAUST_OPT=FAUST_CLOCK_STAGES), and nothing
+# is run. As long as the code generators do not compile a region, the compilation of a
+# wrapper ends with their refusal : it is the expected end, any other error is a failure.
+# The check is made again when the compiler has changed.
+clocks: ir/$(outdir) $(dspfiles:dsp/%.dsp=ir/$(outdir)/%.clocks)
+
+ir/$(outdir)/%.clocks : ir/$(outdir)/%.dsp $(FAUST)
+	@FAUST_OPT=FAUST_CLOCK_STAGES $(FAUST) -lang $(lang) $(FAUSTOPTIONS) $< -o /dev/null > $@.log 2>&1 \
+		|| grep -q "'ondemand' is not compiled yet" $@.log \
+		|| { echo "$* : $$(head -c 400 $@.log)"; exit 1; }
+	@touch $@
+
 help:
 	@echo "-------- FAUST impulse response tests of the regions (ondemand) --------"
 	@echo "Available targets are:"
 	@echo " 'all' (default): wrap, compile, run and compare all the dsp files"
+	@echo " 'clocks'       : wrap and compile all the dsp files, their clocks checked after each pass"
 	@echo
 	@echo "Options:"
 	@echo " 'mode'         : the wrapper, twin, one, half, down, up or updown (default to '$(mode)')"

@@ -294,6 +294,22 @@ struct LinearTerm {
 
 // does t read target, crossing into the definitions of the recursions it reads ? seen
 // holds the nodes already explored (none of them reaches target), shared by the calls
+// The clock of an operation read in a definition as the rewriting found it, such as the
+// rewriting leaves it : the cadence that a clock carries is a signal, rewritten as any other,
+// and the node that is built must be on the clock of the rewritten nodes around it. nullptr
+// when the rewriting has not met the clock.
+static Tree clockImage(Tree clk, const std::function<Tree(Tree)>& image)
+{
+    if (clk == nullptr) {
+        return nullptr;
+    }
+    if (Tree c = image(clk)) {
+        return c;
+    }
+    Tree p, r;
+    return isClkDerive(clk, p, r) ? nullptr : clk;
+}
+
 // The clock of the delay through which the feedback tap t reads self
 static Tree feedbackClock(Tree t, Tree self)
 {
@@ -504,7 +520,11 @@ static bool linearRecursion(Tree def, Tree self, const std::function<Tree(Tree)>
     for (size_t j = 1; j < iir.size(); j++) {
         if (sigs::isAudioRate(iir[j])) return false;
     }
-    result = scaledIIR(clock, iir);
+    Tree clock2 = clockImage(clock, image);
+    if (clock2 == nullptr) {
+        return false;
+    }
+    result = scaledIIR(clock2, iir);
     return true;
 }
 
@@ -684,7 +704,11 @@ Tree revealIIR(Tree L1)
             }
             iir.push_back(c);
         }
-        return scaledIIR(clock, iir);
+        Tree clock2 = clockImage(clock, image);
+        if (clock2 == nullptr) {
+            return rebuilt;
+        }
+        return scaledIIR(clock2, iir);
     };
 
     return treeRewritePairedMemo(L1, pre, rule, memo, defRule);
@@ -1240,7 +1264,11 @@ Tree revealIRM(Tree L1)
         if (ix == nullptr || ic == nullptr) {
             return rebuilt;
         }
-        return sigIRM(sigClock(swapped ? a : b), ix, swapped ? complementWeight(ic) : ic);
+        Tree clock2 = clockImage(sigClock(swapped ? a : b), image);
+        if (clock2 == nullptr) {
+            return rebuilt;
+        }
+        return sigIRM(clock2, ix, swapped ? complementWeight(ic) : ic);
     };
 
     return treeRewritePairedMemo(L1, pre, rule, memo, defRule);

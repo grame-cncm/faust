@@ -585,6 +585,17 @@ rule it breaks. `FAUST_OPT=FAUST_CLOCK_FAULT_EXIT` removes the exits (a signal
 leaves its region without `Up`), `FAUST_OPT=FAUST_CLOCK_FAULT_CLOCK` puts each
 exit on another clock than the clock of its signal.
 
+With `FAUST_OPT=FAUST_CLOCK_STAGES` the rules are checked after each pass of the
+normal form, and a failure names the pass. The test compiles that way four
+regions whose cadence is a recursion, each one built for a transformation that
+used to leave a clock as it found it (an operation on numbers folded where it
+is propagated, a recursion revealed as an IIR or as a recursive mix, a member
+of a recursive group dissolved into a delay of another one): a recursion is
+renamed by each rewriting, so that a clock left as it was is no longer the
+clock of its region. A last program, forty recursions in a row in a region,
+checks that the rules judge each signal once (their first writing took a time
+that doubled with each recursion).
+
 ```sh
 python3 tests/compile-tests/clock-propagation.py --faust build/bin/faust
 ```

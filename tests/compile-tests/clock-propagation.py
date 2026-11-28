@@ -168,6 +168,29 @@ def main():
             errors.append(f"without a fault : {r.stderr.strip()[:160]!r}")
         verdict("clock rules", errors, "a signal out of its region without its exit, and an exit on another clock, are refused")
 
+        # A cadence is a signal, that every transformation rewrites : each occurrence of a
+        # clock must be rewritten in the same way, or an operation is no longer on the clock
+        # of its region. With a recursive cadence, a transformation that leaves a clock as
+        # it was shows at once (a recursion is renamed by each rewriting). The rules are
+        # checked after each pass of the normal form (FAUST_OPT=FAUST_CLOCK_STAGES).
+        half   = "((1-_)~_)"
+        errors = []
+        for what, body in (("an operation on numbers, folded where it is propagated", "prefix(1,2)"),
+                           ("a recursion revealed as an IIR", "+~_"),
+                           ("a recursion revealed as a recursive mix", "\\(x).(x*0.1 : + ~ *(0.9))"),
+                           ("a member of a recursive group that is a delay of another one",
+                            "(\\(a,b,x).(b@2, a+x)) ~ (_,_) : +")):
+            r = run(faust, [], f"process = ondemand({body}){half};", fresh(), env={"FAUST_OPT": "FAUST_CLOCK_STAGES"})
+            if NOT_COMPILED not in r.stderr:
+                errors.append(f"{what} : {r.stderr.strip()[:200]!r}")
+        verdict("clocks through the normal form", errors, "every pass keeps each operation on the clock of its region")
+
+        # the rules judge each signal once : forty recursions in a row are no longer checked
+        # in a time that doubles with each one (-t : the compiler gives up after 20 seconds)
+        r = run(faust, ["-t", "20"], f"process = ondemand(seq(i, 40, + ~ *(0.5))){half};", fresh())
+        errors = [] if NOT_COMPILED in r.stderr else [f"returned {r.returncode} : {r.stderr.strip()[:160]!r}"]
+        verdict("cost of the clock rules", errors, "forty recursions in a row are checked in less than 20 seconds")
+
         # a foreign function without argument counts time, and has no clock yet
         program = 'r = ffunction(int rand(), <stdlib.h>, ""); process = ondemand(r);'
         r = run(faust, [], program, fresh())

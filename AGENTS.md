@@ -153,7 +153,15 @@ section per gate. Do not stop at the first gate that passes.
   the constructors have no form without a clock. Never read such a node by
   branch number or by arity: use its matcher, which gives the operands
   without the clock. A walk over every branch of a node meets the clock,
-  which is not a signal and has no type (`isClock`).
+  which is not a signal and has no type (`isClock`). The cadence that a
+  clock carries is a signal, rewritten as any other: every occurrence of a
+  clock must be rewritten in the same way. In a rewriting that pairs a
+  node with its rebuilt form, take the clock from the **rebuilt** side, or
+  the image of the original clock, never the original clock; and do not
+  simplify one node apart from the others when it carries a derived clock.
+  `FAUST_OPT=FAUST_CLOCK_STAGES` checks the clock rules after each pass of
+  the normal form and names the first pass that breaks them
+  (`make -f Make.od mode=half clocks` in `tests/impulse-tests`).
 - Comments describe the code and its reasons, never who wrote it or who
   found the bug.
 - Do not commit generated files, test outputs or local scratch files.

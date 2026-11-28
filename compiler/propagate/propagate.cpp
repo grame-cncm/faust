@@ -338,6 +338,18 @@ static siglist makeMemSigProjList(Tree clk, Tree t, int n)
 }
 
 /**
+ * An operation applied to numbers is folded where it is propagated. An operation that
+ * counts time carries its clock : in a region, folding it there would also rewrite the
+ * cadence that its clock carries, in that one occurrence of the clock and in no other,
+ * and the operation would no longer be on the clock of its region. It is left to the
+ * normal form, that rewrites every occurrence of a clock in the same way.
+ */
+static bool foldsHere(Tree clk, bool timed)
+{
+    return !timed || (clk == clkSamples());
+}
+
+/**
  * The content of a table written in a region, computed outside every region : the clock of
  * the samples replaces the current clock wherever the signal of the generator carries it.
  * (The clock proper to a table, derived from the root clock, is not introduced yet : a
@@ -569,7 +581,7 @@ static siglist realPropagate(Tree clk, Tree slotenv, Tree path, Tree box, const 
         // ' counts time : it is written on the current clock
         Tree r = (p1 == &primDelay1) ? sigDelay1(clk, lsig[0]) : p1(lsig[0]);
         num  n;
-        return makeList(isNum(lsig[0], n) ? simplify(r) : r);
+        return makeList((isNum(lsig[0], n) && foldsHere(clk, p1 == &primDelay1)) ? simplify(r) : r);
     }
 
     else if (isBoxPrim2(box, &p2)) {
@@ -600,8 +612,9 @@ static siglist realPropagate(Tree clk, Tree slotenv, Tree path, Tree box, const 
             Tree r = (p2 == &primDelay)    ? sigDelay(clk, lsig[0], lsig[1])
                      : (p2 == &primPrefix) ? sigPrefix(clk, lsig[0], lsig[1])
                                            : p2(lsig[0], lsig[1]);
-            num  n, m;
-            return makeList((isNum(lsig[0], n) && isNum(lsig[1], m)) ? simplify(r) : r);
+            num        n, m;
+            const bool timed = (p2 == &primDelay) || (p2 == &primPrefix);
+            return makeList((isNum(lsig[0], n) && isNum(lsig[1], m) && foldsHere(clk, timed)) ? simplify(r) : r);
         }
     }
 
