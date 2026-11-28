@@ -1,0 +1,176 @@
+#
+# Makefile for testing the regions of the clock calculus (ondemand) on the
+# impulse response corpus.
+#
+# Every program T of dsp/ is wrapped in a region, compiled, run, and its response
+# is compared with a response deduced from reference/T.ir : no new reference is
+# written. The wrappers are generated in ir/$(outdir), next to the code compiled
+# from them ; they are not kept in the repository. Three wrappers, chosen by 'mode' :
+#
+#  twin : two copies of T, each one in its own region, fed with the same inputs,
+#         their outputs added. The first region runs at every sample, the second
+#         one never runs ; both cadences are signals the compiler cannot fold
+#         (they read a checkbox the driver leaves at 0), so that two regions are
+#         really built. Expected : the response of T.
+#
+#  one  : T in a region whose cadence is the constant 1. Expected : the response
+#         of T ; and, since a region of cadence 1 is no region, the very code
+#         of T (compared with the code of 'process = component(T)').
+#
+#  half : T in a region that runs one sample out of two. Expected : the response
+#         of T, each value held for two samples. The driver (impulsehalf.cpp)
+#         keeps the buttons pressed twice as long, so that T sees them released
+#         at the same instant of its own time.
+#
+
+system := $(shell uname -s)
+system := $(shell echo $(system) | grep MINGW > /dev/null && echo MINGW || echo $(system))
+ifeq ($(system), MINGW)
+ FAUST ?= ../../build/bin/faust.exe
+ COMPARE := ./filesCompare.exe
+else
+ FAUST ?= ../../build/bin/faust
+ COMPARE := ./filesCompare
+endif
+MAKE ?= make
+
+GCCOPTIONS := -O3 -I../../architecture -I/usr/local/include/ap_fixed -Iarchs -pthread -std=c++11
+mode ?= twin
+lang ?= ocpp
+ext  ?= cpp
+outdir ?= $(lang)/od/$(mode)
+# the libraries : FAUST_LIB_PATH when set, the tree's otherwise (as in Make.gcc)
+FAUSTLIB ?= $(or $(FAUST_LIB_PATH),../../libraries)
+ifeq ($(wildcard $(FAUSTLIB)/stdfaust.lib),)
+$(error $(FAUSTLIB) has no stdfaust.lib : git submodule update --init libraries, or set FAUST_LIB_PATH)
+endif
+export FAUST_LIB_PATH := $(abspath $(FAUSTLIB))
+precision ?=		# filesCompare precision (empty by default)
+FAUSTOPTIONS := -I dsp -double
+
+ifeq ($(filter $(mode),twin one half),)
+$(error mode is '$(mode)' : twin, one or half)
+endif
+
+# the driver : the usual one, except for 'half'
+ifeq ($(mode),half)
+ arch := impulsehalf.cpp
+else
+ arch := impulsearch.cpp
+endif
+
+.PHONY: all help
+.DELETE_ON_ERROR:
+# the wrappers and the expected responses are kept, to be read when a test fails
+.SECONDARY:
+
+dspfiles := $(wildcard dsp/*.dsp)
+# osc_enable is not tested : the enable and control primitives it uses are being removed
+dspfiles := $(filter-out dsp/osc_enable.dsp,$(dspfiles))
+# bs is not tested in mode 'half' : it reads the size of the buffer, and the second
+# run of the driver cuts each buffer at a random place. The region reads the size at
+# the sample 2n, where the program read it at the sample n : not the same buffer.
+ifeq ($(mode),half)
+dspfiles := $(filter-out dsp/bs.dsp,$(dspfiles))
+endif
+# the programs left out of a run : make -f Make.od skip="a b"
+dspfiles := $(filter-out $(skip:%=dsp/%.dsp),$(dspfiles))
+
+listfiles = $(dspfiles:dsp/%.dsp=ir/$(outdir)/%.ir)
+ifeq ($(mode),one)
+listsame  = $(dspfiles:dsp/%.dsp=ir/$(outdir)/%.same)
+endif
+
+all: filesCompare ir/$(outdir) $(listfiles) $(listsame)
+
+help:
+	@echo "-------- FAUST impulse response tests of the regions (ondemand) --------"
+	@echo "Available targets are:"
+	@echo " 'all' (default): wrap, compile, run and compare all the dsp files"
+	@echo
+	@echo "Options:"
+	@echo " 'mode'         : the wrapper, twin, one or half (default to '$(mode)')"
+	@echo " 'lang'         : used for faust -lang option (default to '$(lang)')"
+	@echo " 'outdir'       : define the output directory (default to '$(outdir)')"
+	@echo " 'FAUSTOPTIONS' : define additional faust options (default to $(FAUSTOPTIONS))"
+	@echo " 'precision'    : define filesCompare expected precision (empty by default)"
+	@echo " 'skip'         : the programs left out, by name (empty by default)"
+
+#########################################################################
+# output directories
+ir/$(outdir) ir/$(outdir)/plain:
+	mkdir -p $@
+
+filesCompare:
+	$(MAKE) filesCompare
+
+#########################################################################
+# the wrappers ($(1) is the path of the wrapped program)
+#
+# twin : a checkbox, and not a button : the driver presses the buttons. The two
+# groups keep apart the controls of the two copies.
+define WRAP_twin
+C = component("$(1)"); D = ondemand(C); bus(n) = par(i,n,_); process = bus(inputs(C)) <: vgroup("groupA", D(checkbox("ondemand1") != 1.0)), vgroup("groupB", D(checkbox("ondemand2") == 1.0)) :> bus(outputs(C));
+endef
+
+define WRAP_one
+process = ondemand(component("$(1)"))(1);
+endef
+
+# half : the cadence is 1, 0, 1, 0...
+define WRAP_half
+process = ondemand(component("$(1)"))((1-_)~_);
+endef
+
+# the program itself, behind the same 'component' as in the wrappers
+define WRAP_plain
+process = component("$(1)");
+endef
+
+# A wrapper bears the name of the program it wraps : the name the compiler gives
+# to the code does not change. It reads the program by its absolute path, since
+# its own directory, where a file of that name would be looked for first, holds
+# the wrapper itself.
+ir/$(outdir)/plain/%.dsp : dsp/%.dsp Make.od | ir/$(outdir)/plain
+	@printf '%s\n' '$(call WRAP_plain,$(abspath $<))' > $@
+
+ir/$(outdir)/%.dsp : dsp/%.dsp Make.od | ir/$(outdir)
+	@printf '%s\n' '$(call WRAP_$(mode),$(abspath $<))' > $@
+
+#########################################################################
+# the expected response
+
+ifeq ($(mode),half)
+
+# each run of the driver, cut at its half, each value twice
+ir/$(outdir)/%.ref : reference/%.ir tools/od-half-reference.awk | ir/$(outdir)
+	awk -v runs=4 -f tools/od-half-reference.awk $< > $@
+
+ir/$(outdir)/%.ir : ir/$(outdir)/% ir/$(outdir)/%.ref
+	$< -n 60000 > $@
+	$(COMPARE) $@ ir/$(outdir)/$*.ref $(precision)
+
+else
+
+ir/$(outdir)/%.ir : ir/$(outdir)/% reference/%.ir
+	$< -n 60000 > $@
+	$(COMPARE) $@ reference/$*.ir $(precision)
+
+endif
+
+# mode 'one' : the code is the code of the program
+ir/$(outdir)/%.same : ir/$(outdir)/%.$(ext) ir/$(outdir)/plain/%.$(ext)
+	cmp $^
+	@touch $@
+
+#########################################################################
+# rules
+
+ir/$(outdir)/prefix.ir:
+	echo "todo fix bug #1071 to test dsp/prefix.dsp"
+
+ir/$(outdir)/% : ir/$(outdir)/%.$(ext)
+	$(CXX) $(GCCOPTIONS) $< -o $@
+
+ir/$(outdir)/%.$(ext) : ir/$(outdir)/%.dsp
+	$(FAUST) -lang $(lang) $(FAUSTOPTIONS) -i -A ../../architecture -a archs/$(arch) $< -o $@

@@ -27,6 +27,34 @@ Type `make help` for details about the available targets.
 under `ir/`; run it before each comparison. `make clean` removes the test
 harness executables.
 
+##### Regions of the clock calculus (ondemand)
+
+`make ondemand` tests `ondemand` on the whole corpus without any new reference:
+every program `T` of `dsp/` is wrapped in a region, and its response is compared
+with a response deduced from `reference/T.ir`. The wrappers are generated in
+`ir/<lang>/od/<mode>/`, next to the code compiled from them. One leg per wrapper
+(`Make.od`, option `mode`):
+
+| leg | wrapper | expected |
+| --- | --- | --- |
+| `leg/ocpp/od/twin` | two copies of `T` in two regions, same inputs, outputs added; the first region always runs, the second never does, and the compiler cannot know it (the cadences read a checkbox) | the response of `T` |
+| `leg/ocpp/od/one` | `ondemand(T)(1)`, the constant cadence 1 | the response of `T`, and the same code as `T` |
+| `leg/ocpp/od/half` | `ondemand(T)((1-_)~_)`, one sample out of two | the response of `T`, each value held for two samples |
+
+`twin` checks that everything that counts time works in a region, and that the same
+circuit under two clocks gives two computations. `one` checks that a region of
+cadence 1 is no region. `half` checks that the output of a region is held and that
+the time of the region stands still between two of its instants; its driver,
+`archs/impulsehalf.cpp`, keeps the buttons pressed during two buffers instead of
+one, so that `T` sees them released at the same instant of its own time, and
+`tools/od-half-reference.awk` deduces the expected response from the reference.
+
+```
+make ondemand -k -j 8                        # the three legs
+make leg/ocpp/od/half                        # one leg
+make -f Make.od mode=twin skip="bs prefix"   # one leg, without some programs
+```
+
 ##### Java impulse responses
 
 `make java` (or `make leg/java/double`) generates the corpus in `-double`

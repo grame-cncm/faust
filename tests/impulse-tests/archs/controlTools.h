@@ -385,7 +385,8 @@ static void runPolyDSP1(dsp_factory* factory, int& linenum, int nbsamples, int n
 }
 
 // To be used in static context
-static void runDSP(dsp* DSP, const string& file, int& linenum, int nbsamples, bool inpl = false, bool random = false)
+// The buttons are pressed during the first 'hold' buffers
+static void runDSP(dsp* DSP, const string& file, int& linenum, int nbsamples, bool inpl = false, bool random = false, int hold = 1)
 {
     char rcfilename[256];
     string filename = file;
@@ -482,7 +483,7 @@ static void runDSP(dsp* DSP, const string& file, int& linenum, int nbsamples, bo
             }
             if (run >= 1) {
                 ichan->zero();
-                finterface.setButtons(false);
+                finterface.setButtons(run < hold);
             }
             int nFrames = min(kFrames, nbsamples);
             if (random) {
