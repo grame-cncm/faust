@@ -39,7 +39,7 @@ them. One leg per wrapper (`Make.od`, option `mode`):
 | --- | --- | --- | --- |
 | `leg/ocpp/od/twin` | two copies of `T` in two `ondemand`, same inputs, outputs added; the first region always runs, the second never does, and the compiler cannot know it (the cadences read a checkbox) | usual | the response of `T` |
 | `leg/ocpp/od/one` | `ondemand(T)(1)`, the constant cadence 1 | usual | the response of `T`, and the same code as `T` |
-| `leg/ocpp/od/half` | `ondemand(T)((1-_)~_)`, one sample out of two | buttons held twice as long | the response of `T`, each value held for two samples |
+| `leg/ocpp/od/half` | `ondemand(T)((1-_)~_ : !=(0))`, one sample out of two | buttons held twice as long | the response of `T`, each value held for two samples |
 | `leg/ocpp/od/down` | `downsampling(T)(2)` | at 88200 Hz, buttons held twice as long | the response of `T`, each value held for two samples |
 | `leg/ocpp/od/up` | `upsampling(T)(2)` | usual | `T` alone at 88200 Hz, inputs and buttons held twice as long, the second sample out of two |
 | `leg/ocpp/od/updown` | `upsampling(downsampling(T)(2))(2)` | usual | the response of `T` |

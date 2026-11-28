@@ -13,6 +13,9 @@ The clock rules are checked after the propagation and after the normal form:
 two deliberate faults (FAUST_OPT=FAUST_CLOCK_FAULT_EXIT, FAUST_OPT=FAUST_CLOCK_FAULT_CLOCK)
 check that they see a violation.
 
+A cadence that the normal form simplifies to 1 makes no region. A cadence must be
+proved to be an integer signal in [0, 1], on its type in the normal form.
+
 The code generators do not compile a region yet: the compilation of a program
 with a region stops there, with a message that names ondemand.
 """
@@ -148,7 +151,7 @@ def main():
         # a region is not compiled yet, whatever the backend
         errors = []
         for lang in ("ocpp", "cpp", "c"):
-            r = run(faust, ["-lang", lang], "process = ondemand(+(1)~_);", fresh())
+            r = run(faust, ["-lang", lang], "process = ondemand(+(1)~_)(_ > 0);", fresh())
             if r.returncode == 0 or NOT_COMPILED not in r.stderr:
                 errors.append(f"-lang {lang} : expected the refusal of the code generation, got {r.stderr.strip()[:120]!r}")
         verdict("code generation", errors, "a program with a region is refused by a message that names ondemand")
@@ -173,7 +176,7 @@ def main():
         # of its region. With a recursive cadence, a transformation that leaves a clock as
         # it was shows at once (a recursion is renamed by each rewriting). The rules are
         # checked after each pass of the normal form (FAUST_OPT=FAUST_CLOCK_STAGES).
-        half   = "((1-_)~_)"
+        half   = "((1-_)~_ : !=(0))"
         errors = []
         for what, body in (("an operation on numbers, folded where it is propagated", "prefix(1,2)"),
                            ("a recursion revealed as an IIR", "+~_"),
@@ -184,6 +187,34 @@ def main():
             if NOT_COMPILED not in r.stderr:
                 errors.append(f"{what} : {r.stderr.strip()[:200]!r}")
         verdict("clocks through the normal form", errors, "every pass keeps each operation on the clock of its region")
+
+        # A cadence that the normal form simplifies to 1 : the region is no region, p.1 = p,
+        # and its exit disappears with its clock (an exit kept on the clock p would be read
+        # as the exit of p towards its own parent).
+        errors = []
+        for program, expected in (("process = ondemand(_')(_ <: ==);", "IN[1]'"),
+                                  ("process = ondemand(ondemand(_')(_ <: ==));",
+                                   "Up(S.(IN[0]), Delay(S.(IN[0]), IN[2], 1))")):
+            out = run(faust, ["-norm"], program, fresh())
+            got, _ = equation(out.stdout, "process")
+            if got != f"({expected})":
+                errors.append(f"{program} : expected ({expected}), got {got!r} {out.stderr.strip()[:120]}")
+        verdict("cadence simplified to 1", errors, "the exit of the region disappears with its clock")
+
+        # (clk) : a cadence is an integer signal, 0 or 1 at each instant ; the proof is read
+        # on its type in the normal form, and the compilation fails when it fails
+        errors = []
+        for cadence in ("_ > 0", 'button("a") != 0', "0", "int(_) : max(0) : min(1)", "(1-_)~_ : !=(0)"):
+            r = run(faust, [], f"process = ondemand(_')({cadence});", fresh())
+            if NOT_COMPILED not in r.stderr:
+                errors.append(f"{cadence} : expected a proved cadence, got {r.stderr.strip()[:160]!r}")
+        for cadence, why in (("_", "is a real signal"), ('button("a")', "is a real signal"),
+                             ("float(1)", "is a real signal"), ("int(_)", "is not proved to be in [0, 1]"),
+                             ("2", "is not proved to be in [0, 1]"), ("(1-_)~_", "is not proved to be in [0, 1]")):
+            r = run(faust, [], f"process = ondemand(_')({cadence});", fresh())
+            if r.returncode == 0 or "the cadence of a clock region must be" not in r.stderr or why not in r.stderr:
+                errors.append(f"{cadence} : expected a refusal ({why}), got {r.stderr.strip()[:200]!r}")
+        verdict("cadences", errors, "a cadence that is not proved to be an integer in [0, 1] is refused")
 
         # the rules judge each signal once : forty recursions in a row are no longer checked
         # in a time that doubles with each one (-t : the compiler gives up after 20 seconds)

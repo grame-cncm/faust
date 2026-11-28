@@ -26,9 +26,12 @@ std::string gWhen;
 
 [[noreturn]] void fail(const std::string& what, Tree sig)
 {
+    // (the signal is printed apart : ppsig stops where the stream it writes to is long enough)
+    std::stringstream text;
+    text << ppsig(sig, 120);
     std::stringstream error;
     error << "ERROR : clock rules" << (gWhen.empty() ? "" : " (" + gWhen + ")") << ", " << what << " : "
-          << ppsig(sig, 120) << std::endl;
+          << text.str() << std::endl;
     tlib::error(error.str());
 }
 
@@ -72,6 +75,11 @@ class ClockRules {
             return;
         }
         fChecked.insert(c);  // a cadence may depend on its own region, through a delay
+        int one;
+        if (isSigInt(r, &one) && one == 1) {
+            // p · 1 is p : a transformation that makes a cadence 1 writes the parent
+            fail("a clock is written with the cadence 1, it is its parent", at);
+        }
         wellFormed(p, at);
         Tree a = clockOf(r);
         if (!clkLeq(p, a)) {

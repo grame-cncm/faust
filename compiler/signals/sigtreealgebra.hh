@@ -154,8 +154,16 @@ class SIGS_API TreeAlgebra : public SignalDispatch<Tree> {
     }
     Tree RDTbl(const Tree& tbl, const Tree& ri) const override { return tree(sigs::g.SIGRDTBL, tbl, ri); }
     Tree Gen(const Tree& x) const override { return tree(sigs::g.SIGGEN, x); }
+    /// A region whose cadence has become the constant 1 is no region, p · 1 = p : its
+    /// signal is a signal of p, and there is no exit. This is decided here, on the
+    /// cadences as they are given, before clkTree drops the cadence 1 : once the clock is
+    /// written as p, the exit would be read as the exit of p towards its own parent.
     Tree Up(const Clock<Tree>& clk, const Tree& y) const override
     {
+        int one;
+        if (!clk.isRoot() && isInt(clk.cadence()->node(), &one) && one == 1) {
+            return y;
+        }
         return tree(sigs::g.SIGUP, clkTree(clk), y);
     }
     Tree DocConstantTbl(const Tree& n, const Tree& init) const override

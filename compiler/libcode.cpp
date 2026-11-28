@@ -60,6 +60,7 @@
 #include "signalVisitor.hh"
 #include "sigclockrules.hh"
 #include "signals.hh"
+#include "sumLayout.hh"
 #include "sigprint.hh"
 #include "sigtype.hh"
 #include "timing.hh"
@@ -1223,6 +1224,61 @@ static Tree clockFault(Tree L)
     });
 }
 
+/**
+ * (clk) : the cadence of a clock gives, at each instant of its parent, the number of
+ * instants of the clock : an integer, positive or null. The region of the language that
+ * derives a clock, ondemand, is a selection : its cadence is 0 or 1. The proof is read on
+ * the type that the cadence has in the normal form L, an integer whose certified interval
+ * is in [0, 1]. When it fails the compilation fails : a cadence is not corrected, which
+ * would change the number of executions of a region in silence.
+ */
+static void checkCadences(Tree L)
+{
+    std::unordered_set<Tree> seen;
+    std::vector<Tree>        work{L};
+    while (!work.empty()) {
+        Tree t = work.back();
+        work.pop_back();
+        if (!seen.insert(t).second) {
+            continue;
+        }
+        Tree p, r, var, body;
+        // (a clock derived from the root clock is a base frame, the clock of the samples :
+        // its cadence, the size of a block, is not the cadence of a region)
+        if (isClkDerive(t, p, r) && !isClkRoot(p)) {
+            const Type     ty    = getCertifiedSigType(r);
+            const IntRange range = intRange(ty);
+            const bool     isInt = (ty->nature() == kInt);
+            if (!isInt || range.lo < 0 || range.hi > 1) {
+                // (the signal is printed apart : ppsig stops where the stream is long enough)
+                stringstream text;
+                text << ppsig(r, MAX_ERROR_SIZE);
+                stringstream error;
+                error << "ERROR : the cadence of a clock region must be an integer signal, 0 or 1 at each instant "
+                         "(the demand of an 'ondemand') ; ";
+                if (!isInt) {
+                    error << "this one is a real signal";
+                } else if (gGlobal->gNoCert) {
+                    error << "the interval of this one is not certified (-nocert)";
+                } else {
+                    error << "this one is not proved to be in [0, 1], its interval is " << ty->getInterval();
+                }
+                error << " : " << text.str() << endl;
+                throw faustexception(error.str());
+            }
+        }
+        if (isRec(t, var, body)) {
+            if (body != nullptr) {
+                work.push_back(body);
+            }
+            continue;
+        }
+        for (Tree b : t->branches()) {
+            work.push_back(b);
+        }
+    }
+}
+
 static void generateCode(Tree signals, int numInputs, int numOutputs, bool generate)
 {
     startTiming("generateCode");
@@ -1238,6 +1294,7 @@ static void generateCode(Tree signals, int numInputs, int numOutputs, bool gener
             dumpEquations(L1);  // -norm : prints the typed equations, and stops
         }
         typeAnnotation(L1, true);
+        checkCadences(L1);
         throw faustexception("ERROR : 'ondemand' is not compiled yet : its signals are propagated, in "
                              "normal form and typed, but the code generators do not know the clock "
                              "regions\n");

@@ -65,8 +65,9 @@ def main():
             return cwd
 
         for region in REGIONS:
-            # P = + has 2 inputs and 1 output : the region has 3 inputs and 1 output
-            good = run(faust, [], f"process = (_,_,_) : {region}(+) : _;", fresh(f"{region}-good"))
+            # P = + has 2 inputs and 1 output : the region has 3 inputs and 1 output (the
+            # first one is its cadence, written as a comparison : an integer, 0 or 1)
+            good = run(faust, [], f"process = ((_ > 0),_,_) : {region}(+) : _;", fresh(f"{region}-good"))
             bad = run(faust, [], f"process = (_,_) : {region}(+);", fresh(f"{region}-bad"))
             errors = []
             if good.returncode == 0 or f"'{region}' {REFUSAL[region]}" not in good.stderr:
