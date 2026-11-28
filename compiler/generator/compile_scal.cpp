@@ -6291,6 +6291,8 @@ string ScalarCompiler::generateTable(Tree sig, Tree tsize, Tree content)
         bool b = fStaticInitProperty.get(g, kvnames);
         faustassert(b);
         fClass->addInitCode(subst("$0 $1;", kvnames.first, kvnames.second));
+        // Declared once, whatever the number of tables this generator fills
+        fInstanceInitProperty.set(g, kvnames);
     }
 
     // Define table name and type
@@ -6338,6 +6340,8 @@ string ScalarCompiler::generateStaticTable(Tree sig, Tree tsize, Tree content)
             bool b = fInstanceInitProperty.get(g, kvnames);
             faustassert(b);
             top->addStaticInitCode(subst("$0 $1;", kvnames.first, kvnames.second));
+            // Declared once, whatever the number of tables this generator fills
+            fStaticInitProperty.set(g, kvnames);
         }
     }
 

@@ -162,12 +162,12 @@ python3 tests/compile-tests/svg-root-name.py --faust build/bin/faust
 
 ### Tables read by the generator of another table
 
-`tables-read-by-generators.py` compiles nine programs whose tables read one
+`tables-read-by-generators.py` compiles eleven programs whose tables read one
 another: a table whose generator reads a table, a chain of three tables, a
 table read both by the program and by a generator, a table read by two
 generators, a rwtable whose generator reads a table, a rdtable whose generator
-reads a rwtable, one generator for a rwtable and a rdtable, and a waveform
-read by a generator. Each runs ten samples in cpp,
+reads a rwtable, one generator for a rwtable and a rdtable, one generator for
+three tables, and a waveform read by a generator. Each runs ten samples in cpp,
 ocpp and c, single and double, scalar and `-vec`, and must give the expected
 values, with one static array per constant table ; then with `-it` (cpp, c)
 and with `-mem` (cpp, ocpp), where the tables live in the DSP struct or are

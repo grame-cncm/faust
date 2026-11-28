@@ -48,6 +48,13 @@ CASES = {
               "1 11 21 31 41 51 61 71 1 11", 1),
     "mixgen": ("process = rwtable(8, ramp * 10, 0, 0, ramp & 7) + rdtable(8, ramp * 10, ramp & 7);",
                "0 20 40 60 80 100 120 140 0 20", 1),
+    # one generator for three tables : its object is declared once in each init
+    "rwrdrd": ("g = ramp * 10;\nprocess = rwtable(8, g, 0, 0, ramp & 7) + rdtable(8, g, ramp & 7)"
+               " + rdtable(16, g, ramp & 15);",
+               "0 30 60 90 120 150 180 210 80 110", 2),
+    "rdrwrw": ("g = ramp * 10;\nprocess = rdtable(8, g, ramp & 7) + rwtable(8, g, 0, 0, ramp & 7)"
+               " + rwtable(16, g, 0, 0, ramp & 15);",
+               "0 30 60 90 120 150 180 210 80 110", 1),
     # a waveform read by a generator, which also bounds an integer (faustmaxi in c)
     "wavegen": ("w(i) = waveform{3, 1, 4, 1, 5, 9, 2, 6}, i : rdtable;\n"
                 "t2(i) = rdtable(8, w(ramp) + max(ramp, 3), i);\nprocess = t2(ramp & 7);",

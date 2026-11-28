@@ -1740,6 +1740,8 @@ ValueInst* InstructionsCompiler::generateTable(Tree sig, Tree tsize, Tree conten
             }
             pushPostInitMethod(IB::genVoidFunCallInst("delete" + kvnames.first, args3));
         }
+        // Declared once, whatever the number of tables this generator fills
+        fInstanceInitProperty.set(g, kvnames);
     }
 
     // Define table name and type
@@ -1829,6 +1831,8 @@ ValueInst* InstructionsCompiler::generateStaticTable(Tree sig, Tree tsize, Tree 
                 pushTablePostStaticInitMethod(
                     IB::genVoidFunCallInst("delete" + kvnames.first, args3));
             }
+            // Declared once, whatever the number of tables this generator fills
+            fStaticInitProperty.set(g, kvnames);
         }
     }
 
