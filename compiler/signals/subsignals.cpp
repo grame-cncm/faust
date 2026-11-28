@@ -57,8 +57,8 @@ int getSubSignals(Tree sig, tvec& vsigs, bool visitgen)
         return 0;
     } else if (isSigReal(sig, &r)) {
         return 0;
-    } else if (isSigWaveform(sig)) {
-        vsigs = sig->branches();
+    } else if (tvec values; isSigWaveform(sig, values)) {
+        vsigs = values;  // without the clock
         return int(vsigs.size());
     }
 

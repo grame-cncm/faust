@@ -849,17 +849,17 @@ interval interval_algebra::VSlider(const interval& name, const interval& init, c
 
 // Public API: WRTbl encloses valid numeric results and conservatively retains
 // input invalidity and any possible operation-domain violation.
-interval interval_algebra::WRTbl(const interval& n, const interval& g, const interval& wi, const interval& ws) const
+interval interval_algebra::WRTbl(const Clock<interval>& clk, const interval& n, const interval& g, const interval& wi, const interval& ws) const
 {
-    if (movesAny(n, g, wi, ws)) return withMotionFrom(WRTbl(still(n), still(g), still(wi), still(ws)), WRTbl(forAllTime(n), forAllTime(g), forAllTime(wi), forAllTime(ws)));
+    if (movesAny(n, g, wi, ws)) return withMotionFrom(WRTbl(clk, still(n), still(g), still(wi), still(ws)), WRTbl(clk, forAllTime(n), forAllTime(g), forAllTime(wi), forAllTime(ws)));
     return flushedToZero(numericWRTbl(n, g, wi, ws).withInvalid(detail::inputInvalid(n, g, wi, ws)));
 }
 
 // Public API: Waveform encloses valid numeric results and conservatively retains
 // input invalidity and any possible operation-domain violation.
-interval interval_algebra::Waveform(const std::vector<interval>& w) const
+interval interval_algebra::Waveform(const Clock<interval>& clk, const std::vector<interval>& w) const
 {
-    if (movesAny(w)) return withMotionFrom(Waveform(still(w)), Waveform(forAllTime(w)));
+    if (movesAny(w)) return withMotionFrom(Waveform(clk, still(w)), Waveform(clk, forAllTime(w)));
     return flushedToZero(numericWaveform(w).withInvalid(std::any_of(w.begin(), w.end(), [](const interval& x) { return x.mayBeInvalid(); })));
 }
 

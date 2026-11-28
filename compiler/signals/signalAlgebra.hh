@@ -329,8 +329,10 @@ V SignalDispatch<V>::combine(Tree sig, const std::vector<V>& c,
             case sigs::SignalOpcode::ReadTable: return this->RDTbl(c[0], c[1]);
             case sigs::SignalOpcode::WriteTable:
                 isSigWRTbl(sig, x, y, z, u);
+                // a table that is written carries its clock as its first branch ; a
+                // read-only one has no clock
                 return (z == ::nil()) ? this->Table(c[0], c[1])
-                                      : this->WRTbl(c[0], c[1], c[2], c[3]);
+                                      : this->WRTbl(clockOf(sig->branch(0), ev), c[1], c[2], c[3], c[4]);
             case sigs::SignalOpcode::Generator: return this->Gen(c[0]);
             case sigs::SignalOpcode::DocConstantTable: return this->DocConstantTbl(c[0], c[1]);
             case sigs::SignalOpcode::DocWriteTable:
@@ -367,7 +369,8 @@ V SignalDispatch<V>::combine(Tree sig, const std::vector<V>& c,
             case sigs::SignalOpcode::FloatCast: return this->FloatCast(c[0]);
             case sigs::SignalOpcode::Button: return this->Button(c[0]);
             case sigs::SignalOpcode::Checkbox: return this->Checkbox(c[0]);
-            case sigs::SignalOpcode::Waveform: return this->Waveform(c);
+            case sigs::SignalOpcode::Waveform:  // branch 0 is the clock
+                return this->Waveform(clockOf(sig->branch(0), ev), std::vector<V>(c.begin() + 1, c.end()));
 
             // The three range widgets keep their four range signals in a NESTED list, so
             // the node has two branches while the operation takes five arguments. This is

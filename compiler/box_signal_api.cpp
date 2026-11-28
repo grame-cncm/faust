@@ -298,6 +298,12 @@ LIBFAUST_API Tree sigIRM(Tree x, Tree p)
     return sigIRM(clkSamples(), x, p);
 }
 
+// The waveforms of the API count on the clock of the samples
+LIBFAUST_API Tree sigWaveform(const tvec& wf)
+{
+    return sigWaveform(clkSamples(), wf);
+}
+
 // =============
 // Signal C API
 // =============
@@ -399,7 +405,7 @@ LIBFAUST_API Tree CsigWaveform(Tree* wf_aux)
         wf.push_back(wf_aux[i]);
         i++;
     }
-    return sigWaveform(wf);
+    return sigWaveform(clkSamples(), wf);
 }
 
 LIBFAUST_API Tree CsigSoundfile(const char* label)

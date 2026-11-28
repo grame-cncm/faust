@@ -208,13 +208,13 @@ class NatureAlgebra : public SignalAlgebra<int> {
     // returns. A written table unites the initial content with the written signal: the
     // TableType constructor computes `content->nature() | ws->nature()`.
     int Table(const int&, const int& content) const override { return content; }
-    int WRTbl(const int&, const int& g, const int&, const int& ws) const override
+    int WRTbl(const Clock<int>&, const int&, const int& g, const int&, const int& ws) const override
     {
         return g | ws;
     }
     int RDTbl(const int& tbl, const int&) const override { return tbl; }
     int Gen(const int& x) const override { return x; }
-    int Waveform(const std::vector<int>& w) const override { return join(w); }
+    int Waveform(const Clock<int>&, const std::vector<int>& w) const override { return join(w); }
 
     //--- soundfiles
     int SoundFile(const int&) const override { return kInt; }
@@ -385,13 +385,13 @@ class VariabilityAlgebra : public SignalAlgebra<int> {
     // rather than joining its content's. A written one takes the write index and the
     // written signal, and drops the content's variability too.
     int Table(const int&, const int&) const override { return kKonst; }
-    int WRTbl(const int&, const int&, const int& wi, const int& ws) const override
+    int WRTbl(const Clock<int>&, const int&, const int&, const int& wi, const int& ws) const override
     {
         return kKonst | wi | ws;
     }
     int RDTbl(const int& tbl, const int& ri) const override { return tbl | ri; }
     int Gen(const int& x) const override { return x; }
-    int Waveform(const std::vector<int>&) const override { return kSamp; }
+    int Waveform(const Clock<int>&, const std::vector<int>&) const override { return kSamp; }
 
     int SoundFile(const int&) const override { return kBlock; }
     int SoundFileRate(const int&, const int& part) const override { return kBlock | part; }
@@ -550,13 +550,13 @@ class ComputabilityAlgebra : public SignalAlgebra<int> {
 
     // a table is filled at init, a floor its content cannot lower
     int Table(const int&, const int&) const override { return kInit; }
-    int WRTbl(const int&, const int&, const int& wi, const int& ws) const override
+    int WRTbl(const Clock<int>&, const int&, const int&, const int& wi, const int& ws) const override
     {
         return kInit | wi | ws;
     }
     int RDTbl(const int& tbl, const int& ri) const override { return tbl | ri; }
     int Gen(const int& x) const override { return x; }
-    int Waveform(const std::vector<int>&) const override { return kComp; }
+    int Waveform(const Clock<int>&, const std::vector<int>&) const override { return kComp; }
 
     int SoundFile(const int&) const override { return kInit; }
     int SoundFileRate(const int&, const int&) const override { return kInit; }
@@ -720,13 +720,13 @@ class VectorabilityAlgebra : public SignalAlgebra<int> {
     int AssertBounds(const int&, const int&, const int& x) const override { return x; }
 
     int Table(const int&, const int&) const override { return kVect; }
-    int WRTbl(const int&, const int&, const int& wi, const int& ws) const override
+    int WRTbl(const Clock<int>&, const int&, const int&, const int& wi, const int& ws) const override
     {
         return kVect | wi | ws;
     }
     int RDTbl(const int& tbl, const int& ri) const override { return tbl | ri; }
     int Gen(const int& x) const override { return x; }
-    int Waveform(const std::vector<int>&) const override { return kScal; }
+    int Waveform(const Clock<int>&, const std::vector<int>&) const override { return kScal; }
 
     int SoundFile(const int&) const override { return kVect; }
     int SoundFileRate(const int&, const int&) const override { return kVect; }
@@ -883,13 +883,13 @@ class BooleanAlgebra : public SignalAlgebra<int> {
     int AssertBounds(const int&, const int&, const int& x) const override { return x; }
 
     int Table(const int&, const int& content) const override { return content; }
-    int WRTbl(const int&, const int& g, const int&, const int& ws) const override
+    int WRTbl(const Clock<int>&, const int&, const int& g, const int&, const int& ws) const override
     {
         return g | ws;
     }
     int RDTbl(const int& tbl, const int&) const override { return tbl; }
     int Gen(const int& x) const override { return x; }
-    int Waveform(const std::vector<int>&) const override { return kNum; }
+    int Waveform(const Clock<int>&, const std::vector<int>&) const override { return kNum; }
 
     int SoundFile(const int&) const override { return kNum; }
     int SoundFileRate(const int&, const int&) const override { return kNum; }

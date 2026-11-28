@@ -18,8 +18,9 @@ This prototype of the clock calculus changes the copy in place ; the changes are
 brought back to the library when the calculus is settled.
 
 - `sigclock.hh` and `sigclock.cpp` are new : the clocks as trees, with their own signature.
-- `Mem`, `Delay`, `Prefix` and the kernels `Fir`, `Iir` and `Irm` (with its computation
-  form) carry their clock as their first branch : the constructors (`signals.hh`,
+- `Mem`, `Delay`, `Prefix`, the kernels `Fir`, `Iir` and `Irm` (with its computation
+  form), `Waveform` and the table that is written, `WRTbl`, carry their clock as their
+  first branch (a read-only table has none) : the constructors (`signals.hh`,
   `computeSignals.hh`), the patterns (`sigpattern.hh`), the dispatch (`signalAlgebra.hh`),
   the tree and transformation algebras, the attribute algebras and the horizon algebra
   follow. The helpers of `sigFIR.cpp` and `sigIIR.cpp`, that nothing calls, write

@@ -462,14 +462,16 @@ static Tree simplification(Tree sig)
     // as reals, the type of what the table returns.
     if (Tree tb, ri, size, gen, content; isSigRDTbl(sig, tb, ri) && isSigWRTbl(tb, size, gen) &&
                                          isSigGen(gen, content) && isSigWaveform(content)) {
-        int k;
-        if (isSigInt(ri, &k) && k >= 0 && k < content->arity()) {
+        int  k;
+        tvec wv;
+        isSigWaveform(content, wv);
+        if (isSigInt(ri, &k) && k >= 0 && k < int(wv.size())) {
             bool real = false;
-            for (int j = 0; j < content->arity(); j++) {
+            for (size_t j = 0; j < wv.size(); j++) {
                 double d;
-                real = real || isSigReal(content->branch(j), &d);
+                real = real || isSigReal(wv[j], &d);
             }
-            Tree e = content->branch(k);
+            Tree e = wv[k];
             int  i;
             return (real && isSigInt(e, &i)) ? sigReal(double(i)) : e;
         }

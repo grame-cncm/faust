@@ -63,7 +63,11 @@ SIGS_API Tree sigWriteReadTable(Tree size, Tree init, Tree widx, Tree wsig, Tree
      'simplify'
      - rwtable is using a fully filled sigWRTbl signal
      */
-    return sigRDTbl(sigWRTbl(size, sigGen(init), widx, wsig), ridx);
+    // written on the clock of the samples, until the propagation gives its current clock
+    Tree clk = clkSamples();
+    Tree gen = sigGen(init);
+    Tree tbl = sigWRTbl(clk, size, gen, widx, wsig);
+    return sigRDTbl(tbl, ridx);
 }
 
 SIGS_API Tree sigReadOnlyTable(Tree size, Tree init, Tree ridx)
@@ -201,8 +205,11 @@ SIGS_API Tree sigClock(Tree t)
     if (isSigIRM(t, clk, x, y) || isCfIrm(t, clk, x, y, form)) {
         return clk;
     }
-    if (tvec v; isSigFIR(t, clk, v) || isSigIIR(t, clk, v)) {
+    if (tvec v; isSigFIR(t, clk, v) || isSigIIR(t, clk, v) || isSigWaveform(t, clk, v)) {
         return clk;
+    }
+    if (Tree size, gen; isSigWRTbl(t, clk, size, gen, x, y)) {
+        return clk;  // nullptr for a read-only table
     }
     return nullptr;
 }
@@ -231,13 +238,26 @@ SIGS_API bool isSigRDTbl(Tree s, Tree& tbl, Tree& ri)
     return pat::RDTbl(pat::var(tbl), pat::var(ri)).match(s);
 }
 
-Tree sigWRTbl(Tree size, Tree gen, Tree wi, Tree ws)
+Tree sigWRTbl(Tree size, Tree gen)
 {
-    return (wi == ::nil()) ? A().Table(size, gen) : A().WRTbl(size, gen, wi, ws);
+    return A().Table(size, gen);
+}
+Tree sigWRTbl(Tree clk, Tree size, Tree gen, Tree wi, Tree ws)
+{
+    return (wi == ::nil()) ? A().Table(size, gen) : A().WRTbl(clkOf(clk), size, gen, wi, ws);
+}
+SIGS_API bool isSigWRTbl(Tree u, Tree& clk, Tree& size, Tree& gen, Tree& wi, Tree& ws)
+{
+    if (pat::WRTbl(pat::var(clk), pat::var(size), pat::var(gen), pat::var(wi), pat::var(ws)).match(u)) {
+        return true;
+    }
+    clk = nullptr;
+    return pat::WRTbl(pat::var(size), pat::var(gen), pat::var(wi), pat::var(ws)).match(u);
 }
 SIGS_API bool isSigWRTbl(Tree u, Tree& size, Tree& gen, Tree& wi, Tree& ws)
 {
-    return pat::WRTbl(pat::var(size), pat::var(gen), pat::var(wi), pat::var(ws)).match(u);
+    Tree clk;
+    return isSigWRTbl(u, clk, size, gen, wi, ws);
 }
 
 SIGS_API bool isSigWRTbl(Tree u, Tree& size, Tree& gen)
@@ -620,9 +640,24 @@ SIGS_API bool isSigCheckbox(Tree s, Tree& lbl)
     return pat::Checkbox(pat::var(lbl)).match(s);
 }
 
-SIGS_API Tree sigWaveform(const tvec& wf)
+SIGS_API Tree sigWaveform(Tree clk, const tvec& wf)
 {
-    return A().Waveform(std::vector<Tree>(wf.begin(), wf.end()));
+    return A().Waveform(clkOf(clk), std::vector<Tree>(wf.begin(), wf.end()));
+}
+SIGS_API bool isSigWaveform(Tree s, tvec& values)
+{
+    Tree clk;
+    return isSigWaveform(s, clk, values);
+}
+SIGS_API bool isSigWaveform(Tree s, Tree& clk, tvec& values)
+{
+    if (!isSigWaveform(s)) {
+        return false;
+    }
+    const tvec& b = s->branches();
+    clk           = b[0];
+    values.assign(b.begin() + 1, b.end());
+    return true;
 }
 SIGS_API bool isSigWaveform(Tree s)
 {

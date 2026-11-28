@@ -114,8 +114,9 @@ Tree SignalIdentity::transformation(Tree sig)
             // rdtable
             return sigWRTbl(self(w), self(x));
         } else {
-            // rwtable
-            return sigWRTbl(self(w), self(x), self(y), self(z));
+            // rwtable : a memory on its clock
+            Tree clk = selfClock(sigClock(sig));
+            return sigWRTbl(clk, self(w), self(x), self(y), self(z));
         }
     } else if (isSigRDTbl(sig, x, y)) {
         return sigRDTbl(self(x), self(y));

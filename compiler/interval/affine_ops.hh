@@ -1249,7 +1249,7 @@ class AffineOps : public Base {
     }
 
     // Public API: enclose WRTbl over the horizon, retaining possible invalidity.
-    AffItv WRTbl(const AffItv& arg0, const AffItv& g, const AffItv& arg2, const AffItv& ws) const override
+    AffItv WRTbl(const Clock<AffItv>&, const AffItv& arg0, const AffItv& g, const AffItv& arg2, const AffItv& ws) const override
     {
         return ftz(numericWRTbl(arg0, g, arg2, ws).withInvalid(g.mayBeInvalid || ws.mayBeInvalid || detail::tableWriteInvalid(toItv(arg0, fT), toItv(arg2, fT))));
     }
@@ -1261,7 +1261,7 @@ class AffineOps : public Base {
     }
 
     // Public API: enclose Waveform over the horizon, retaining possible invalidity.
-    AffItv Waveform(const std::vector<AffItv>& w) const override
+    AffItv Waveform(const Clock<AffItv>&, const std::vector<AffItv>& w) const override
     {
         return ftz((numericWaveform(w).withInvalid(std::any_of(w.begin(), w.end(), [](const AffItv& x) { return x.mayBeInvalid; }))));
     }

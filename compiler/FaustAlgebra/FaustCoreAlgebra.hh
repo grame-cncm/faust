@@ -147,13 +147,15 @@ class FaustCoreAlgebra
     // validate their constancy and ordering.
     virtual T AssertBounds(const T& lo, const T& hi, const T& x) const = 0;
     virtual T RDTbl(const T& wtbl, const T& ri) const = 0;
-    virtual T WRTbl(const T& n, const T& g, const T& wi, const T& ws) const = 0;
+    // a table that is written is a memory on a clock : one writing per instant of clk
+    virtual T WRTbl(const Clock<T>& clk, const T& n, const T& g, const T& wi, const T& ws) const = 0;
     virtual T Gen(const T& x) const = 0;
     virtual T SoundFile(const T& label) const = 0;
     virtual T SoundFileRate(const T& sf, const T& x) const = 0;
     virtual T SoundFileLength(const T& sf, const T& x) const = 0;
     virtual T SoundFileBuffer(const T& sf, const T& x, const T& y, const T& z) const = 0;
-    virtual T Waveform(const std::vector<T>& w) const = 0;
+    // a waveform counts the instants of its clock : w[n mod size] at the instant n
+    virtual T Waveform(const Clock<T>& clk, const std::vector<T>& w) const = 0;
 
     // Foreign functions.
     //

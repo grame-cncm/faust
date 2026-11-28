@@ -3796,7 +3796,9 @@ void InstructionsCompiler::declareWaveform(Tree sig, string& vname, int& size)
     // computes C type and unique name for the waveform
     Typed::VarType ctype;
     getTypedNames(getCertifiedSigType(sig), fContainer->getClassName() + "Wave", ctype, vname);
-    size = sig->arity();
+    tvec values;  // without the clock of the waveform
+    isSigWaveform(sig, values);
+    size = int(values.size());
 
     // Declares the waveform
     Typed*     type      = IB::genArrayTyped(ctype, size);
@@ -3811,12 +3813,12 @@ void InstructionsCompiler::declareWaveform(Tree sig, string& vname, int& size)
         faustassert(int_array);
         if (gGlobal->gMemoryManager >= 1) {
             for (int k = 0; k < size; k++) {
-                isSigInt(sig->branch(k), &i);
+                isSigInt(values[k], &i);
                 setIntValue(vname, k, i);
             }
         } else {
             for (int k = 0; k < size; k++) {
-                isSigInt(sig->branch(k), &i);
+                isSigInt(values[k], &i);
                 int_array->setValue(k, i);
             }
         }
@@ -3825,12 +3827,12 @@ void InstructionsCompiler::declareWaveform(Tree sig, string& vname, int& size)
         faustassert(float_array);
         if (gGlobal->gMemoryManager >= 1) {
             for (int k = 0; k < size; k++) {
-                isSigReal(sig->branch(k), &r);
+                isSigReal(values[k], &r);
                 setFloatValue(vname, k, r);
             }
         } else {
             for (int k = 0; k < size; k++) {
-                isSigReal(sig->branch(k), &r);
+                isSigReal(values[k], &r);
                 float_array->setValue(k, float(r));
             }
         }
@@ -3840,12 +3842,12 @@ void InstructionsCompiler::declareWaveform(Tree sig, string& vname, int& size)
         faustassert(double_array);
         if (gGlobal->gMemoryManager >= 1) {
             for (int k = 0; k < size; k++) {
-                isSigReal(sig->branch(k), &r);
+                isSigReal(values[k], &r);
                 setDoubleValue(vname, k, r);
             }
         } else {
             for (int k = 0; k < size; k++) {
-                isSigReal(sig->branch(k), &r);
+                isSigReal(values[k], &r);
                 double_array->setValue(k, r);
             }
         }
@@ -3854,12 +3856,12 @@ void InstructionsCompiler::declareWaveform(Tree sig, string& vname, int& size)
         faustassert(quad_array);
         if (gGlobal->gMemoryManager >= 1) {
             for (int k = 0; k < size; k++) {
-                isSigReal(sig->branch(k), &r);
+                isSigReal(values[k], &r);
                 setDoubleValue(vname, k, r);
             }
         } else {
             for (int k = 0; k < size; k++) {
-                isSigReal(sig->branch(k), &r);
+                isSigReal(values[k], &r);
                 quad_array->setValue(k, double(r));
             }
         }
@@ -3868,12 +3870,12 @@ void InstructionsCompiler::declareWaveform(Tree sig, string& vname, int& size)
         faustassert(fx_array);
         if (gGlobal->gMemoryManager >= 1) {
             for (int k = 0; k < size; k++) {
-                isSigReal(sig->branch(k), &r);
+                isSigReal(values[k], &r);
                 setDoubleValue(vname, k, r);
             }
         } else {
             for (int k = 0; k < size; k++) {
-                isSigReal(sig->branch(k), &r);
+                isSigReal(values[k], &r);
                 fx_array->setValue(k, double(r));
             }
         }

@@ -185,7 +185,7 @@ class interval_algebra : public FaustAlgebra<interval> {
     interval RDTbl(const interval& wtbl, const interval& ri) const override;
     // Public API: WRTbl encloses valid numeric results and conservatively retains
     // input invalidity and any possible operation-domain violation.
-    interval WRTbl(const interval& n, const interval& g, const interval& wi,
+    interval WRTbl(const Clock<interval>& clk, const interval& n, const interval& g, const interval& wi,
                    const interval& ws) const override;
     // Public API: SoundFile encloses valid numeric results and conservatively retains
     // input invalidity and any possible operation-domain violation.
@@ -202,7 +202,7 @@ class interval_algebra : public FaustAlgebra<interval> {
                              const interval& z) const override;
     // Public API: Waveform encloses valid numeric results and conservatively retains
     // input invalidity and any possible operation-domain violation.
-    interval Waveform(const std::vector<interval>& w) const override;
+    interval Waveform(const Clock<interval>& clk, const std::vector<interval>& w) const override;
 
     // Foreign functions
     // Public API: ForeignFunction encloses valid numeric results and conservatively retains

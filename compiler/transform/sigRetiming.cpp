@@ -336,7 +336,7 @@ Tree SignalRetimer::transformation(Tree sig)
             Tree rx      = addRegisters(x2, tmax - fTiming[x2]);
             Tree ry      = addRegisters(y2, tmax - fTiming[y2]);
             Tree rz      = addRegisters(z2, tmax - fTiming[z2]);
-            Tree res     = sigRegister(1, sigWRTbl(rw, rx, ry, rz));
+            Tree res     = sigRegister(1, sigWRTbl(sigClock(sig), rw, rx, ry, rz));
             fTiming[res] = tmax + 1;
             return res;
         }

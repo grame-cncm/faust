@@ -229,7 +229,7 @@ void SignalFIRCompiler::compileSigWaveform(Tree sig)
     // int index = fIOTA % size;
     // self(sig->branch(index));
     // TODO
-    self(sig->branch(0));
+    self(sig->branch(1));  // the first value (branch 0 is the clock)
 }
 
 void SignalFIRCompiler::compileProjRec(Tree sig, int proj_idx, Tree rec_expr_tree, Tree rec_vars,

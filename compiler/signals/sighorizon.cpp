@@ -1646,9 +1646,15 @@ class HorizonAlgebra : public itv::AffineOps<SignalAlgebra<AffItv>> {
             Tree size, gen, wi, ws, content;
             int  n;
             if (isSigWRTbl(sig, size, gen, wi, ws) && isSigGen(gen, content) && !isSigWaveform(content) &&
-                isSigInt(size, &n) && c.size() == 4) {
+                isSigInt(size, &n) && (c.size() == 4 || c.size() == 5)) {
+                // a table that is written has its clock as its first branch : its values
+                // start one branch later
+                const size_t o = c.size() - 4;
                 const AffItv g = tableContent(sig, content, n);
-                if (!g.isEmpty()) return this->WRTbl(c[0], g, c[2], c[3]);
+                if (!g.isEmpty()) {
+                    const Clock<AffItv> clk = (o == 1) ? this->clockOf(sig->branch(0), ev) : Clock<AffItv>();
+                    return this->WRTbl(clk, c[o], g, c[o + 2], c[o + 3]);
+                }
             }
         }
         // A table read : the library cannot certify it (the table extent is not part
@@ -1664,11 +1670,11 @@ class HorizonAlgebra : public itv::AffineOps<SignalAlgebra<AffItv>> {
             // made the difference of two neighbours of an interpolation contain zero.
             Tree           w;
             const interval ix = itv::toItv(c[1], fT);
-            if (wi == ::nil() && isSigGen(gen, w) && isSigWaveform(w) && w->arity() > 0 &&
-                !ix.isEmpty() && ix.lo() == ix.hi() && ix.lo() >= 0 && ix.lsb() >= 0 &&
-                !c[1].mayBeInvalid) {
-                const int k = int(ix.lo()) % w->arity();
-                return ev.eval(w->branch(k)).withInvalid(c[0].mayBeInvalid);
+            if (tvec wv; wi == ::nil() && isSigGen(gen, w) && isSigWaveform(w, wv) && !wv.empty() &&
+                                 !ix.isEmpty() && ix.lo() == ix.hi() && ix.lo() >= 0 && ix.lsb() >= 0 &&
+                                 !c[1].mayBeInvalid) {
+                const int k = int(ix.lo()) % int(wv.size());
+                return ev.eval(wv[k]).withInvalid(c[0].mayBeInvalid);
             }
             AffItv r       = itv::AffineOps<SignalAlgebra<AffItv>>::combine(sig, c, ev);
             r.mayBeInvalid = c[0].mayBeInvalid || c[1].mayBeInvalid;

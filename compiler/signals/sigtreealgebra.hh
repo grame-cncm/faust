@@ -147,10 +147,10 @@ class SIGS_API TreeAlgebra : public SignalDispatch<Tree> {
         Tree n = ::nil();
         return tree(sigs::g.SIGWRTBL, size, content, n, n);
     }
-    Tree WRTbl(const Tree& size, const Tree& gen, const Tree& wi,
+    Tree WRTbl(const Clock<Tree>& clk, const Tree& size, const Tree& gen, const Tree& wi,
                const Tree& ws) const override
     {
-        return tree(sigs::g.SIGWRTBL, size, gen, wi, ws);
+        return tree(sigs::g.SIGWRTBL, clkTree(clk), size, gen, wi, ws);
     }
     Tree RDTbl(const Tree& tbl, const Tree& ri) const override { return tree(sigs::g.SIGRDTBL, tbl, ri); }
     Tree Gen(const Tree& x) const override { return tree(sigs::g.SIGGEN, x); }
@@ -168,9 +168,11 @@ class SIGS_API TreeAlgebra : public SignalDispatch<Tree> {
         return tree(sigs::g.SIGDOCACCESSTBL, tbl, ri);
     }
     Tree Register(int n, const Tree& s) const override { return tree(sigs::g.SIGREGISTER, tree(n), s); }
-    Tree Waveform(const std::vector<Tree>& w) const override
+    Tree Waveform(const Clock<Tree>& clk, const std::vector<Tree>& w) const override
     {
-        return tree(sigs::g.SIGWAVEFORM, tvec(w.begin(), w.end()));
+        tvec b{clkTree(clk)};
+        b.insert(b.end(), w.begin(), w.end());
+        return tree(sigs::g.SIGWAVEFORM, b);
     }
     Tree SoundFile(const Tree& label) const override { return tree(sigs::g.SIGSOUNDFILE, label); }
     Tree SoundFileLength(const Tree& sf, const Tree& part) const override

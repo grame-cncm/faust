@@ -57,8 +57,11 @@ SIGS_API bool isSigInt64(Tree t, int64_t* i);
 SIGS_API bool isSigReal(Tree t, double* r);
 
 // Waveforms
-SIGS_API Tree sigWaveform(const tvec& wf);
+// A waveform counts time : it carries its clock as its first branch, before its values
+SIGS_API Tree sigWaveform(Tree clk, const tvec& wf);
 SIGS_API bool isSigWaveform(Tree s);
+SIGS_API bool isSigWaveform(Tree s, tvec& values);
+SIGS_API bool isSigWaveform(Tree s, Tree& clk, tvec& values);
 
 // Inputs and outputs
 SIGS_API Tree sigInput(int i);
@@ -110,7 +113,11 @@ SIGS_API bool isSigFloatCast(Tree t, Tree& x);
 // Tables
 Tree sigRDTbl(Tree tbl, Tree ri);
 // for rwtable and rdtable (with wi and ws = ::nil())
-Tree sigWRTbl(Tree size, Tree gen, Tree wi = ::nil(), Tree ws = ::nil());
+// A read-only table has no clock. A table that is written is a memory on a clock, its
+// first branch ; its matcher gives nullptr as the clock of a read-only table.
+Tree sigWRTbl(Tree size, Tree gen);
+Tree sigWRTbl(Tree clk, Tree size, Tree gen, Tree wi, Tree ws);
+SIGS_API bool isSigWRTbl(Tree u, Tree& clk, Tree& size, Tree& gen, Tree& wi, Tree& ws);
 Tree sigGen(Tree content);
 
 SIGS_API bool isSigRDTbl(Tree s, Tree& tbl, Tree& ri);

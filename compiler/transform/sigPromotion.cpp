@@ -300,10 +300,10 @@ void SignalChecker::visit(Tree sig)
         }
 
         // Waveform
-    } else if (isSigWaveform(sig)) {
-        int ty = getCertifiedSigType(sig->branch(0))->nature();
-        for (int i = 1; i < sig->arity(); i++) {
-            if (ty != getCertifiedSigType(sig->branch(i))->nature()) {
+    } else if (tvec wv; isSigWaveform(sig, wv)) {
+        int ty = getCertifiedSigType(wv[0])->nature();
+        for (size_t i = 1; i < wv.size(); i++) {
+            if (ty != getCertifiedSigType(wv[i])->nature()) {
                 cerr << "ASSERT : isSigWaveform with mixed kInt and kReal values : "
                      << ppsig(sig, MAX_ERROR_SIZE) << endl;
                 faustassert(false);
@@ -555,11 +555,11 @@ class SignalPromotionAlgebra : public TransformAlgebra {
     {
         return o(fBuild.RDTbl(t.out, smartIntCast(typeOf(ri), ri.out)));
     }
-    XSig WRTbl(const XSig& s, const XSig& g, const XSig& wi, const XSig& ws) const override
+    XSig WRTbl(const Clock<XSig>& clk, const XSig& s, const XSig& g, const XSig& wi, const XSig& ws) const override
     {
         Tree iwi = smartIntCast(typeOf(wi), wi.out);
         Tree cws = smartCast(typeOf(g), typeOf(ws), ws.out);
-        return o(fBuild.WRTbl(s.out, g.out, iwi, cws));
+        return o(fBuild.WRTbl(outOf(clk), s.out, g.out, iwi, cws));
     }
     XSig SoundFileLength(const XSig& sf, const XSig& p) const override
     {
@@ -590,7 +590,7 @@ class SignalPromotionAlgebra : public TransformAlgebra {
     }
 
     //--- waveforms: all-int stays, otherwise every value floats -----------------------
-    XSig Waveform(const std::vector<XSig>& w) const override
+    XSig Waveform(const Clock<XSig>& clk, const std::vector<XSig>& w) const override
     {
         bool iflag = true;
         for (const XSig& v : w) {
@@ -605,14 +605,14 @@ class SignalPromotionAlgebra : public TransformAlgebra {
             for (const XSig& v : w) {
                 ws.push_back(v.out);
             }
-            return o(fBuild.Waveform(ws));
+            return o(fBuild.Waveform(outOf(clk), ws));
         }
         std::vector<Tree> ws;
         ws.reserve(w.size());
         for (const XSig& v : w) {
             ws.push_back(smartFloatCast(typeOf(v), v.out));
         }
-        return o(fBuild.Waveform(ws));
+        return o(fBuild.Waveform(outOf(clk), ws));
     }
 
    private:
@@ -780,11 +780,11 @@ class TablePromotionAlgebra final : public TransformAlgebra {
                     gWarningMessages.push_back(
                         guardWarning("WRTbl write index", wi_i, size, t.orig));
                 }
-                Tree s2, g2, wi2, ws2;
-                isSigWRTbl(t.out, s2, g2, wi2, ws2);
+                Tree clk2, s2, g2, wi2, ws2;
+                isSigWRTbl(t.out, clk2, s2, g2, wi2, ws2);
                 Tree zero = sigInt(0);
                 Tree last = sigMin(wi2, sigInt(size - 1));
-                tblOut    = sigWRTbl(s2, g2, sigMax(zero, last), ws2);
+                tblOut    = sigWRTbl(clk2, s2, g2, sigMax(zero, last), ws2);
             }
         }
 
@@ -1328,10 +1328,10 @@ class SignAlgebra final : public SignalAlgebra<int> {
     int AssertBounds(const int&, const int&, const int& x) const override { return x; }
 
     int Table(const int&, const int&) const override { return kUnknownSign; }
-    int WRTbl(const int&, const int&, const int&, const int&) const override { return kUnknownSign; }
+    int WRTbl(const Clock<int>&, const int&, const int&, const int&, const int&) const override { return kUnknownSign; }
     int RDTbl(const int&, const int&) const override { return kUnknownSign; }
     int Gen(const int& x) const override { return x; }
-    int Waveform(const std::vector<int>&) const override { return kUnknownSign; }
+    int Waveform(const Clock<int>&, const std::vector<int>&) const override { return kUnknownSign; }
 
     int SoundFile(const int&) const override { return kUnknownSign; }
     int SoundFileRate(const int&, const int&) const override { return kUnknownSign; }

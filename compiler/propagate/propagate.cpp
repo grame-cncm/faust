@@ -497,7 +497,7 @@ static siglist realPropagate(Tree slotenv, Tree path, Tree box, const siglist& l
         faustassert(lsig.size() == 0);
         const tvec br = box->branches();
         siglist   size    = makeList(sigInt(int(br.size())));
-        siglist   content = makeList(sigWaveform(br));
+        siglist   content = makeList(sigWaveform(clkSamples(), br));
         return listConcat(size, content);
     }
 

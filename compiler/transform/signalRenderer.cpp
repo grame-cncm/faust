@@ -454,9 +454,11 @@ void SignalRenderer<REAL>::visitNode(Tree sig)
         }
     } else if (isSigWaveform(sig)) {
         // Modulo based access in the waveform
-        int size  = sig->arity();
+        tvec values;
+        isSigWaveform(sig, values);
+        int size  = int(values.size());
         int index = fIOTA % size;
-        self(sig->branch(index));
+        self(values[index]);
     } else if (isProj(sig, &proj_idx, x_tree) && isRec(x_tree, rec_vars, rec_exprs)) {
         // First visit of the recursive signal
         if (fVisited.find(sig) == fVisited.end()) {

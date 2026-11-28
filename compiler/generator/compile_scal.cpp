@@ -10050,14 +10050,16 @@ void ScalarCompiler::declareWaveform(Tree sig, string& vname, int& size)
     string ctype;
     getTypedNames(getCertifiedSigType(sig), "Wave", ctype, vname);
 
-    size = sig->arity();
+    tvec values;  // without the clock of the waveform
+    isSigWaveform(sig, values);
+    size = int(values.size());
 
     // Converts waveform into a string : "{a,b,c,...}"
     stringstream content;
 
     char sep = '{';
     for (int i = 0; i < size; i++) {
-        content << sep << ppsig(sig->branch(i));
+        content << sep << ppsig(values[i]);
         sep = ',';
     }
     content << '}';

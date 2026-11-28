@@ -389,6 +389,13 @@ inline auto WRTbl(S s, G g, W wi, V ws)
     return node(Node(sigs::g.SIGWRTBL), std::move(s), std::move(g), std::move(wi),
                 std::move(ws));
 }
+/// a table that is written, with its clock as its first branch
+template <class K, class S, class G, class W, class V>
+inline auto WRTbl(K clk, S s, G g, W wi, V ws)
+{
+    return node(Node(sigs::g.SIGWRTBL), std::move(clk), std::move(s), std::move(g),
+                std::move(wi), std::move(ws));
+}
 template <class N, class I>
 inline auto DocConstantTbl(N n, I i)
 {

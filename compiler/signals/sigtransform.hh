@@ -188,9 +188,9 @@ class SIGS_API TransformAlgebra : public SignalDispatch<XSig> {
     {
         return o(fBuild.Table(s.out, c.out));
     }
-    XSig WRTbl(const XSig& s, const XSig& g, const XSig& wi, const XSig& ws) const override
+    XSig WRTbl(const Clock<XSig>& clk, const XSig& s, const XSig& g, const XSig& wi, const XSig& ws) const override
     {
-        return o(fBuild.WRTbl(s.out, g.out, wi.out, ws.out));
+        return o(fBuild.WRTbl(outOf(clk), s.out, g.out, wi.out, ws.out));
     }
     XSig RDTbl(const XSig& t, const XSig& ri) const override
     {
@@ -214,14 +214,14 @@ class SIGS_API TransformAlgebra : public SignalDispatch<XSig> {
     {
         return o(fBuild.Register(n, s.out));
     }
-    XSig Waveform(const std::vector<XSig>& w) const override
+    XSig Waveform(const Clock<XSig>& clk, const std::vector<XSig>& w) const override
     {
         std::vector<Tree> ws;
         ws.reserve(w.size());
         for (const XSig& v : w) {
             ws.push_back(v.out);
         }
-        return o(fBuild.Waveform(ws));
+        return o(fBuild.Waveform(outOf(clk), ws));
     }
     XSig SoundFile(const XSig& l) const override { return o(fBuild.SoundFile(l.out)); }
     XSig SoundFileLength(const XSig& sf, const XSig& p) const override
