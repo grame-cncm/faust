@@ -691,6 +691,25 @@ static Tree realeval(Tree exp, Tree visited, Tree localValEnv)
     } else if (isBoxDownsampling(exp, body)) {
         return boxDownsampling(eval(body, visited, localValEnv));
 
+    } else if (isBoxFramed(exp, ins, outs, body)) {
+        // n and m are constants ; the size k of the frames is deduced from the arities of the body
+        int  n = eval2int(ins, visited, localValEnv);
+        int  m = eval2int(outs, visited, localValEnv);
+        Tree c = a2sb(eval(body, visited, localValEnv));
+        int  i, o;
+        getBoxType(c, &i, &o);
+        if (n < 1 || m < 1 || i % n != 0 || o % m != 0 || i / n != o / m) {
+            stringstream error;
+            error << "framed(" << n << "," << m << ",C) : C has " << i << " inputs and " << o
+                  << " outputs, it must have k*" << n << " inputs and k*" << m
+                  << " outputs for a same k >= 1, in";
+            evalerror(FAUSTfilename, FAUSTlineno, error.str().c_str(), exp);
+        }
+        if (i / n == 1) {
+            return c;  // frames of one sample : framed(n, m, C) is C
+        }
+        return boxFramed(boxInt(n), boxInt(m), c);
+
     } else if (isBoxRoute(exp, ins, outs, routes)) {
         // Evaluate the route description
         Tree v1 = a2sb(eval(ins, visited, localValEnv));
@@ -1960,6 +1979,8 @@ static Tree insideBoxSimplification(Tree box)
         return boxUpsampling(boxSimplification(t1));
     } else if (isBoxDownsampling(box, t1)) {
         return boxDownsampling(boxSimplification(t1));
+    } else if (isBoxFramed(box, ins, outs, t1)) {
+        return boxFramed(ins, outs, boxSimplification(t1));
     }
 
     cerr << "ASSERT : in file " << __FILE__ << ':' << __LINE__

@@ -562,6 +562,10 @@ refuses `upsampling` and `downsampling` with a message that names them; an
 `ondemand` is refused by the default backend, `-lang cpp`, which does not
 compile a region.
 
+It checks `framed(n, m, C)` in the same way: `n` inputs and `m` outputs for
+a body of `k*n` inputs and `k*m` outputs, a body of other arities refused,
+`framed(n, m, C)` being `C` itself when `k` is 1, and the reserved word.
+
 ```sh
 python3 tests/compile-tests/clock-regions.py --faust build/bin/faust
 ```

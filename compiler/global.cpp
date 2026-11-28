@@ -343,6 +343,7 @@ global::global()
     BOXONDEMAND      = symbol("BoxOndemand");
     BOXUPSAMPLING    = symbol("BoxUpsampling");
     BOXDOWNSAMPLING  = symbol("BoxDownsampling");
+    BOXFRAMED        = symbol("BoxFramed");
     BOXWIRE          = symbol("BoxWire");
     BOXSLOT          = symbol("BoxSlot");
     BOXSYMBOLIC      = symbol("BoxSymbolic");

@@ -759,6 +759,36 @@ static schema* generateInsideSchema(Tree t, const StepContext* ctx)
     } else if (isBoxDownsampling(t, a)) {
         return makeClockRegionSchema(generateDiagramSchema(a), "downsampling", "rate");
 
+    } else if (isBoxFramed(t, a, b, c)) {
+        // each input feeds the k inputs of its frame, each output reads the k results of its frame
+        int n, m;
+        if (isBoxInt(a, &n) && isBoxInt(b, &m)) {
+            schema*     body = generateDiagramSchema(c);
+            int         k    = body->inputs() / n;
+            vector<int> in, out;
+            for (int e = 0; e < n; e++) {
+                for (int j = 0; j < k; j++) {
+                    in.push_back(e + 1);
+                    in.push_back(e * k + j + 1);
+                }
+            }
+            for (int e = 0; e < m; e++) {
+                for (int j = 0; j < k; j++) {
+                    out.push_back(e * k + j + 1);
+                    out.push_back(e + 1);
+                }
+            }
+            return makeClockRegionSchema(
+                makeSeqSchema(makeRouteSchema(n, n * k, in),
+                              makeSeqSchema(body, makeRouteSchema(m * k, m, out))),
+                "framed", "");
+        } else {
+            stringstream error;
+            error << "ERROR : file " << __FILE__ << ':' << __LINE__
+                  << ", invalid framed expression : " << boxpp(t) << endl;
+            throw faustexception(error.str());
+        }
+
     } else if (isBoxRoute(t, a, b, c)) {
         int         ins, outs;
         vector<int> route;

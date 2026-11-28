@@ -523,6 +523,10 @@ ostream& boxpp::print(ostream& fout) const
         fout << region << "(" << boxpp(body) << ")";
     }
 
+    else if (isBoxFramed(fBox, ins, outs, body)) {
+        fout << "framed(" << boxpp(ins) << "," << boxpp(outs) << "," << boxpp(body) << ")";
+    }
+
     else if (isBoxModulation(fBox, ident, body)) {
         fout << "modulate(" << *(ident) << ").(" << boxpp(body) << ")";
     }
@@ -798,6 +802,11 @@ ostream& boxppShared::print(ostream& fout) const
 
     else if (const char* region = isBoxClockRegion(fBox, body)) {
         BOX_INSERT_ID(s << region << "(" << boxppShared(body) << ")");
+    }
+
+    else if (isBoxFramed(fBox, ins, outs, body)) {
+        BOX_INSERT_ID(s << "framed(" << boxppShared(ins) << "," << boxppShared(outs) << ","
+                        << boxppShared(body) << ")");
     }
 
     else if (isBoxError(fBox)) {

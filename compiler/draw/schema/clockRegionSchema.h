@@ -28,9 +28,10 @@
 #include "schema.h"
 
 /**
- * The frame of a clock region : ondemand, upsampling or downsampling. It has one input
- * more than the schema it encloses, the rate of the derived clock, drawn first. The
- * constructor is private : use makeClockRegionSchema.
+ * The frame of a clock region : ondemand, upsampling, downsampling or framed. With a
+ * rate label, it has one input more than the schema it encloses, the rate of the derived
+ * clock, drawn first ; with an empty one (framed), it has the inputs of that schema.
+ * The constructor is private : use makeClockRegionSchema.
  */
 
 class clockRegionSchema : public schema {
@@ -41,7 +42,8 @@ class clockRegionSchema : public schema {
 
     schema*            fSchema;       // the schema inside the region
     std::string        fName;         // the keyword, displayed on the frame
-    std::string        fRate;         // the label of the rate input
+    std::string        fRate;         // the label of the rate input, empty when there is none
+    unsigned int       fRateInputs;   // 1 with a rate input, 0 without
     std::vector<point> fInputPoint;   // input points
     std::vector<point> fOutputPoint;  // output points
 

@@ -844,6 +844,12 @@ static siglist realPropagate(Tree clk, Tree slotenv, Tree path, Tree box, const 
               << "but not compiled" << endl;
         throw faustexception(error.str());
 
+    } else if (isBoxFramed(box, t1, t2, t3)) {
+        stringstream error;
+        error << "ERROR : 'framed' is not supported yet : a framed circuit is parsed, "
+              << "typed and drawn, but not compiled" << endl;
+        throw faustexception(error.str());
+
     } else if (isBoxRoute(box, t1, t2, t3)) {
         int         ins, outs;
         vector<int> route;

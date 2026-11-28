@@ -40,12 +40,13 @@ schema* makeClockRegionSchema(schema* s, const string& name, const string& rate)
  * A frame around the schema, with room above it for the keyword and the rate input.
  */
 clockRegionSchema::clockRegionSchema(schema* s, const string& name, const string& rate)
-    : schema(s->inputs() + 1, s->outputs(),
+    : schema(s->inputs() + (rate.empty() ? 0 : 1), s->outputs(),
              max(max(fMinWidth, s->width() + 2 * fHorMargin), (4 + name.size()) * dLetter),
              s->height() + fTopMargin + fBotMargin),
       fSchema(s),
       fName(name),
-      fRate(rate)
+      fRate(rate),
+      fRateInputs(rate.empty() ? 0 : 1)
 {
     for (unsigned int i = 0; i < inputs(); i++) {
         fInputPoint.push_back(point(0, 0));
@@ -69,9 +70,11 @@ void clockRegionSchema::place(double ox, double oy, int orientation)
         fSchema->place(ox + hmargin, oy + fTopMargin, orientation);
 
         // the rate input, above the inputs of the body
-        fInputPoint[0] = point(ox + fHorMargin / 2, oy + 2 * fTopMargin / 3);
-        for (unsigned int i = 1; i < inputs(); i++) {
-            point p        = fSchema->inputPoint(i - 1);
+        if (fRateInputs) {
+            fInputPoint[0] = point(ox + fHorMargin / 2, oy + 2 * fTopMargin / 3);
+        }
+        for (unsigned int i = fRateInputs; i < inputs(); i++) {
+            point p        = fSchema->inputPoint(i - fRateInputs);
             fInputPoint[i] = point(ox + fHorMargin / 2, p.y);
         }
         for (unsigned int i = 0; i < outputs(); i++) {
@@ -81,9 +84,12 @@ void clockRegionSchema::place(double ox, double oy, int orientation)
     } else {
         fSchema->place(ox + hmargin, oy + fBotMargin, orientation);
 
-        fInputPoint[0] = point(ox + width() - fHorMargin / 2, oy + height() - 2 * fTopMargin / 3);
-        for (unsigned int i = 1; i < inputs(); i++) {
-            point p        = fSchema->inputPoint(i - 1);
+        if (fRateInputs) {
+            fInputPoint[0] =
+                point(ox + width() - fHorMargin / 2, oy + height() - 2 * fTopMargin / 3);
+        }
+        for (unsigned int i = fRateInputs; i < inputs(); i++) {
+            point p        = fSchema->inputPoint(i - fRateInputs);
             fInputPoint[i] = point(ox + width() - fHorMargin / 2, p.y);
         }
         for (unsigned int i = 0; i < outputs(); i++) {
@@ -137,18 +143,19 @@ void clockRegionSchema::draw(device& dev)
         dev.markSens(x1, y1, orientation());
     }
 
-    // the arrow of the rate input
-    point p = fInputPoint[0];
-    dev.fleche(p.x, p.y, 0, orientation());
+    // the keyword, centered
+    dev.label(x0 + (width() - tw) / 2, (orientation() == kLeftRight) ? y0 + 5 : y1 - 5,
+              fName.c_str());
 
-    // the keyword, centered, and the label of the rate input
-    double dx = (orientation() == kLeftRight) ? dHorz : -dHorz;
-    if (orientation() == kLeftRight) {
-        dev.label(x0 + (width() - tw) / 2, y0 + 5, fName.c_str());
-        dev.label(p.x + 2, p.y, fRate.c_str());
-    } else {
-        dev.label(x0 + (width() - tw) / 2, y1 - 5, fName.c_str());
-        dev.label(p.x - 16 - dx, p.y, fRate.c_str());
+    // the arrow of the rate input, and its label
+    if (fRateInputs) {
+        point p = fInputPoint[0];
+        dev.fleche(p.x, p.y, 0, orientation());
+        if (orientation() == kLeftRight) {
+            dev.label(p.x + 2, p.y, fRate.c_str());
+        } else {
+            dev.label(p.x - 16 + dHorz, p.y, fRate.c_str());
+        }
     }
 }
 
@@ -162,10 +169,12 @@ void clockRegionSchema::collectTraits(collector& c)
 
     fSchema->collectTraits(c);
 
-    c.addInput(inputPoint(0));
-    for (unsigned int i = 1; i < inputs(); i++) {
+    if (fRateInputs) {
+        c.addInput(inputPoint(0));
+    }
+    for (unsigned int i = fRateInputs; i < inputs(); i++) {
         point p = inputPoint(i);
-        point q = fSchema->inputPoint(i - 1);
+        point q = fSchema->inputPoint(i - fRateInputs);
         c.addInput(q);
         c.addTrait(trait(p, q));  // in->out direction
     }

@@ -6,6 +6,11 @@ from the clock of their context. If P has n inputs and m outputs, the region
 has 1+n inputs and m outputs: its first input is the rate of the derived
 clock. The three words are reserved.
 
+framed(n, m, C) computes C once every k instants, on frames of k samples:
+C has k*n inputs and k*m outputs, the result has n inputs and m outputs, and k
+is deduced from the arities of C. With k = 1 it is C itself. The word is
+reserved.
+
 The front end parses the regions, types them, prints them (in the error
 messages and with -e) and draws them. ondemand is propagated (see
 clock-propagation.py) and refused by the code generation; upsampling,
@@ -84,10 +89,46 @@ def main():
                     [] if "syntax error" in reserved.stderr else ["a definition of the word is accepted"],
                     "a definition of the word is a syntax error")
 
-        program = "process = ondemand(ondemand(_)), upsampling(+ ~ *(0.5)), downsampling(mem);"
+        # C = (_,_,_,_) has 4 inputs and 4 outputs : framed(1, 1, C) has 1 input and 1 output
+        four = "(_,_,_,_)"
+        good = run(faust, [], f"process = _ : framed(1, 1, {four}) : _;", fresh("framed-good"))
+        bad = run(faust, [], f"process = (_,_) : framed(1, 1, {four});", fresh("framed-bad"))
+        two = run(faust, [], f"N = 3; process = (_,_) : framed(N-1, 1, ({four} :> _,_)) : _;",
+                  fresh("framed-two"))
+        errors = []
+        for name, r in (("1 input, 1 output", good), ("2 inputs, 1 output", two)):
+            if r.returncode == 0 or f"'framed' {NOT_YET}" not in r.stderr:
+                errors.append(f"{name} : expected the refusal of the propagation, got {r.stderr.strip()[:120]!r}")
+        if "outputs [2] of A must be equal to the number of inputs [1] of B" not in bad.stderr:
+            errors.append(f"2 signals into the framed circuit : expected 1 input, got {bad.stderr.strip()[:160]!r}")
+        if "B = framed(1,1," not in bad.stderr:
+            errors.append("the error does not print the framed circuit as framed(1,1,...)")
+        verdict("framed : type", errors, "n inputs, m outputs, printed by its keyword")
+
+        errors = []
+        refused = ("process = framed(2, 1, (_,_,_));", f"process = framed(1, 2, {four});",
+                   f"process = framed(0, 1, {four});")
+        for i, program in enumerate(refused):
+            r = run(faust, [], program, fresh(f"framed-arity-{i}"))
+            if r.returncode == 0 or "it must have k*" not in r.stderr:
+                errors.append(f"{program} : expected the refusal of the arities, got {r.stderr.strip()[:120]!r}")
+        verdict("framed : arities", errors, "a body without k*n inputs and k*m outputs is refused")
+
+        one = run(faust, [], "process = framed(1, 1, + ~ _);", fresh("framed-one"))
+        verdict("framed : frames of one sample",
+                [] if one.returncode == 0 else [f"framed(1, 1, C) is not C : {one.stderr.strip()[:120]!r}"],
+                "framed(1, 1, C) with a body of one input and one output is C, and compiles")
+
+        reserved = run(faust, [], "framed = 3;\nprocess = framed;", fresh("framed-word"))
+        verdict("framed : reserved word",
+                [] if "syntax error" in reserved.stderr else ["a definition of the word is accepted"],
+                "a definition of the word is a syntax error")
+
+        program = (f"process = ondemand(ondemand(_)), upsampling(+ ~ *(0.5)), downsampling(mem), "
+                   f"framed(1, 1, {four});")
         cwd = fresh("svg")
         run(faust, ["-svg"], program, cwd)
-        expected = {"ondemand", "upsampling", "downsampling", "run", "rate"}
+        expected = {"ondemand", "upsampling", "downsampling", "run", "rate", "framed"}
         found = labels(cwd)
         verdict("-svg", [f"labels missing from process.svg : {sorted(expected - found)}"]
                 if expected - found else [], f"the frames are labelled {sorted(expected)}")
@@ -95,9 +136,9 @@ def main():
         cwd = fresh("expand")
         run(faust, ["-e", "-o", "e.dsp"], program, cwd)
         text = (cwd / "e.dsp").read_text() if (cwd / "e.dsp").is_file() else ""
-        missing = [r for r in REGIONS if f"{r}(" not in text]
+        missing = [r for r in REGIONS + ("framed",) if f"{r}(" not in text]
         verdict("-e", [f"not printed in the expanded program : {missing}"] if missing else [],
-                "the three regions are printed in the expanded program")
+                "the three regions and the framed circuit are printed in the expanded program")
 
         # the checks above must fail on a program without a region
         cwd = fresh("self")
@@ -105,7 +146,7 @@ def main():
         blind = []
         if plain.returncode != 0 or NOT_YET in plain.stderr or "is not compiled yet" in plain.stderr:
             blind.append("a program without a region is refused")
-        if labels(cwd) & {"ondemand", "upsampling", "downsampling", "run", "rate"}:
+        if labels(cwd) & {"ondemand", "upsampling", "downsampling", "run", "rate", "framed"}:
             blind.append("a drawing without a region shows the labels of one")
         verdict("self check", blind, "a program without a region compiles, and its drawing has no frame")
 

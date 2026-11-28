@@ -575,6 +575,7 @@ struct global {
     Sym BOXONDEMAND;
     Sym BOXUPSAMPLING;
     Sym BOXDOWNSAMPLING;
+    Sym BOXFRAMED;
     Sym BOXWIRE;
     Sym BOXSLOT;
     Sym BOXSYMBOLIC;

@@ -178,6 +178,16 @@ const char* isBoxClockRegion(Tree t, Tree& body)
     return nullptr;
 }
 
+Tree boxFramed(Tree n, Tree m, Tree body)
+{
+    return tree(gGlobal->BOXFRAMED, n, m, body);
+}
+
+bool isBoxFramed(Tree t, Tree& n, Tree& m, Tree& body)
+{
+    return isTree(t, gGlobal->BOXFRAMED, n, m, body);
+}
+
 /*****************************************************************************
                                 Wire and Cut
 *****************************************************************************/
@@ -1102,6 +1112,8 @@ static Tree preparePattern(Tree box)
         return boxUpsampling(preparePattern(t1));
     } else if (isBoxDownsampling(box, t1)) {
         return boxDownsampling(preparePattern(t1));
+    } else if (isBoxFramed(box, t1, t2, t3)) {
+        return boxFramed(preparePattern(t1), preparePattern(t2), preparePattern(t3));
     }
 
     // Iterative block diagram construction

@@ -222,6 +222,7 @@ inline Tree unquote(char* str)
 %token ONDEMAND
 %token UPSAMPLING
 %token DOWNSAMPLING
+%token FRAMED
 %token ENABLE
 %token CONTROL
 
@@ -626,6 +627,7 @@ primitive       : INT                           { $$ = boxInt(str2int(FAUSTtext)
                 | ONDEMAND LPAR expression RPAR      { $$ = boxOndemand($3); }
                 | UPSAMPLING LPAR expression RPAR    { $$ = boxUpsampling($3); }
                 | DOWNSAMPLING LPAR expression RPAR  { $$ = boxDownsampling($3); }
+                | FRAMED LPAR argument PAR argument PAR expression RPAR  { $$ = boxFramed($3, $5, $7); }
                 | button                        { $$ = $1; }
                 | checkbox                      { $$ = $1; }
                 | vslider                       { $$ = $1; }
