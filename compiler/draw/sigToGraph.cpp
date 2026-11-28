@@ -41,6 +41,8 @@ using namespace std;
 static void   recdraw(Tree sig, set<Tree, treeorder>& drawn, ostream& fout);
 static string nodeattr(Type t);
 static string edgeattr(Type t);
+static string nodeattr(Tree sig);
+static string edgeattr(Tree sig);
 static string sigLabel(Tree sig);
 
 /**
@@ -58,7 +60,7 @@ void sigToGraph(Tree L, ostream& fout)
 
         fout << "OUTPUT_" << out << "[color=\"red2\" style=\"filled\" fillcolor=\"pink\"];" << endl;
         fout << 'S' << hd(L) << " -> "
-             << "OUTPUT_" << out++ << "[" << edgeattr(getCertifiedSigType(hd(L))) << "];" << endl;
+             << "OUTPUT_" << out++ << "[" << edgeattr(hd(L)) << "];" << endl;
         L = tl(L);
     }
 
@@ -86,7 +88,7 @@ static void recdraw(Tree sig, set<Tree, treeorder>& drawn, ostream& fout)
         } else {
             // draw the node
             fout << 'S' << sig << "[label=\"" << sigLabel(sig) << "\""
-                 << nodeattr(getCertifiedSigType(sig)) << "];" << endl;
+                 << nodeattr(sig) << "];" << endl;
 
             // draw the subsignals
             n = getSubSignals(sig, subsig);
@@ -110,7 +112,7 @@ static void recdraw(Tree sig, set<Tree, treeorder>& drawn, ostream& fout)
                 for (int i = 0; i < n; i++) {
                     recdraw(subsig[i], drawn, fout);
                     fout << 'S' << subsig[i] << " -> " << 'S' << sig << "["
-                         << edgeattr(getCertifiedSigType(subsig[i])) << "];" << endl;
+                         << edgeattr(subsig[i]) << "];" << endl;
                 }
             }
         }
@@ -165,6 +167,21 @@ static string nodeattr(Type t)
         sout += " shape=\"ellipse\"";
     }
     return sout;
+}
+
+/**
+ * Type attributes of a signal, empty when it has no type (recursive groups)
+ */
+static string nodeattr(Tree sig)
+{
+    Type t = getSigType(sig);
+    return t ? nodeattr(t) : string();
+}
+
+static string edgeattr(Tree sig)
+{
+    Type t = getSigType(sig);
+    return t ? edgeattr(t) : string();
 }
 
 /**
@@ -272,8 +289,22 @@ static string sigLabel(Tree sig)
         fout << "hbargraph";
     }
 #endif
+    else if (isSigSoundfile(sig, label)) {
+        fout << "soundfile";
+    } else if (isSigSoundfileLength(sig, x, y)) {
+        fout << "length";
+    } else if (isSigSoundfileRate(sig, x, y)) {
+        fout << "rate";
+    } else if (isSigSoundfileBuffer(sig, x, y, z, c)) {
+        fout << "buffer";
+    }
+
     else if (isSigAttach(sig, x, y)) {
         fout << "attach";
+    } else if (isSigEnable(sig, x, y)) {
+        fout << "enable";
+    } else if (isSigControl(sig, x, y)) {
+        fout << "control";
     }
 
     else if (isSigAssertBounds(sig, x, y, z)) {
