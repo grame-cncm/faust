@@ -128,6 +128,7 @@ class FAUST_API MapUI : public UI, public PathBuilder
                 // Shortnames can be computed when all fullnames are known
                 computeShortNames();
                 // Fill 'shortname' map
+                fShortnameZoneMap.clear();
                 for (const auto& it : fFullPaths) {
                     fShortnameZoneMap[fFull2Short[it]] = fPathZoneMap[it];
                 }
