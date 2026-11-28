@@ -11,7 +11,7 @@ else
 SHARED_LIBFAUST ?= $(LIB)/libfaust.so
 endif
 
-.PHONY: all clean clean-api help api-info check-shared-api check-signal-api check-box-api check-signal-c-api check-box-c-api check-api-sequence
+.PHONY: all clean clean-api help api-info check-shared-api check-signal-api check-box-api check-signal-c-api check-box-c-api check-api-sequence check-signal-c-attach
 .SECONDARY: signal-api-references.inc box-api-references.inc signal-c-api-references.inc box-c-api-references.inc
 
 DESTDIR ?=
@@ -43,6 +43,9 @@ signal-api-test box-api-test signal-c-api-test box-c-api-test: %-api-test: %-api
 api-sequence-test: api-sequence-test.cpp $(SHARED_LIBFAUST) Makefile | api-info
 	$(CXX) $(CXXFLAGS) -std=c++11 -I"$(INC)" $< "$(SHARED_LIBFAUST)" -Wl,-rpath,"$(abspath $(LIB))" $(LDFLAGS) -o $@
 
+signal-c-attach-test: signal-c-attach-test.c $(SHARED_LIBFAUST) Makefile | api-info
+	$(CC) $(CFLAGS) -std=c11 -I"$(INC)" $< "$(SHARED_LIBFAUST)" -Wl,-rpath,"$(abspath $(LIB))" $(LDFLAGS) -o $@
+
 %-api-references.inc: $(INC)/faust/dsp/libfaust-%.h generate-api-references.py
 	$(PYTHON) generate-api-references.py $< $@
 
@@ -67,7 +70,10 @@ check-signal-c-api: signal-c-api-test
 check-box-c-api: box-c-api-test
 	./box-c-api-test
 
-check-shared-api: check-signal-api check-box-api check-signal-c-api check-box-c-api
+check-signal-c-attach: signal-c-attach-test
+	./signal-c-attach-test
+
+check-shared-api: check-signal-api check-box-api check-signal-c-api check-box-c-api check-signal-c-attach
 
 # Successive compilations in one context against each compilation in a fresh process : the
 # same refusals and the same generated code.
@@ -82,7 +88,7 @@ install:
 	([ -e signal-test ]) && cp signal-test $(prefix)/bin
 
 clean-api:
-	rm -f signal-api-test box-api-test signal-c-api-test box-c-api-test api-sequence-test signal-api-references.inc box-api-references.inc signal-c-api-references.inc box-c-api-references.inc
+	rm -f signal-api-test box-api-test signal-c-api-test box-c-api-test api-sequence-test signal-c-attach-test signal-api-references.inc box-api-references.inc signal-c-api-references.inc box-c-api-references.inc
 
 clean: clean-api
 	rm -f signal-test
@@ -90,8 +96,9 @@ clean: clean-api
 help:
 	@echo "Available targets:"
 	@echo "  signal-test - test the Signal interpreter"
-	@echo "  check-shared-api - check all public C++ Signal and Box API links against shared libfaust"
+	@echo "  check-shared-api - check public Signal and Box APIs against shared libfaust"
 	@echo "  check-signal-api / check-box-api - check one public API"
 	@echo "  check-api-sequence - successive compilations in one context against fresh processes"
+	@echo "  check-signal-c-attach - check C Signal API attach operands against shared libfaust"
 	@echo "  clean-api - remove API test executables and generated references"
 	@echo "  help         - Display this help message"

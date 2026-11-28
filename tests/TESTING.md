@@ -728,6 +728,11 @@ checks link coverage; it does not claim to exercise every function's
 semantics. The final lines report the number of signatures linked for
 each API. No missing export is an accepted failure.
 
+`signal-c-attach-test.c`, written in C, is a fifth client. It checks that the C Signal API's
+`CsigAttach` preserves distinct constant operands and forwards an input as
+its first operand. Both checks must pass; the C++ signature checks alone
+cannot detect a swapped or duplicated operand in this wrapper.
+
 From the repository root:
 
 ```sh
@@ -747,14 +752,15 @@ left from an older build fails on what it does not know yet. Override `SHARED_LI
 select a different shared-library filename explicitly. Match any required
 SDK/deployment flags through `CXXFLAGS`/`LDFLAGS`.
 
-`clean-api` removes the four clients, `api-sequence-test`, and the
+`clean-api` removes the five clients, `api-sequence-test`, and the
 generated reference files; use it before changing the library, headers or build options.
-`check-signal-api`, `check-box-api`, `check-signal-c-api` and
-`check-box-c-api` can run separately, but the combined gate is required for
-interface changes. Run with `-k` so a link failure of one client does not
-prevent the others from being checked. Record the four client results and
-their signature counts (160, 229, 147 and 192 at `515b25417`); these are
-link checks, not impulse-program comparisons.
+`check-signal-api`, `check-box-api`, `check-signal-c-api`,
+`check-box-c-api` and `check-signal-c-attach` can run separately, but the
+combined gate is required for interface changes. Run with `-k` so a failure
+of one client does not prevent the others from being checked. Record the
+five client results and the signature counts of the first four (160, 229,
+147 and 192 at `515b25417`); these are link and constructor checks, not
+impulse-program comparisons.
 
 Before trusting this gate on a new platform or after changing its
 harness, verify a negative control: link against a disposable shared
