@@ -11,7 +11,7 @@ else
 SHARED_LIBFAUST ?= $(LIB)/libfaust.so
 endif
 
-.PHONY: all clean clean-api help api-info check-shared-api check-signal-api check-box-api
+.PHONY: all clean clean-api help api-info check-shared-api check-signal-api check-box-api check-signal-c-attach
 .SECONDARY: signal-api-references.inc box-api-references.inc
 
 DESTDIR ?=
@@ -40,6 +40,9 @@ signal-test: signal-test.cpp $(LIB)/libfaust.a
 signal-api-test box-api-test: %-api-test: %-api-test.cpp %-api-references.inc $(SHARED_LIBFAUST) Makefile | api-info
 	$(CXX) $(CXXFLAGS) -std=c++11 -I"$(INC)" $< "$(SHARED_LIBFAUST)" -Wl,-rpath,"$(abspath $(LIB))" $(LDFLAGS) -o $@
 
+signal-c-attach-test: signal-c-attach-test.c $(SHARED_LIBFAUST) Makefile | api-info
+	$(CC) $(CFLAGS) -std=c11 -I"$(INC)" $< "$(SHARED_LIBFAUST)" -Wl,-rpath,"$(abspath $(LIB))" $(LDFLAGS) -o $@
+
 %-api-references.inc: $(INC)/faust/dsp/libfaust-%.h generate-api-references.py
 	$(PYTHON) generate-api-references.py $< $@
 
@@ -56,13 +59,16 @@ check-signal-api: signal-api-test
 check-box-api: box-api-test
 	./box-api-test
 
-check-shared-api: check-signal-api check-box-api
+check-signal-c-attach: signal-c-attach-test
+	./signal-c-attach-test
+
+check-shared-api: check-signal-api check-box-api check-signal-c-attach
 
 install: 
 	([ -e signal-test ]) && cp signal-test $(prefix)/bin
 
 clean-api:
-	rm -f signal-api-test box-api-test signal-api-references.inc box-api-references.inc
+	rm -f signal-api-test box-api-test signal-c-attach-test signal-api-references.inc box-api-references.inc
 
 clean: clean-api
 	rm -f signal-test
@@ -70,7 +76,8 @@ clean: clean-api
 help:
 	@echo "Available targets:"
 	@echo "  signal-test - test the Signal interpreter"
-	@echo "  check-shared-api - check all public C++ Signal and Box API links against shared libfaust"
+	@echo "  check-shared-api - check public Signal and Box APIs against shared libfaust"
 	@echo "  check-signal-api / check-box-api - check one public API"
+	@echo "  check-signal-c-attach - check C Signal API attach operands against shared libfaust"
 	@echo "  clean-api - remove API test executables and generated references"
 	@echo "  help         - Display this help message"
