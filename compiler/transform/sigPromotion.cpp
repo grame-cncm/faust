@@ -65,9 +65,12 @@ string SignalTypePrinter::print()
 
 void SignalTypePrinter::visit(Tree sig)
 {
-    stringstream type;
-    type << "Type = " << getCertifiedSigType(sig) << endl;
-    fPrinted.push_back(type.str());
+    // Recursive groups have no type
+    if (getSigType(sig)) {
+        stringstream type;
+        type << "Type = " << getCertifiedSigType(sig) << endl;
+        fPrinted.push_back(type.str());
+    }
 
     // Default case and recursion
     SignalVisitor::visit(sig);
