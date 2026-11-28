@@ -3042,7 +3042,9 @@ class LoopSplitEmitter {
             Operand a = walk(x, curScc, false);
             std::vector<int> deps;
             addDep(deps, a);
-            o.op = newOp(subst("(*(int*)&$0)", operandCode(a)), deps, false, false, true);
+            // the bits in the precision of the program, as generateBitCast
+            const char* bits = (gGlobal->gFloatSize == 2) ? "faust_double_bits($0)" : "faust_float_bits($0)";
+            o.op = newOp(subst(bits, operandCode(a)), deps, false, false, true);
             fOpOf[t] = o.op;
             return o;
         }
