@@ -661,7 +661,7 @@ LIBFAUST_API Tree CsigHBargraph(const char* label, Tree min, Tree max, Tree x)
 
 LIBFAUST_API Tree CsigAttach(Tree x, Tree y)
 {
-    return sigAttach(y, y);
+    return sigAttach(x, y);
 }
 
 // Signal test API

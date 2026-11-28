@@ -440,7 +440,7 @@ differing sample may well be inside the tolerance while a later one is
 not — a resonant filter amplifies an initial difference of one ulp. Judge
 the **first** divergence, not the loudest.
 
-## Gate 5 — public C++ Signal and Box API exports
+## Gate 5 — public Signal and Box API exports
 
 Run this gate when changing the public Signal/Box headers, their
 implementations, visibility macros or libfaust build definitions. It
@@ -464,6 +464,11 @@ checks link coverage; it does not claim to exercise every function's
 semantics. The final lines report the number of signatures linked for
 each API. No missing export is an accepted failure.
 
+`signal-c-attach-test.c` is a third client. It checks that the C Signal API's
+`CsigAttach` preserves distinct constant operands and forwards an input as
+its first operand. Both checks must pass; the C++ signature checks alone
+cannot detect a swapped or duplicated operand in this wrapper.
+
 From the repository root:
 
 ```sh
@@ -481,13 +486,13 @@ compiler come from the same root build. Override `SHARED_LIBFAUST` to
 select a different shared-library filename explicitly. Match any required
 SDK/deployment flags through `CXXFLAGS`/`LDFLAGS`.
 
-`clean-api` removes only these two clients and their generated reference
+`clean-api` removes these three clients and their generated reference
 files; use it before changing the library, headers or build options.
 `check-signal-api` and `check-box-api` can run separately, but the combined
 gate is required for interface changes. Run with `-k` so a signal link
-failure does not prevent the box client from being checked. Record two
-client results and both signature counts; these are link checks, not
-impulse-program comparisons.
+failure does not prevent the box and C clients from being checked. Record
+all three client results and both signature counts; these are link and
+constructor checks, not impulse-program comparisons.
 
 Before trusting this gate on a new platform or after changing its
 harness, verify a negative control: link against a disposable shared
