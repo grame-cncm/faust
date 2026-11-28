@@ -422,6 +422,21 @@ entries are clamped to their declared range once per block, and buttons
 and checkboxes read as 0 or 1; under `-norui` nothing clamps them, so a
 host can write any value, NaN included.
 
+**The audio inputs.** An audio input may hold any number, infinities
+included : the analysis gives it no range, since a host may send a control
+voltage, a frequency or a phase through it. It never holds a NaN : a NaN
+at an input is a fault upstream of the program, which no program can
+repair, and the analysis does not mark an input as possibly invalid. Every
+proof that a conversion to an integer is defined holds under this
+hypothesis. A NaN sent to an input is outside the contract : the index of
+a delay line read from a float stays clamped to the line in the code this
+gate runs, but the conversion of that NaN to an integer is undefined — for
+`x @ (10*min(abs(x), 1))` under g++ on x86-64, the minimum written as a
+comparison lets the NaN through. A NaN made by the program itself is
+within the contract : the analysis follows it, refuses a signal that is
+NaN for sure, and gives a delay computed from a value that may be NaN the
+value 0 (see Gate 7).
+
 **The impulse suite under sanitizers.**
 
 ```sh
