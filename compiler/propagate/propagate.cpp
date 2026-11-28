@@ -816,12 +816,15 @@ static siglist realPropagate(Tree clk, Tree slotenv, Tree path, Tree box, const 
         return siglist();
 
     } else if (isBoxOndemand(box, t1)) {
-        // The rule of the region : the first input is the cadence r, the body is propagated
+        // The rule of the region : the first input gives the cadence r, the body is propagated
         // under the current clock extended by r, and each output is brought back on the
         // current clock by an exit. A cadence that is the constant 1 makes no region : the
         // clock is the current one, and there is no exit.
+        // The cadence of an ondemand is its demand h converted to an integer : a demand that
+        // is a real signal, a button, is written as it is. The conversion of an integer is
+        // removed by the normal form, the conversion of a number is made here.
         faustassert(lsig.size() >= 1);
-        Tree    r    = lsig[0];
+        Tree    r    = sigIntCast(lsig[0]);
         siglist rest = listRange(lsig, 1, (int)lsig.size());
         Tree    c    = clkDerive(clk, r);
         if (c == clk) {

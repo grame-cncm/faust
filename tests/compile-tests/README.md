@@ -587,13 +587,15 @@ exit on another clock than the clock of its signal.
 
 A cadence that the normal form simplifies to the constant 1 makes no region, as
 the cadence 1 written in the program: the exit `Up` disappears with its clock
-(`ondemand(_')(_ <: ==)` is `_'`). And a cadence must be proved to be an integer
-signal, 0 or 1 at each instant: the proof is read on the type that the cadence
-has in the normal form, an integer whose interval holds for all time and is in
-[0, 1]. A comparison, a clamped integer, the constant 0 are proved; a real
-signal (a button, an input), an integer that is not bounded, the constant 2,
-and the recursion `(1-_)~_`, whose interval [0, 1] is only known over a
-horizon, are refused: the compilation fails, a cadence is not corrected.
+(`ondemand(_')(_ <: ==)` is `_'`). And the demand of an `ondemand` must be proved
+to be in [0, 1]: the proof is read on the type that the demand has in the normal
+form, an interval that holds for all time. The rule of the region converts the
+demand to an integer, so that a real demand is written as it is: a button, a
+slider from 0 to 1, a comparison, a clamped signal, the constant 0 are accepted
+(0.5 is converted to 0, 1.0 to the cadence 1, which makes no region); an audio
+input, an integer that is not bounded, the constant 2, a slider from 0 to 2, and
+the recursion `(1-_)~_`, whose interval [0, 1] is only known over a horizon, are
+refused: the compilation fails, a cadence is not corrected.
 `-norm` prints the normal form before that check, with the type of each signal.
 
 With `FAUST_OPT=FAUST_CLOCK_STAGES` the rules are checked after each pass of the

@@ -1227,9 +1227,11 @@ static Tree clockFault(Tree L)
 /**
  * (clk) : the cadence of a clock gives, at each instant of its parent, the number of
  * instants of the clock : an integer, positive or null. The region of the language that
- * derives a clock, ondemand, is a selection : its cadence is 0 or 1. The proof is read on
- * the type that the cadence has in the normal form L, an integer whose certified interval
- * is in [0, 1]. When it fails the compilation fails : a cadence is not corrected, which
+ * derives a clock, ondemand, is a selection : its demand is in [0, 1], and its cadence is
+ * the demand converted to an integer. The proof is read on the type that the demand has in
+ * the normal form L : an interval that holds for all time and is in [0, 1]. The demand is
+ * the cadence itself or, when the conversion is still there, a real signal, what it
+ * converts. When the proof fails the compilation fails : a cadence is not corrected, which
  * would change the number of executions of a region in silence.
  */
 static void checkCadences(Tree L)
@@ -1246,22 +1248,27 @@ static void checkCadences(Tree L)
         // (a clock derived from the root clock is a base frame, the clock of the samples :
         // its cadence, the size of a block, is not the cadence of a region)
         if (isClkDerive(t, p, r) && !isClkRoot(p)) {
-            const Type     ty    = getCertifiedSigType(r);
-            const IntRange range = intRange(ty);
-            const bool     isInt = (ty->nature() == kInt);
-            if (!isInt || range.lo < 0 || range.hi > 1) {
+            Tree demand = r;
+            if (Tree h; isSigIntCast(r, h)) {
+                demand = h;
+            }
+            const Type     ty    = getCertifiedSigType(demand);
+            const interval itv   = ty->getInterval();
+            const bool     isInt = (getCertifiedSigType(r)->nature() == kInt);
+            const bool     known = !gGlobal->gNoCert && itv.isValid() && !itv.moves();
+            if (!isInt || !known || itv.lo() < 0 || itv.hi() > 1) {
                 // (the signal is printed apart : ppsig stops where the stream is long enough)
                 stringstream text;
-                text << ppsig(r, MAX_ERROR_SIZE);
+                text << ppsig(demand, MAX_ERROR_SIZE);
                 stringstream error;
-                error << "ERROR : the cadence of a clock region must be an integer signal, 0 or 1 at each instant "
-                         "(the demand of an 'ondemand') ; ";
+                error << "ERROR : the demand of an 'ondemand' must be a signal in [0, 1], an integer or a real "
+                         "signal that is converted to an integer ; ";
                 if (!isInt) {
-                    error << "this one is a real signal";
+                    error << "the cadence of this region is a real signal";
                 } else if (gGlobal->gNoCert) {
                     error << "the interval of this one is not certified (-nocert)";
                 } else {
-                    error << "this one is not proved to be in [0, 1], its interval is " << ty->getInterval();
+                    error << "this one is not proved to be in [0, 1], its interval is " << itv;
                 }
                 error << " : " << text.str() << endl;
                 throw faustexception(error.str());

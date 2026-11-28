@@ -13,8 +13,9 @@ The clock rules are checked after the propagation and after the normal form:
 two deliberate faults (FAUST_OPT=FAUST_CLOCK_FAULT_EXIT, FAUST_OPT=FAUST_CLOCK_FAULT_CLOCK)
 check that they see a violation.
 
-A cadence that the normal form simplifies to 1 makes no region. A cadence must be
-proved to be an integer signal in [0, 1], on its type in the normal form.
+A cadence that the normal form simplifies to 1 makes no region. The demand of an
+ondemand must be proved to be in [0, 1], on its type in the normal form ; a real
+demand, a button, is converted to an integer by the rule of the region.
 
 The code generators do not compile a region yet: the compilation of a program
 with a region stops there, with a message that names ondemand.
@@ -27,34 +28,36 @@ import subprocess
 import sys
 import tempfile
 
-# program -> its process in normal form
+# program -> its process in normal form. The demand of each region is a comparison, an
+# integer in [0, 1] that the rule of the region leaves as it is : a demand that is a real
+# signal is converted, and the conversion of an audio input is long to read.
 NORMAL_FORMS = [
     # the exit of a region ; an input is seen from the region without any operation
-    ("process = ondemand(_);", "Up(S.(IN[0]), IN[1])"),
+    ("process = ondemand(_)(_ > 0);", "Up(S.(IN[0]>0.0f), IN[1])"),
     # a delay written in the region counts on the clock of the region
-    ("process = ondemand(_');", "Up(S.(IN[0]), Delay(S.(IN[0]), IN[1], 1))"),
-    ("process = ondemand(@(2));", "Up(S.(IN[0]), Delay(S.(IN[0]), IN[1], 2))"),
+    ("process = ondemand(_')(_ > 0);", "Up(S.(IN[0]>0.0f), Delay(S.(IN[0]>0.0f), IN[1], 1))"),
+    ("process = ondemand(@(2))(_ > 0);", "Up(S.(IN[0]>0.0f), Delay(S.(IN[0]>0.0f), IN[1], 2))"),
     # a recursion written in the region closes its loop on the clock of the region
-    ("process = ondemand(+(1)~_);", "Up(S.(IN[0]), IIR[S.(IN[0])](1; 1))"),
-    ("process = ondemand(+ ~ *(0.5));", "Up(S.(IN[0]), IIR[S.(IN[0])](IN[1]; 0.5f))"),
+    ("process = ondemand(+(1)~_)(_ > 0);", "Up(S.(IN[0]>0.0f), IIR[S.(IN[0]>0.0f)](1; 1))"),
+    ("process = ondemand(+ ~ *(0.5))(_ > 0);", "Up(S.(IN[0]>0.0f), IIR[S.(IN[0]>0.0f)](IN[1]; 0.5f))"),
     # the taps of a FIR are gathered on the clock of their delays
-    ("process = ondemand(_ <: @(1), @(2) :> _);", "Up(S.(IN[0]), FIR[S.(IN[0])](IN[1]; 0.0f, 1.0f, 1.0f))"),
+    ("process = ondemand(_ <: @(1), @(2) :> _)(_ > 0);", "Up(S.(IN[0]>0.0f), FIR[S.(IN[0]>0.0f)](IN[1]; 0.0f, 1.0f, 1.0f))"),
     # the same circuit under two clocks : two computations
-    ("ramp = +(1)~_; process = ramp, ondemand(ramp);", "IIR(1; 1), Up(S.(IN[0]), IIR[S.(IN[0])](1; 1))"),
+    ("ramp = +(1)~_; process = ramp, ondemand(ramp)(_ > 0);", "IIR(1; 1), Up(S.(IN[0]>0.0f), IIR[S.(IN[0]>0.0f)](1; 1))"),
     # a region in a region : the clock of the inner one derives from the clock of the outer one
-    ("process = ondemand(ondemand(_));", "Up(S.(IN[0]), Up(S.(IN[0]).(IN[1]), IN[2]))"),
+    ("process = ondemand(ondemand(_)(_ > 0))(_ > 0);", "Up(S.(IN[0]>0.0f), Up(S.(IN[0]>0.0f).(IN[1]>0.0f), IN[2]))"),
     # a constant comes out of a region as 0, then itself
-    ("process = ondemand(1);", "Up(S.(IN[0]), 1)"),
+    ("process = ondemand(1)(_ > 0);", "Up(S.(IN[0]>0.0f), 1)"),
     # the cadence 1 is neutral : no region, no exit
     ("process = ondemand(_)(1);", "IN[0]"),
     ("process = ondemand(_')(1);", "IN[0]'"),
     # the content of a table read in a region is computed outside the region : the
     # recursion of its generator is not on the clock of the region
-    ("process = ondemand(rdtable(8, +(1)~_, 3));", "Up(S.(IN[0]), sigRDTbl(WRTbl2p(8, sigGen(IIR(1; 1))), 3))"),
+    ("process = ondemand(rdtable(8, +(1)~_, 3))(_ > 0);", "Up(S.(IN[0]>0.0f), sigRDTbl(WRTbl2p(8, sigGen(IIR(1; 1))), 3))"),
 ]
 
 # program -> the definition of its recursive group : a recursion through the boundary
-THROUGH = ("process(h) = y letrec { 'y = ondemand(+(1))(h, y); };", "R0 = Up(S.(IN[0]), 1+R0');")
+THROUGH = ("process(h) = y letrec { 'y = ondemand(+(1))(h > 0, y); };", "R0 = Up(S.(IN[0]>0.0f), 1+R0');")
 
 # program -> the interval of its output : what a region brings out is united with 0
 INTERVALS = [
@@ -159,10 +162,11 @@ def main():
         # The clock rules are checked after the propagation and after the normal form. A
         # program cannot violate them (the propagation builds the clocks) : two deliberate
         # faults check that the rules see a violation.
-        program = "process = ondemand(_');"
+        program = "process = ondemand(_')(_ > 0);"
         errors  = []
-        for fault, expected in (("FAUST_CLOCK_FAULT_EXIT", "an output of the program is on the clock S.(IN[0])"),
-                                ("FAUST_CLOCK_FAULT_CLOCK", "reads a signal of the clock S.(IN[0]), not visible from it")):
+        # (after the propagation the conversion of the demand to an integer is still written)
+        for fault, expected in (("FAUST_CLOCK_FAULT_EXIT", "an output of the program is on the clock S.(int(IN[0]>0))"),
+                                ("FAUST_CLOCK_FAULT_CLOCK", "reads a signal of the clock S.(int(IN[0]>0)), not visible from it")):
             r = run(faust, [], program, fresh(), env={"FAUST_OPT": fault})
             if r.returncode == 0 or "clock rules (after the propagation)" not in r.stderr or expected not in r.stderr:
                 errors.append(f"{fault} : expected a violation ({expected}), got {r.stderr.strip()[:160]!r}")
@@ -193,28 +197,37 @@ def main():
         # as the exit of p towards its own parent).
         errors = []
         for program, expected in (("process = ondemand(_')(_ <: ==);", "IN[1]'"),
-                                  ("process = ondemand(ondemand(_')(_ <: ==));",
-                                   "Up(S.(IN[0]), Delay(S.(IN[0]), IN[2], 1))")):
+                                  ("process = ondemand(ondemand(_')(_ <: ==))(_ > 0);",
+                                   "Up(S.(IN[0]>0.0f), Delay(S.(IN[0]>0.0f), IN[2], 1))")):
             out = run(faust, ["-norm"], program, fresh())
             got, _ = equation(out.stdout, "process")
             if got != f"({expected})":
                 errors.append(f"{program} : expected ({expected}), got {got!r} {out.stderr.strip()[:120]}")
         verdict("cadence simplified to 1", errors, "the exit of the region disappears with its clock")
 
-        # (clk) : a cadence is an integer signal, 0 or 1 at each instant ; the proof is read
-        # on its type in the normal form, and the compilation fails when it fails
+        # (clk) : the demand of an ondemand is a signal in [0, 1], an integer or a real signal
+        # that the rule of the region converts to an integer. The proof is read on the type
+        # of the demand in the normal form, and the compilation fails when it fails.
         errors = []
-        for cadence in ("_ > 0", 'button("a") != 0', "0", "int(_) : max(0) : min(1)", "(1-_)~_ : !=(0)"):
-            r = run(faust, [], f"process = ondemand(_')({cadence});", fresh())
+        for demand in ('button("a")', 'hslider("h", 0, 0, 1, 1)', "_ > 0", 'button("a") != 0', "0", "0.5",
+                       "_ : max(0) : min(1)", "int(_) : max(0) : min(1)", "(1-_)~_ : !=(0)"):
+            r = run(faust, [], f"process = ondemand(_')({demand});", fresh())
             if NOT_COMPILED not in r.stderr:
-                errors.append(f"{cadence} : expected a proved cadence, got {r.stderr.strip()[:160]!r}")
-        for cadence, why in (("_", "is a real signal"), ('button("a")', "is a real signal"),
-                             ("float(1)", "is a real signal"), ("int(_)", "is not proved to be in [0, 1]"),
-                             ("2", "is not proved to be in [0, 1]"), ("(1-_)~_", "is not proved to be in [0, 1]")):
-            r = run(faust, [], f"process = ondemand(_')({cadence});", fresh())
-            if r.returncode == 0 or "the cadence of a clock region must be" not in r.stderr or why not in r.stderr:
-                errors.append(f"{cadence} : expected a refusal ({why}), got {r.stderr.strip()[:200]!r}")
-        verdict("cadences", errors, "a cadence that is not proved to be an integer in [0, 1] is refused")
+                errors.append(f"{demand} : expected a proved demand, got {r.stderr.strip()[:160]!r}")
+        for demand in ("_", "int(_)", "2", 'hslider("h", 0, 0, 2, 1)', "(1-_)~_"):
+            r = run(faust, [], f"process = ondemand(_')({demand});", fresh())
+            if (r.returncode == 0 or "the demand of an 'ondemand' must be a signal in [0, 1]" not in r.stderr
+                    or "is not proved to be in [0, 1]" not in r.stderr):
+                errors.append(f"{demand} : expected a refusal, got {r.stderr.strip()[:200]!r}")
+        # a real demand is converted : 1.0 is the cadence 1, that makes no region, and 0.5 is 0
+        for demand, expected in (("1.0", "IN[0]'"), ("0.5", "Up(S.(0), Delay(S.(0), IN[0], 1))"),
+                                 ('button("a")', 'Up(S.(int(float(button("a")>0.0f))), '
+                                                 'Delay(S.(int(float(button("a")>0.0f))), IN[0], 1))')):
+            out = run(faust, ["-norm"], f"process = ondemand(_')({demand});", fresh())
+            got, _ = equation(out.stdout, "process")
+            if got != f"({expected})":
+                errors.append(f"{demand} : expected ({expected}), got {got!r}")
+        verdict("demands", errors, "a demand proved to be in [0, 1] is accepted, a real one converted, any other refused")
 
         # the rules judge each signal once : forty recursions in a row are no longer checked
         # in a time that doubles with each one (-t : the compiler gives up after 20 seconds)
