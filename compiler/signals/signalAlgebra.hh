@@ -448,6 +448,9 @@ V SignalDispatch<V>::combine(Tree sig, const std::vector<V>& c,
                 return this->Bpf(c[0], t, r);
             }
 
+            case sigs::SignalOpcode::Up:  // branch 0 is the clock
+                return this->Up(clockOf(sig->branch(0), ev), c[1]);
+
             case sigs::SignalOpcode::Count: break;  // not a constructor
         }
         return unreachable("combine (signal opcode out of range)");

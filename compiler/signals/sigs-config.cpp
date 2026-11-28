@@ -123,6 +123,9 @@ void initSignalSymbols()
     g.SIGPHASE           = signal_signature.add("SigPhase");
     g.SIGIRM             = signal_signature.add("SigIRM", kAudioRate);
     g.SIGBPF             = signal_signature.add("SigBpf");
+    // the exit of a clock region holds a value from one instant of the region to the next :
+    // at the rate of the samples whatever its operand
+    g.SIGUP              = signal_signature.add("SigUp", kAudioRate);
 
     initComputeSymbols();
     initClockSymbols();

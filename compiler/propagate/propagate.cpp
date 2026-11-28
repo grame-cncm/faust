@@ -30,6 +30,7 @@
 #include "ppbox.hh"
 #include "ppsig.hh"
 #include "prim2.hh"
+#include "rewrite.hh"
 #include "simplify.hh"
 #include "xtended.hh"
 
@@ -63,6 +64,7 @@ extern bool gTimingSwitch;
 // entries in the unordered_map; correctness still comes from PropagateMemoKey::operator== comparing
 // every field and every input signal exactly.
 struct PropagateMemoKey {
+    Tree    fClock;  // the current clock : the same box under two clocks gives two results
     Tree    fSlotEnv;
     Tree    fPath;
     Tree    fBox;
@@ -70,8 +72,8 @@ struct PropagateMemoKey {
 
     bool operator==(const PropagateMemoKey& other) const
     {
-        return fSlotEnv == other.fSlotEnv && fPath == other.fPath && fBox == other.fBox &&
-               fInputs == other.fInputs;
+        return fClock == other.fClock && fSlotEnv == other.fSlotEnv && fPath == other.fPath &&
+               fBox == other.fBox && fInputs == other.fInputs;
     }
 };
 
@@ -84,6 +86,7 @@ struct PropagateMemoKeyHash {
     size_t operator()(const PropagateMemoKey& key) const
     {
         size_t seed = 0;
+        combine(seed, std::hash<Tree>{}(key.fClock));
         combine(seed, std::hash<Tree>{}(key.fSlotEnv));
         combine(seed, std::hash<Tree>{}(key.fPath));
         combine(seed, std::hash<Tree>{}(key.fBox));
@@ -324,15 +327,29 @@ static siglist makeSigProjList(Tree t, int n)
 }
 
 //! build a list of n mem projections of a recursive group
-static siglist makeMemSigProjList(Tree t, int n)
+static siglist makeMemSigProjList(Tree clk, Tree t, int n)
 {
     siglist l(n);
     for (int i = 0; i < n; i++) {
-        Tree clk = clkSamples();
         Tree y   = sigProj(i, t);
         l[i]     = sigDelay1(clk, y);
     }
     return l;
+}
+
+/**
+ * The content of a table written in a region, computed outside every region : the clock of
+ * the samples replaces the current clock wherever the signal of the generator carries it.
+ * (The clock proper to a table, derived from the root clock, is not introduced yet : a
+ * generator is on the clock of the samples, as it is outside a region.)
+ */
+static Tree outOfRegions(Tree clk, Tree init)
+{
+    if (clk == clkSamples()) {
+        return init;
+    }
+    Tree samples = clkSamples();
+    return treeRewrite(init, [clk, samples](Tree t) -> Tree { return (t == clk) ? samples : t; });
 }
 
 static inline siglist makeList(Tree t)
@@ -386,7 +403,7 @@ static siglist listLift(const siglist& l)
  * @param lsig the list of input signals to propagate
  * @return the resulting list of output signals
  */
-static siglist realPropagate(Tree slotenv, Tree path, Tree box, const siglist& lsig);
+static siglist realPropagate(Tree clk, Tree slotenv, Tree path, Tree box, const siglist& lsig);
 
 // Collect the leaf numbers of tree l into vector v.
 // return true if l is a number or a parallel tree of numbers.
@@ -458,7 +475,7 @@ static bool isIntTree(Tree l, vector<int>& v)
  * @param lsig the list of input signals to propagate
  * @return the resulting list of output signals
  */
-static siglist realPropagate(Tree slotenv, Tree path, Tree box, const siglist& lsig)
+static siglist realPropagate(Tree clk, Tree slotenv, Tree path, Tree box, const siglist& lsig)
 {
     int    i;
     double r;
@@ -497,7 +514,7 @@ static siglist realPropagate(Tree slotenv, Tree path, Tree box, const siglist& l
         faustassert(lsig.size() == 0);
         const tvec br = box->branches();
         siglist   size    = makeList(sigInt(int(br.size())));
-        siglist   content = makeList(sigWaveform(clkSamples(), br));
+        siglist   content = makeList(sigWaveform(clk, br));
         return listConcat(size, content);
     }
 
@@ -536,7 +553,7 @@ static siglist realPropagate(Tree slotenv, Tree path, Tree box, const siglist& l
 
     else if (isBoxSymbolic(box, slot, body)) {
         faustassert(lsig.size() > 0);
-        return propagate(pushEnv(slot, lsig[0], slotenv), path, body,
+        return propagate(clk, pushEnv(slot, lsig[0], slotenv), path, body,
                          listRange(lsig, 1, (int)lsig.size()));
     }
 
@@ -549,12 +566,10 @@ static siglist realPropagate(Tree slotenv, Tree path, Tree box, const siglist& l
 
     else if (isBoxPrim1(box, &p1)) {
         faustassert(lsig.size() == 1);
-        num n;
-        if (isNum(lsig[0], n)) {
-            return makeList(simplify(p1(lsig[0])));
-        } else {
-            return makeList(p1(lsig[0]));
-        }
+        // ' counts time : it is written on the current clock
+        Tree r = (p1 == &primDelay1) ? sigDelay1(clk, lsig[0]) : p1(lsig[0]);
+        num  n;
+        return makeList(isNum(lsig[0], n) ? simplify(r) : r);
     }
 
     else if (isBoxPrim2(box, &p2)) {
@@ -581,17 +596,21 @@ static siglist realPropagate(Tree slotenv, Tree path, Tree box, const siglist& l
                 return makeList(lsig[0]);
             }
         } else {
-            num n, m;
-            if (isNum(lsig[0], n) && isNum(lsig[1], m)) {
-                return makeList(simplify(p2(lsig[0], lsig[1])));
-            } else {
-                return makeList(p2(lsig[0], lsig[1]));
-            }
+            // @ and prefix count time : they are written on the current clock
+            Tree r = (p2 == &primDelay)    ? sigDelay(clk, lsig[0], lsig[1])
+                     : (p2 == &primPrefix) ? sigPrefix(clk, lsig[0], lsig[1])
+                                           : p2(lsig[0], lsig[1]);
+            num  n, m;
+            return makeList((isNum(lsig[0], n) && isNum(lsig[1], m)) ? simplify(r) : r);
         }
     }
 
     else if (isBoxPrim3(box, &p3)) {
         faustassert(lsig.size() == 3);
+        if (p3 == &sigReadOnlyTable) {
+            // the content of a table is computed outside the region where the table is read
+            return makeList(sigReadOnlyTable(lsig[0], outOfRegions(clk, lsig[1]), lsig[2]));
+        }
         return makeList(p3(lsig[0], lsig[1], lsig[2]));
     }
 
@@ -601,11 +620,26 @@ static siglist realPropagate(Tree slotenv, Tree path, Tree box, const siglist& l
     }
 
     else if (isBoxPrim5(box, &p5)) {
+        if (p5 == &sigWriteReadTable) {
+            // a table that is written is a memory on the current clock ; its initial
+            // content is computed outside the region
+            Tree init = outOfRegions(clk, lsig[1]);
+            Tree gen  = sigGen(init);
+            Tree tbl  = sigWRTbl(clk, lsig[0], gen, lsig[2], lsig[3]);
+            return makeList(sigRDTbl(tbl, lsig[4]));
+        }
         return makeList(p5(lsig[0], lsig[1], lsig[2], lsig[3], lsig[4]));
     }
 
     else if (isBoxFFun(box, ff)) {
         faustassert(int(lsig.size()) == ffarity(ff));
+        if (lsig.empty() && clk != clkSamples()) {
+            // a foreign function without argument counts time, and does not carry its clock yet
+            stringstream error;
+            error << "ERROR : the foreign function '" << ffname(ff)
+                  << "' has no argument : it is not supported yet in a clock region" << endl;
+            throw faustexception(error.str());
+        }
         if (xtended* xt = hyperbolicPrimitive(ff)) {
             return makeList(xt->computeSigOutput(lsig));
         }
@@ -671,15 +705,15 @@ static siglist realPropagate(Tree slotenv, Tree path, Tree box, const siglist& l
     // User Interface Groups
 
     else if (isBoxVGroup(box, label, t1)) {
-        return propagate(slotenv, cons(cons(tree(0), label), path), t1, lsig);
+        return propagate(clk, slotenv, cons(cons(tree(0), label), path), t1, lsig);
     }
 
     else if (isBoxHGroup(box, label, t1)) {
-        return propagate(slotenv, cons(cons(tree(1), label), path), t1, lsig);
+        return propagate(clk, slotenv, cons(cons(tree(1), label), path), t1, lsig);
     }
 
     else if (isBoxTGroup(box, label, t1)) {
-        return propagate(slotenv, cons(cons(tree(2), label), path), t1, lsig);
+        return propagate(clk, slotenv, cons(cons(tree(2), label), path), t1, lsig);
     }
 
     // Block Diagram Composition Algebra
@@ -691,7 +725,7 @@ static siglist realPropagate(Tree slotenv, Tree path, Tree box, const siglist& l
 
         // Connection coherency is checked in evaluateBlockDiagram
         faustassert(out1 == in2);
-        return propagate(slotenv, path, t2, propagate(slotenv, path, t1, lsig));
+        return propagate(clk, slotenv, path, t2, propagate(clk, slotenv, path, t1, lsig));
     }
 
     else if (isBoxPar(box, t1, t2)) {
@@ -700,8 +734,8 @@ static siglist realPropagate(Tree slotenv, Tree path, Tree box, const siglist& l
         getBoxType(t2, &in2, &out2);
 
         // No restriction in connection
-        siglist l1 = propagate(slotenv, path, t1, listRange(lsig, 0, in1));
-        siglist l2 = propagate(slotenv, path, t2, listRange(lsig, in1, in1 + in2));
+        siglist l1 = propagate(clk, slotenv, path, t1, listRange(lsig, 0, in1));
+        siglist l2 = propagate(clk, slotenv, path, t2, listRange(lsig, in1, in1 + in2));
         return listConcat(l1, l2);
     }
 
@@ -711,9 +745,9 @@ static siglist realPropagate(Tree slotenv, Tree path, Tree box, const siglist& l
         getBoxType(t2, &in2, &out2);
 
         // Connection coherency is checked in evaluateBlockDiagram
-        siglist l1 = propagate(slotenv, path, t1, lsig);
+        siglist l1 = propagate(clk, slotenv, path, t1, lsig);
         siglist l2 = split(l1, in2);
-        return propagate(slotenv, path, t2, l2);
+        return propagate(clk, slotenv, path, t2, l2);
     }
 
     else if (isBoxMerge(box, t1, t2)) {
@@ -722,9 +756,9 @@ static siglist realPropagate(Tree slotenv, Tree path, Tree box, const siglist& l
         getBoxType(t2, &in2, &out2);
 
         // Connection coherency is checked in evaluateBlockDiagram
-        siglist l1 = propagate(slotenv, path, t1, lsig);
+        siglist l1 = propagate(clk, slotenv, path, t1, lsig);
         siglist l2 = mix(l1, in2);
-        return propagate(slotenv, path, t2, l2);
+        return propagate(clk, slotenv, path, t2, l2);
     }
 
     else if (isBoxRec(box, t1, t2)) {
@@ -734,11 +768,13 @@ static siglist realPropagate(Tree slotenv, Tree path, Tree box, const siglist& l
 
         // The environment must also be lifted
         Tree slotenv2 = lift(slotenv);
+        // the current clock holds signals, its cadences : it goes under the group as they do
+        Tree clk2     = lift(clk);
 
         // Connection coherency is checked in evaluateBlockDiagram
-        siglist l0 = makeMemSigProjList(ref(1), in2);
-        siglist l1 = propagate(slotenv2, path, t2, l0);
-        siglist l2 = propagate(slotenv2, path, t1, listConcat(l1, listLift(lsig)));
+        siglist l0 = makeMemSigProjList(clk2, ref(1), in2);
+        siglist l1 = propagate(clk2, slotenv2, path, t2, l0);
+        siglist l2 = propagate(clk2, slotenv2, path, t1, listConcat(l1, listLift(lsig)));
         Tree    g  = rec(listConvert(l2));
 
         // Compute output list of recursive signals
@@ -748,7 +784,6 @@ static siglist realPropagate(Tree slotenv, Tree path, Tree box, const siglist& l
         for (const auto& exp : l2) {
             if (exp->aperture() > 0) {
                 // it is a regular recursive expression branch
-                Tree clk = clkSamples();
                 Tree y   = sigProj(p, g);
                 ol[p]    = sigDelay0(clk, y);
             } else {
@@ -767,11 +802,30 @@ static siglist realPropagate(Tree slotenv, Tree path, Tree box, const siglist& l
         faustassert(lsig.size() == 0);
         return siglist();
 
+    } else if (isBoxOndemand(box, t1)) {
+        // The rule of the region : the first input is the cadence r, the body is propagated
+        // under the current clock extended by r, and each output is brought back on the
+        // current clock by an exit. A cadence that is the constant 1 makes no region : the
+        // clock is the current one, and there is no exit.
+        faustassert(lsig.size() >= 1);
+        Tree    r    = lsig[0];
+        siglist rest = listRange(lsig, 1, (int)lsig.size());
+        Tree    c    = clkDerive(clk, r);
+        if (c == clk) {
+            return propagate(clk, slotenv, path, t1, rest);
+        }
+        siglist ys = propagate(c, slotenv, path, t1, rest);
+        siglist outs(ys.size());
+        for (size_t k = 0; k < ys.size(); k++) {
+            outs[k] = sigUp(c, ys[k]);
+        }
+        return outs;
+
     } else if (const char* region = isBoxClockRegion(box, t1)) {
-        // the front end knows the clock regions ; the signals do not have clocks yet
+        // upsampling and downsampling : the front end knows them, the propagation not yet
         stringstream error;
-        error << "ERROR : '" << region << "' is not supported yet : the clock regions are parsed, "
-              << "typed and drawn, but not compiled" << endl;
+        error << "ERROR : '" << region << "' is not supported yet : it is parsed, typed and drawn, "
+              << "but not compiled" << endl;
         throw faustexception(error.str());
 
     } else if (isBoxRoute(box, t1, t2, t3)) {
@@ -831,6 +885,11 @@ static siglist realPropagate(Tree slotenv, Tree path, Tree box, const siglist& l
 
 siglist propagate(Tree slotenv, Tree path, Tree box, const siglist& lsig)
 {
+    return propagate(clkSamples(), slotenv, path, box, lsig);
+}
+
+siglist propagate(Tree clk, Tree slotenv, Tree path, Tree box, const siglist& lsig)
+{
     FAUST_STATS_DO(gGlobal->gStats.fPropagateCalls++);
 
     int    profileKind  = kPropOther;
@@ -842,12 +901,12 @@ siglist propagate(Tree slotenv, Tree path, Tree box, const siglist& lsig)
         gPropagateProfile[profileKind].inputSignals += lsig.size();
     }
 
-    PropagateMemoKey key{slotenv, path, box, lsig};
+    PropagateMemoKey key{clk, slotenv, path, box, lsig};
     siglist          result;
     if (!gPropagateMemo.get(key, result)) {
         FAUST_STATS_DO(gGlobal->gStats.fPropagateCacheMisses++);
         double realStart = (gTimingSwitch && propagateProfileSwitch()) ? profileSecond() : 0;
-        result           = realPropagate(slotenv, path, box, lsig);
+        result           = realPropagate(clk, slotenv, path, box, lsig);
         if (gTimingSwitch && propagateProfileSwitch()) {
             gPropagateProfile[profileKind].misses++;
             gPropagateProfile[profileKind].realTime += profileSecond() - realStart;

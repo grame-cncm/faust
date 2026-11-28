@@ -154,6 +154,10 @@ class SIGS_API TreeAlgebra : public SignalDispatch<Tree> {
     }
     Tree RDTbl(const Tree& tbl, const Tree& ri) const override { return tree(sigs::g.SIGRDTBL, tbl, ri); }
     Tree Gen(const Tree& x) const override { return tree(sigs::g.SIGGEN, x); }
+    Tree Up(const Clock<Tree>& clk, const Tree& y) const override
+    {
+        return tree(sigs::g.SIGUP, clkTree(clk), y);
+    }
     Tree DocConstantTbl(const Tree& n, const Tree& init) const override
     {
         return tree(sigs::g.SIGDOCONSTANTTBL, n, init);

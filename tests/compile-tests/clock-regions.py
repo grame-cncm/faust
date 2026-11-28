@@ -7,9 +7,11 @@ has 1+n inputs and m outputs: its first input is the rate of the derived
 clock. The three words are reserved.
 
 The front end parses the regions, types them, prints them (in the error
-messages and with -e) and draws them. The signals have no clocks yet: the
-propagation refuses a region with a message that names it. The test checks
-each of these, and that its own checks reject a program without a region.
+messages and with -e) and draws them. ondemand is propagated (see
+clock-propagation.py) and refused by the code generation; upsampling,
+downsampling and framed are refused by the propagation. Each refusal names the
+region. The test checks each of these, and that its own checks reject a program
+without a region.
 """
 
 import argparse
@@ -21,6 +23,8 @@ import tempfile
 
 REGIONS = ("ondemand", "upsampling", "downsampling")
 NOT_YET = "is not supported yet"
+# ondemand is propagated, and refused by the code generation ; the others by the propagation
+REFUSAL = {"ondemand": "is not compiled yet", "upsampling": NOT_YET, "downsampling": NOT_YET}
 LABEL = re.compile(r'<text [^>]*>([^<]*)</text>')
 
 
@@ -65,8 +69,8 @@ def main():
             good = run(faust, [], f"process = (_,_,_) : {region}(+) : _;", fresh(f"{region}-good"))
             bad = run(faust, [], f"process = (_,_) : {region}(+);", fresh(f"{region}-bad"))
             errors = []
-            if good.returncode == 0 or f"'{region}' {NOT_YET}" not in good.stderr:
-                errors.append(f"3 inputs, 1 output : expected the refusal of the propagation, got "
+            if good.returncode == 0 or f"'{region}' {REFUSAL[region]}" not in good.stderr:
+                errors.append(f"3 inputs, 1 output : expected the refusal of the region, got "
                               f"{good.stderr.strip()[:120]!r}")
             if "outputs [2] of A must be equal to the number of inputs [3] of B" not in bad.stderr:
                 errors.append(f"2 signals into the region : expected 3 inputs, got {bad.stderr.strip()[:160]!r}")
@@ -98,7 +102,7 @@ def main():
         cwd = fresh("self")
         plain = run(faust, ["-svg"], "process = (_,_,_) : (+,_ : +) : _;", cwd)
         blind = []
-        if plain.returncode != 0 or NOT_YET in plain.stderr:
+        if plain.returncode != 0 or NOT_YET in plain.stderr or "is not compiled yet" in plain.stderr:
             blind.append("a program without a region is refused")
         if labels(cwd) & {"ondemand", "upsampling", "downsampling", "run", "rate"}:
             blind.append("a drawing without a region shows the labels of one")

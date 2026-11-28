@@ -1255,6 +1255,17 @@ class AffineOps : public Base {
     }
 
     // Public API: enclose Gen over the horizon, retaining possible invalidity.
+    // The exit of a clock region : the hull of y over the horizon, united with 0. The time
+    // of y is the time of the region, which is not the time of its parent : the affine form
+    // of y is not carried across. For a selection the region has no more instants than its
+    // parent, so that the hull of y over the horizon holds every value the exit reads.
+    AffItv Up(const Clock<AffItv>& clk, const AffItv& y) const override
+    {
+        if (y.isEmpty()) return ftz(aempty().withInvalid(y.mayBeInvalid));
+        return ftz(collapse(y.moving(), [&](auto hull) { return fItv.Up(hullOf(clk, hull), hull(y)); })
+                       .withInvalid(y.mayBeInvalid));
+    }
+
     AffItv Gen(const AffItv& x) const override
     {
         return ftz(numericGen(x).withInvalid(x.mayBeInvalid));

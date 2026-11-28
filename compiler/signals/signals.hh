@@ -87,14 +87,22 @@ Tree              sigPrefix(Tree clk, Tree t0, Tree t1);
 SIGS_API bool isSigPrefix(Tree t, Tree& t0, Tree& t1);
 SIGS_API bool isSigPrefix(Tree t, Tree& clk, Tree& t0, Tree& t1);
 
+/// The exit of a clock region : Up(clk, y) is the signal of the parent of clk that is worth
+/// y at the current instant of clk, 0 as long as clk has not started. clk is never the root
+/// clock, and a region of cadence 1, which is no region, has no exit.
+SIGS_API Tree sigUp(Tree clk, Tree y);
+SIGS_API bool isSigUp(Tree s);
+SIGS_API bool isSigUp(Tree s, Tree& clk, Tree& y);
+
 /// The delays of the box primitives ' @ and prefix : written on the clock of the samples,
 /// until the propagation gives them its current clock
 SIGS_API Tree primDelay1(Tree t);
 SIGS_API Tree primDelay(Tree t0, Tree t1);
 SIGS_API Tree primPrefix(Tree t0, Tree t1);
 
-/// The clock that an operation counting time carries (a delay, a prefix, a kernel that
-/// reads the past), nullptr for any other signal
+/// The clock that an operation carries (a delay, a prefix, a kernel that reads the past, a
+/// waveform, a table that is written, and the exit of a region, whose result is on the
+/// parent of that clock), nullptr for any other signal
 SIGS_API Tree sigClock(Tree t);
 
 // Int, Bitcast and Double casting

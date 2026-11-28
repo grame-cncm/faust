@@ -1,0 +1,176 @@
+#!/usr/bin/env python3
+"""Regression test: the propagation of ondemand, with its clocks.
+
+The propagation carries a current clock and gives it to every circuit that counts
+time. ondemand(C)(h) propagates C under the current clock extended by the cadence
+h, and brings each output back with an exit Up; a cadence that is the constant 1
+makes no region. The test reads the normal form (-norm), where an operation
+written on another clock than the clock of the samples S shows its clock, and
+checks it against the trees that the reference interpreter of the clock calculus
+gives for the same programs (faust-ondemand-spec, interpreter/).
+
+The code generators do not compile a region yet: the compilation of a program
+with a region stops there, with a message that names ondemand.
+"""
+
+import argparse
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+# program -> its process in normal form
+NORMAL_FORMS = [
+    # the exit of a region ; an input is seen from the region without any operation
+    ("process = ondemand(_);", "Up(S.(IN[0]), IN[1])"),
+    # a delay written in the region counts on the clock of the region
+    ("process = ondemand(_');", "Up(S.(IN[0]), Delay(S.(IN[0]), IN[1], 1))"),
+    ("process = ondemand(@(2));", "Up(S.(IN[0]), Delay(S.(IN[0]), IN[1], 2))"),
+    # a recursion written in the region closes its loop on the clock of the region
+    ("process = ondemand(+(1)~_);", "Up(S.(IN[0]), IIR[S.(IN[0])](1; 1))"),
+    ("process = ondemand(+ ~ *(0.5));", "Up(S.(IN[0]), IIR[S.(IN[0])](IN[1]; 0.5f))"),
+    # the taps of a FIR are gathered on the clock of their delays
+    ("process = ondemand(_ <: @(1), @(2) :> _);", "Up(S.(IN[0]), FIR[S.(IN[0])](IN[1]; 0.0f, 1.0f, 1.0f))"),
+    # the same circuit under two clocks : two computations
+    ("ramp = +(1)~_; process = ramp, ondemand(ramp);", "IIR(1; 1), Up(S.(IN[0]), IIR[S.(IN[0])](1; 1))"),
+    # a region in a region : the clock of the inner one derives from the clock of the outer one
+    ("process = ondemand(ondemand(_));", "Up(S.(IN[0]), Up(S.(IN[0]).(IN[1]), IN[2]))"),
+    # a constant comes out of a region as 0, then itself
+    ("process = ondemand(1);", "Up(S.(IN[0]), 1)"),
+    # the cadence 1 is neutral : no region, no exit
+    ("process = ondemand(_)(1);", "IN[0]"),
+    ("process = ondemand(_')(1);", "IN[0]'"),
+    # the content of a table read in a region is computed outside the region : the
+    # recursion of its generator is not on the clock of the region
+    ("process = ondemand(rdtable(8, +(1)~_, 3));", "Up(S.(IN[0]), sigRDTbl(WRTbl2p(8, sigGen(IIR(1; 1))), 3))"),
+]
+
+# program -> the definition of its recursive group : a recursion through the boundary
+THROUGH = ("process(h) = y letrec { 'y = ondemand(+(1))(h, y); };", "R0 = Up(S.(IN[0]), 1+R0');")
+
+# program -> the interval of its output : what a region brings out is united with 0
+INTERVALS = [
+    ("process = ondemand(1);", "[0, 1]"),
+    ("process = ondemand(5);", "[0, 5]"),
+    ("process = ondemand(-3);", "[-3, 0]"),
+]
+
+NOT_COMPILED = "'ondemand' is not compiled yet"
+
+
+def run(faust, options, program, cwd):
+    (cwd / "t.dsp").write_text(program)
+    return subprocess.run([str(faust), *options, "t.dsp"], cwd=cwd, capture_output=True, text=True)
+
+
+def equation(text, name):
+    """The right-hand side of the equation 'name = ...;' of a -norm output, and its comment"""
+    lines = text.splitlines()
+    for k, line in enumerate(lines):
+        if line.startswith(name + " = "):
+            body, _, comment = line.partition("//")
+            if not comment and k > 0 and lines[k - 1].startswith("//"):
+                comment = lines[k - 1][2:]  # a long equation has its comment on the line above
+            return body[len(name) + 3:].strip().rstrip(";"), comment.strip()
+    return None, None
+
+
+def main():
+    repo = Path(__file__).resolve().parents[2]
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--faust", type=Path, default=repo / "build/bin/faust")
+    faust = parser.parse_args().faust.resolve()
+
+    failures = 0
+
+    def verdict(name, errors, detail):
+        nonlocal failures
+        if errors:
+            failures += 1
+            print(f"FAIL [{name}]")
+            for e in errors:
+                print(f"    {e}")
+        else:
+            print(f"PASS [{name}]: {detail}")
+
+    with tempfile.TemporaryDirectory(prefix="faust-clock-propagation-") as temp:
+        work = Path(temp)
+        count = 0
+
+        def fresh():
+            nonlocal count
+            count += 1
+            cwd = work / f"t{count}"
+            cwd.mkdir()
+            return cwd
+
+        errors = []
+        for program, expected in NORMAL_FORMS:
+            out = run(faust, ["-norm"], program, fresh())
+            got, _ = equation(out.stdout, "process")
+            if got != f"({expected})":
+                errors.append(f"{program} : expected ({expected}), got {got!r} {out.stderr.strip()[:120]}")
+        verdict("normal forms", errors, f"{len(NORMAL_FORMS)} programs propagated as the reference interpreter does")
+
+        program, expected = THROUGH
+        out = run(faust, ["-norm"], program, fresh())
+        line = next((l for l in out.stdout.splitlines() if l.startswith("R0 = ")), "")
+        verdict("recursion through the boundary",
+                [] if line.split("//")[0].strip() == expected else [f"expected {expected}, got {line!r}"],
+                "the state of the recursion is outside the region, its increment inside")
+
+        errors = []
+        for program, expected in INTERVALS:
+            out = run(faust, ["-norm"], program, fresh())
+            _, comment = equation(out.stdout, "process")
+            if comment is None or expected not in comment:
+                errors.append(f"{program} : expected the interval {expected}, got {comment!r}")
+        verdict("intervals", errors, "the output of a region is united with 0")
+
+        # the cadence 1 : the code of the program itself
+        errors = []
+        for body in ("+(1)~_", "_ <: @(1), @(2) :> _", "+ ~ *(0.5)"):
+            codes = []
+            for program in (f"process = {body};", f"process = ondemand({body})(1);"):
+                cwd = fresh()
+                r = run(faust, ["-lang", "ocpp", "-o", "t.cpp"], program, cwd)
+                codes.append((cwd / "t.cpp").read_text() if r.returncode == 0 else r.stderr)
+            if codes[0] != codes[1] or "class mydsp" not in codes[0]:
+                errors.append(f"ondemand({body})(1) is not compiled as {body}")
+        verdict("cadence 1", errors, "ondemand(C)(1) is compiled as C, the same code")
+
+        # a region is not compiled yet, whatever the backend
+        errors = []
+        for lang in ("ocpp", "cpp", "c"):
+            r = run(faust, ["-lang", lang], "process = ondemand(+(1)~_);", fresh())
+            if r.returncode == 0 or NOT_COMPILED not in r.stderr:
+                errors.append(f"-lang {lang} : expected the refusal of the code generation, got {r.stderr.strip()[:120]!r}")
+        verdict("code generation", errors, "a program with a region is refused by a message that names ondemand")
+
+        # a foreign function without argument counts time, and has no clock yet
+        program = 'r = ffunction(int rand(), <stdlib.h>, ""); process = ondemand(r);'
+        r = run(faust, [], program, fresh())
+        plain = run(faust, ["-o", "t.cpp"], 'r = ffunction(int rand(), <stdlib.h>, ""); process = r;', fresh())
+        errors = []
+        if r.returncode == 0 or "has no argument" not in r.stderr:
+            errors.append(f"in a region : expected a refusal, got {r.stderr.strip()[:120]!r}")
+        if plain.returncode != 0:
+            errors.append(f"outside a region : refused, {plain.stderr.strip()[:120]!r}")
+        verdict("foreign function without argument", errors, "refused in a region, compiled outside")
+
+        # the checks above must fail on a program without a region
+        out = run(faust, ["-norm"], "process = _';", fresh())
+        got, _ = equation(out.stdout, "process")
+        r = run(faust, ["-lang", "ocpp", "-o", "t.cpp"], "process = _';", fresh())
+        blind = []
+        if got != "(IN[0]')":
+            blind.append(f"a delay on the clock of the samples is printed {got!r}")
+        if r.returncode != 0 or NOT_COMPILED in r.stderr:
+            blind.append("a program without a region is refused")
+        verdict("self check", blind, "a program without a region shows no clock, and compiles")
+
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

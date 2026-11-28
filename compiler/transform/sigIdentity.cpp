@@ -95,6 +95,10 @@ Tree SignalIdentity::transformation(Tree sig)
         Tree clk = selfClock(sigClock(sig));
         Tree x2  = self(x);
         return sigPrefix(clk, x2, self(y));
+    } else if (Tree clk; isSigUp(sig, clk, x)) {
+        // the exit of a region : its clock, with its cadence, then its signal
+        Tree clk2 = selfClock(clk);
+        return sigUp(clk2, self(x));
     } else if (isSigBinOp(sig, &i, x, y)) {
         return sigBinOp(i, self(x), self(y));
     }

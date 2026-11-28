@@ -1175,9 +1175,43 @@ static void generateCodeAux2(unique_ptr<ifstream>& enrobage, unique_ptr<ostream>
 
 #endif
 
+/// The signals hold the exit of a clock region
+static bool hasClockRegion(Tree signals)
+{
+    std::set<Tree>    seen;
+    std::vector<Tree> work{signals};
+    while (!work.empty()) {
+        Tree t = work.back();
+        work.pop_back();
+        if (!seen.insert(t).second) {
+            continue;
+        }
+        if (isSigUp(t)) {
+            return true;
+        }
+        for (int k = 0; k < t->arity(); k++) {
+            work.push_back(t->branch(k));
+        }
+    }
+    return false;
+}
+
 static void generateCode(Tree signals, int numInputs, int numOutputs, bool generate)
 {
     startTiming("generateCode");
+
+    // The signals of a clock region have their clocks, their normal form and their types ;
+    // the code generators do not compile them yet.
+    if (hasClockRegion(signals)) {
+        Tree L1 = simplifyToNormalForm(signals);
+        if (gGlobal->gDumpNorm == 0) {
+            dumpEquations(L1);  // -norm : prints the typed equations, and stops
+        }
+        typeAnnotation(L1, true);
+        throw faustexception("ERROR : 'ondemand' is not compiled yet : its signals are propagated, in "
+                             "normal form and typed, but the code generators do not know the clock "
+                             "regions\n");
+    }
 
     /****************************************************************
      * create gContainer

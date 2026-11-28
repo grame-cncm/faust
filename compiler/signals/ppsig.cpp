@@ -22,6 +22,8 @@
 #include "ppsig.hh"
 #include <algorithm>
 #include <cmath>
+#include <functional>
+#include <sstream>
 #include <cstdlib>
 #include <vector>
 #include "sigs-config.hh"
@@ -162,6 +164,20 @@ ostream& ppsig::printff(ostream& fout, Tree ff, Tree largs) const
     return fout;
 }
 
+/// The text of a clock : S for the clock of the samples, ROOT for the root clock,
+/// parent.(cadence) for a derived one
+static string clockText(Tree clk, const std::function<string(Tree)>& text)
+{
+    Tree p, r;
+    if (clk == clkSamples()) {
+        return "S";
+    }
+    if (isClkDerive(clk, p, r)) {
+        return clockText(p, text) + ".(" + text(r) + ")";
+    }
+    return "ROOT";
+}
+
 ostream& ppsig::printDelay(ostream& fout, Tree exp, Tree delay) const
 {
     // x' and x@d bind tighter than every binary operator, their operands above them ;
@@ -270,6 +286,24 @@ ostream& ppsig::print(ostream& fout) const
         fout << "IN[" << i << "]";
     } else if (isSigOutput(fSig, &i, x)) {
         printout(fout, i, x);
+    }
+
+    // the exit of a region, and an operation written on another clock than the clock of the
+    // samples, show their clock
+    else if (Tree clk; isSigUp(fSig, clk, x) ||
+                       ((clk = sigClock(fSig)) != nullptr && clk != clkSamples() &&
+                        (isSigDelay1(fSig, x) || isSigDelay(fSig, x, y) || isSigPrefix(fSig, x, y)))) {
+        auto text = [&](Tree t) {
+            stringstream ss;
+            ss << ppsig(t, fEnv, 0, fMaxSize, fNames);
+            return ss.str();
+        };
+        fout << (isSigUp(fSig) ? "Up" : isSigDelay1(fSig, x) ? "Mem" : isSigDelay(fSig, x, y) ? "Delay" : "Prefix")
+             << "(" << clockText(clk, text) << ", " << text(x);
+        if (isSigDelay(fSig, x, y) || isSigPrefix(fSig, x, y)) {
+            fout << ", " << text(y);
+        }
+        fout << ")";
     }
 
     else if (isSigDelay1(fSig, x)) {
@@ -417,7 +451,17 @@ ostream& ppsig::print(ostream& fout) const
     else if (isSigFIR(fSig) || isSigIIR(fSig) || isSigIRM(fSig)) {
         // FIR(x; c0, c1, ...), IIR(x; c1, ...) and IRM(x; c) : the source, then the
         // coefficients
-        fout << (isSigFIR(fSig) ? "FIR(" : isSigIIR(fSig) ? "IIR(" : "IRM(");
+        fout << (isSigFIR(fSig) ? "FIR" : isSigIIR(fSig) ? "IIR" : "IRM");
+        if (Tree clk = sigClock(fSig); clk != clkSamples()) {
+            // a kernel written on another clock than the clock of the samples shows it
+            auto text = [&](Tree t) {
+                stringstream ss;
+                ss << ppsig(t, fEnv, 0, fMaxSize, fNames);
+                return ss.str();
+            };
+            fout << "[" << clockText(clk, text) << "]";
+        }
+        fout << "(";
         int k = 0;
         for (Tree b : fSig->branches()) {
             if (isClock(b)) {

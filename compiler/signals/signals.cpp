@@ -180,6 +180,25 @@ SIGS_API bool isSigDelay(Tree t, Tree& clk, Tree& t0, Tree& t1)
     return pat::Delay(pat::var(clk), pat::var(t0), pat::var(t1)).match(t);
 }
 
+SIGS_API Tree sigUp(Tree clk, Tree y)
+{
+    if (isClkRoot(clk)) {
+        tlib::error("ERROR : the exit of a clock region carries the root clock\n");
+    }
+    return A().Up(clkOf(clk), y);
+}
+
+SIGS_API bool isSigUp(Tree s)
+{
+    Tree clk, y;
+    return isSigUp(s, clk, y);
+}
+
+SIGS_API bool isSigUp(Tree s, Tree& clk, Tree& y)
+{
+    return isTree(s, sigs::g.SIGUP, clk, y);
+}
+
 SIGS_API Tree primDelay1(Tree t)
 {
     return sigDelay1(clkSamples(), t);
@@ -198,7 +217,7 @@ SIGS_API Tree primPrefix(Tree t0, Tree t1)
 SIGS_API Tree sigClock(Tree t)
 {
     Tree clk, x, y;
-    if (isSigDelay1(t, clk, x) || isSigDelay(t, clk, x, y) || isSigPrefix(t, clk, x, y)) {
+    if (isSigDelay1(t, clk, x) || isSigDelay(t, clk, x, y) || isSigPrefix(t, clk, x, y) || isSigUp(t, clk, x)) {
         return clk;
     }
     IrmForm form;

@@ -1331,6 +1331,8 @@ class SignAlgebra final : public SignalAlgebra<int> {
     int WRTbl(const Clock<int>&, const int&, const int&, const int&, const int&) const override { return kUnknownSign; }
     int RDTbl(const int&, const int&) const override { return kUnknownSign; }
     int Gen(const int& x) const override { return x; }
+    // y, or the 0 before the first instant
+    int Up(const Clock<int>&, const int& y) const override { return join2(y, kPositive); }
     int Waveform(const Clock<int>&, const std::vector<int>&) const override { return kUnknownSign; }
 
     int SoundFile(const int&) const override { return kUnknownSign; }

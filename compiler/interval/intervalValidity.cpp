@@ -404,6 +404,16 @@ interval interval_algebra::Ge(const interval& xInput, const interval& yInput) co
 
 // Public API: Gen encloses valid numeric results and conservatively retains
 // input invalidity and any possible operation-domain violation.
+// The exit of a clock region : y united with 0. The cadence is not read : a cadence that
+// is at least 1 at the first instant would let the 0 out, which is only less precise.
+interval interval_algebra::Up(const Clock<interval>& clk, const interval& y) const
+{
+    if (movesAny(y)) return withMotionFrom(Up(clk, still(y)), Up(clk, forAllTime(y)));
+    if (y.isEmpty()) return y;
+    const interval zero(0, 0, y.lsb());
+    return reunion(y, zero).withInvalid(y.mayBeInvalid());
+}
+
 interval interval_algebra::Gen(const interval& x) const
 {
     if (movesAny(x)) return withMotionFrom(Gen(still(x)), Gen(forAllTime(x)));

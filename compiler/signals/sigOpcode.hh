@@ -87,6 +87,8 @@ enum class SignalOpcode : std::uint8_t {
     Phase,
     Irm,
     Bpf,
+    // the exit of a clock region (sigclock.hh), registered after the compound operations
+    Up,
     Count
 };
 

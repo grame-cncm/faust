@@ -150,6 +150,10 @@ class FaustCoreAlgebra
     // a table that is written is a memory on a clock : one writing per instant of clk
     virtual T WRTbl(const Clock<T>& clk, const T& n, const T& g, const T& wi, const T& ws) const = 0;
     virtual T Gen(const T& x) const = 0;
+    // The exit of a clock region : the signal of the parent of clk that is worth, at each
+    // instant of that parent, y at the current instant of clk -- the last of its instants
+    // that took place -- and 0 as long as clk has not started. It reads the cadence of clk.
+    virtual T Up(const Clock<T>& clk, const T& y) const = 0;
     virtual T SoundFile(const T& label) const = 0;
     virtual T SoundFileRate(const T& sf, const T& x) const = 0;
     virtual T SoundFileLength(const T& sf, const T& x) const = 0;

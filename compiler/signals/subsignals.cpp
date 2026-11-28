@@ -141,6 +141,13 @@ int getSubSignals(Tree sig, tvec& vsigs, bool visitgen)
         return 3;
     }
 
+    else if (Tree clk; isSigUp(sig, clk, x)) {
+        // the exit of a region reads the cadence of its clock, then the signal it brings out
+        vsigs.push_back(clkCadence(clk));
+        vsigs.push_back(x);
+        return 2;
+    }
+
     else if (isSigGen(sig, x)) {
         if (visitgen) {
             vsigs.push_back(x);

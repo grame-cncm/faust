@@ -153,6 +153,9 @@ class interval_algebra : public FaustAlgebra<interval> {
     // Public API: Gen encloses valid numeric results and conservatively retains
     // input invalidity and any possible operation-domain violation.
     interval Gen(const interval& x) const override;
+    // Up(clk, y) : the values of y, and the 0 that the exit is worth as long as its clock
+    // has not started
+    interval Up(const Clock<interval>& clk, const interval& y) const override;
     // Public API: Attach encloses valid numeric results and conservatively retains
     // input invalidity and any possible operation-domain violation.
     interval Attach(const interval& x, const interval& y) const override;

@@ -146,9 +146,14 @@ section per gate. Do not stop at the first gate that passes.
   unit. Rely on exact integer arithmetic or on a test at run time.
   Control values are bounded by their declared range by default (`-rui`),
   not under `-norui`.
-- **Clocks.** Never strip `sigClocked`, not even with a nil clock:
-  downstream code pattern-matches on it. The only safe simplification is
-  flattening nested clocks, keeping the outer one.
+- **Clocks.** An operation that counts time (a delay, a prefix, a FIR, an
+  IIR, a recursive mix, a waveform, a table that is written) and the exit
+  `Up` of a region carry their clock as their **first branch**. A rewriting
+  that builds one gives it the clock of the node it comes from (`sigClock`):
+  the constructors have no form without a clock. Never read such a node by
+  branch number or by arity: use its matcher, which gives the operands
+  without the clock. A walk over every branch of a node meets the clock,
+  which is not a signal and has no type (`isClock`).
 - Comments describe the code and its reasons, never who wrote it or who
   found the bug.
 - Do not commit generated files, test outputs or local scratch files.

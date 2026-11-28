@@ -564,6 +564,23 @@ no clocks yet, and the propagation refuses a region with a message that names it
 python3 tests/compile-tests/clock-regions.py --faust build/bin/faust
 ```
 
+### The propagation of ondemand
+
+`clock-propagation.py` checks what the propagation builds for `ondemand`: the
+current clock given to every circuit that counts time (a delay, a recursion,
+the taps of a FIR), the exit `Up` that brings each output back, a region in a
+region, a recursion through the boundary of a region, the constant cadence 1
+that makes no region (`ondemand(C)(1)` is compiled as `C`, the same code), and
+the content of a table computed outside the region. It reads the normal form
+(`-norm`), where an operation written on another clock than the clock of the
+samples `S` shows its clock, and compares it with the trees of the reference
+interpreter of the clock calculus. The code generators do not compile a region
+yet: every backend refuses it with a message that names `ondemand`.
+
+```sh
+python3 tests/compile-tests/clock-propagation.py --faust build/bin/faust
+```
+
 ### Empty letrec
 
 `empty-letrec.py` is the regression test of issue #416: `e letrec { }` is `e`,

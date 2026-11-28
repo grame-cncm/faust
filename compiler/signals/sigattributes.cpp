@@ -214,6 +214,8 @@ class NatureAlgebra : public SignalAlgebra<int> {
     }
     int RDTbl(const int& tbl, const int&) const override { return tbl; }
     int Gen(const int& x) const override { return x; }
+    // the nature of the value held : y (the 0 before the first instant is an integer)
+    int Up(const Clock<int>&, const int& y) const override { return y; }
     int Waveform(const Clock<int>&, const std::vector<int>& w) const override { return join(w); }
 
     //--- soundfiles
@@ -391,6 +393,8 @@ class VariabilityAlgebra : public SignalAlgebra<int> {
     }
     int RDTbl(const int& tbl, const int& ri) const override { return tbl | ri; }
     int Gen(const int& x) const override { return x; }
+    // a value held from one instant of the region to the next : at the rate of the samples
+    int Up(const Clock<int>&, const int&) const override { return kSamp; }
     int Waveform(const Clock<int>&, const std::vector<int>&) const override { return kSamp; }
 
     int SoundFile(const int&) const override { return kBlock; }
@@ -556,6 +560,8 @@ class ComputabilityAlgebra : public SignalAlgebra<int> {
     }
     int RDTbl(const int& tbl, const int& ri) const override { return tbl | ri; }
     int Gen(const int& x) const override { return x; }
+    // the exit reads y and the cadence of its clock
+    int Up(const Clock<int>& clk, const int& y) const override { return y | clk.cadence(); }
     int Waveform(const Clock<int>&, const std::vector<int>&) const override { return kComp; }
 
     int SoundFile(const int&) const override { return kInit; }
@@ -726,6 +732,8 @@ class VectorabilityAlgebra : public SignalAlgebra<int> {
     }
     int RDTbl(const int& tbl, const int& ri) const override { return tbl | ri; }
     int Gen(const int& x) const override { return x; }
+    // a region is not vectorized
+    int Up(const Clock<int>& clk, const int& y) const override { return y | clk.cadence() | kScal; }
     int Waveform(const Clock<int>&, const std::vector<int>&) const override { return kScal; }
 
     int SoundFile(const int&) const override { return kVect; }
@@ -889,6 +897,8 @@ class BooleanAlgebra : public SignalAlgebra<int> {
     }
     int RDTbl(const int& tbl, const int&) const override { return tbl; }
     int Gen(const int& x) const override { return x; }
+    // y, or the 0 before the first instant, which is boolean
+    int Up(const Clock<int>&, const int& y) const override { return y; }
     int Waveform(const Clock<int>&, const std::vector<int>&) const override { return kNum; }
 
     int SoundFile(const int&) const override { return kNum; }

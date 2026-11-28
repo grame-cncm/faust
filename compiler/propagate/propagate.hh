@@ -54,4 +54,11 @@ void clearPropagateMemo();
  */
 siglist propagate(Tree slotenv, Tree path, Tree box, const siglist& lsig);
 
+/**
+ * The same, under a current clock : the clock that the propagation gives to every circuit
+ * that counts time (a delay, a recursion, a waveform, a table that is written). The form
+ * above propagates under the clock of the samples.
+ */
+siglist propagate(Tree clk, Tree slotenv, Tree path, Tree box, const siglist& lsig);
+
 #endif

@@ -76,6 +76,11 @@ void SignalVisitor::visit(Tree sig)
         self(x);
         self(y);
         return;
+    } else if (Tree clk; isSigUp(sig, clk, x)) {
+        // the exit of a region reads the cadence of its clock, then its signal
+        self(clkCadence(clk));
+        self(x);
+        return;
     } else if (isSigBinOp(sig, &i, x, y)) {
         self(x);
         self(y);
