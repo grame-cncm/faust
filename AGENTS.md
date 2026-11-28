@@ -162,6 +162,13 @@ section per gate. Do not stop at the first gate that passes.
   `FAUST_OPT=FAUST_CLOCK_STAGES` checks the clock rules after each pass of
   the normal form and names the first pass that breaks them
   (`make -f Make.od mode=half clocks` in `tests/impulse-tests`).
+- **Clock regions in the code.** Only the scalar code of `-lang ocpp`
+  compiles a region. A computation is guarded by its clock
+  (`getConditionCode`), and so is every statement that advances a state at
+  the end of the sample: a rotation, a count of instants. A delay line
+  belongs to the clock that reads the past (`insertViews`). The regions
+  are checked on the corpus by `make -f Make.od mode=twin` and
+  `mode=half` in `tests/impulse-tests`, and by `clock-code.py`.
 - Comments describe the code and its reasons, never who wrote it or who
   found the bug.
 - Do not commit generated files, test outputs or local scratch files.

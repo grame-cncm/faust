@@ -557,11 +557,34 @@ python3 tests/compile-tests/primitive-labels.py --faust build/bin/faust
 `clock-regions.py` checks the front end of `ondemand(P)`, `upsampling(P)` and
 `downsampling(P)`: a region has one input more than `P`, the rate of its clock;
 the three words are reserved; a region is printed by its keyword in the error
-messages and by `-e`, and drawn by `-svg` as a labelled frame. The signals have
-no clocks yet, and the propagation refuses a region with a message that names it.
+messages and by `-e`, and drawn by `-svg` as a labelled frame. The propagation
+refuses `upsampling` and `downsampling` with a message that names them; an
+`ondemand` is refused by the default backend, `-lang cpp`, which does not
+compile a region.
 
 ```sh
 python3 tests/compile-tests/clock-regions.py --faust build/bin/faust
+```
+
+### The code of a clock region
+
+`clock-code.py` compiles small programs with an `ondemand` by `-lang ocpp`,
+runs them, and compares their samples with a model of each program, the loop
+that the calculus describes. The region of an `ondemand` is the body of an `if`
+guarded by its clock; its exit is a variable that keeps the last value
+computed; its delay lines, and the count of instants that indexes those that are
+rings, advance with the clock. The programs are the cases that the corpus of
+`tests/impulse-tests` (`Make.od`), wrapped in one region, does not reach: a
+region in a region, a path that leaves a region and comes back in the same
+instant (two zones for one clock, a filter of the parent between them), an exit
+delayed outside, a signal of the outside delayed inside (the line belongs to the
+clock that reads the past), a long delay, a recursion through the boundary, the
+same circuit under two clocks, a button as a demand. The samples are computed by
+blocks of several sizes, the state being kept from a call to the next. Needs a
+C++ compiler (`--cxx`, `g++` by default).
+
+```sh
+python3 tests/compile-tests/clock-code.py --faust build/bin/faust
 ```
 
 ### The propagation of ondemand
@@ -574,8 +597,9 @@ that makes no region (`ondemand(C)(1)` is compiled as `C`, the same code), and
 the content of a table computed outside the region. It reads the normal form
 (`-norm`), where an operation written on another clock than the clock of the
 samples `S` shows its clock, and compares it with the trees of the reference
-interpreter of the clock calculus. The code generators do not compile a region
-yet: every backend refuses it with a message that names `ondemand`.
+interpreter of the clock calculus. The scalar code of `-lang ocpp` compiles a
+region; the other backends, and the vector modes, refuse it with a message that
+names `ondemand`.
 
 The compiler checks the clock rules twice, after the propagation and after the
 normal form. A program cannot violate them, since the propagation builds the

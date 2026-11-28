@@ -225,6 +225,9 @@ class ClockRules {
             }
         }
     }
+
+    /// The judgements of the last pass : the clock of every signal that was judged
+    const std::unordered_map<Tree, Tree>& judgements() const { return fClocks; }
 };
 
 }  // namespace
@@ -249,10 +252,9 @@ SIGS_API Tree sigClockOf(Tree sig)
     return rules.judge(cons(sig, nil()))[0];
 }
 
-SIGS_API void checkClockRules(Tree L, const std::string& when)
+/// Judges L, and checks that each of its signals is visible from the clock of the samples
+static void judgeOutputs(ClockRules& rules, Tree L)
 {
-    ClockRules rules;
-    gWhen = when;
     const std::vector<Tree> clocks = rules.judge(L);
     size_t                  k      = 0;
     for (Tree l = L; isList(l); l = tl(l), k++) {
@@ -263,5 +265,23 @@ SIGS_API void checkClockRules(Tree L, const std::string& when)
                  hd(l));
         }
     }
+}
+
+SIGS_API void checkClockRules(Tree L, const std::string& when)
+{
+    ClockRules rules;
+    gWhen = when;
+    judgeOutputs(rules, L);
     gWhen.clear();
+}
+
+SIGS_API std::unordered_map<Tree, Tree> sigClocks(Tree L, const std::string& when)
+{
+    // (the signals of L are judged, on whatever clock they are : the code generator also
+    // gives the signals that a display reads in a region)
+    ClockRules rules;
+    gWhen = when;
+    rules.judge(L);
+    gWhen.clear();
+    return rules.judgements();
 }

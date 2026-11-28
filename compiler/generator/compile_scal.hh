@@ -35,7 +35,9 @@
 #include "sumLayout.hh"
 #include "compile.hh"
 #include "dcond.hh"
+#include <memory>
 #include "occurrences.hh"
+#include "zones.hh"
 #include "property.hh"
 #include "selectGuards.hh"
 #include "sigtyperules.hh"
@@ -88,6 +90,16 @@ class ScalarCompiler : public Compiler {
     std::unordered_map<Tree, int>  fSchedPos;
     OccMarkup*                         fOccMarkup;
     int                                fMaxIota;
+    // The zones of a program with clock regions (zones.hh), null without a region. Each
+    // derived clock has a guard, a variable that is true at the instants of the clock, and
+    // its own count of instants for the delay lines that are rings.
+    std::unique_ptr<digraph<Tree>>     fZoneGraph;
+    std::unique_ptr<Zones>             fZones;
+    std::map<Tree, std::string, treeorder> fGuardNames;    // clock -> its guard
+    std::set<Tree, treeorder>          fGuardsEmitted;     // the clocks whose guard is computed
+    bool                               fGuardEmission = false;  // the guards are computed when they are asked
+    std::map<std::string, std::string> fRegionIotas;       // guard -> the count of instants of its clock
+    std::map<Tree, std::string, treeorder> fExitNames;     // the exit of a region -> its variable
     std::map<std::string, std::string> fIotaCache;
     // The display frontier (spec SIGNAUX-ATTACHES) : bargraph stores and
     // their stateless tails evaluate ONCE PER BLOCK. fDisplayList holds
@@ -268,6 +280,12 @@ class ScalarCompiler : public Compiler {
     void        conditionAnnotation(Tree t, Tree nc);
     void        conditionStatistics(Tree l);
     std::string getConditionCode(Tree t);
+    void        buildZones(Tree L);
+    std::string regionGuard(Tree clk);
+    std::string iotaName(const std::string& guard);
+    std::string iotaOf(Tree line) { return iotaName(getConditionCode(line)); }
+    std::string generateUp(Tree sig, Tree y);
+    std::string generateExit(Tree up);
     std::string guardedValue(Tree sig, const std::string& exp);
 
     // code generation

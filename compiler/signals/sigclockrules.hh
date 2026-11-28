@@ -9,6 +9,7 @@
 #pragma once
 
 #include <string>
+#include <unordered_map>
 
 #include "sigs-export.hh"
 #include "tree.hh"
@@ -43,6 +44,11 @@ SIGS_API Tree sigClockOf(Tree sig);
 /// Checks every signal of the list L against the clock rules, and that each output is
 /// visible from the clock of the samples ; 'when' names the stage, for the message
 SIGS_API void checkClockRules(Tree L, const std::string& when);
+
+/// The clock of every signal that the signals of the list L depend on, themselves and
+/// the cadences of their clocks included, once the clock rules are checked. The signals of
+/// L may be on any clock.
+SIGS_API std::unordered_map<Tree, Tree> sigClocks(Tree L, const std::string& when);
 
 /// The text of a clock : S, ROOT, or parent.(cadence)
 SIGS_API std::string clockName(Tree clk);

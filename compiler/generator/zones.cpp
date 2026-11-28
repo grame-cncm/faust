@@ -1,0 +1,340 @@
+/************************************************************************
+ ************************************************************************
+    FAUST compiler
+    Copyright (C) 2026 GRAME, Centre National de Creation Musicale
+    ---------------------------------------------------------------------
+    This program is free software; you can redistribute it and/or modify
+    it under the terms of the GNU Lesser General Public License as published by
+    the Free Software Foundation; either version 2.1 of the License, or
+    (at your option) any later version.
+
+    This program is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU Lesser General Public License for more details.
+
+    You should have received a copy of the GNU Lesser General Public License
+    along with this program; if not, write to the Free Software
+    Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
+ ************************************************************************
+ ************************************************************************/
+
+#include "zones.hh"
+
+#include <algorithm>
+#include <functional>
+#include <set>
+#include <sstream>
+
+#include "Schedule.hh"
+#include "exception.hh"
+#include "global.hh"
+#include "ppsig.hh"
+#include "rewrite.hh"
+#include "sigclock.hh"
+#include "sigclockrules.hh"
+#include "signals.hh"
+
+using namespace std;
+
+// A zone is a tree, so that it can be a node of a graph of signals : ZONE(clock, rank, the
+// zone that contains it). Two signals are in the same zone when their zones are one tree.
+static Sym zoneSym()
+{
+    static Sym s = symbol("ZONE");
+    return s;
+}
+
+bool hasClockRegion(Tree L)
+{
+    set<Tree>    seen;
+    vector<Tree> work{L};
+    while (!work.empty()) {
+        Tree t = work.back();
+        work.pop_back();
+        if (!seen.insert(t).second) {
+            continue;
+        }
+        if (isSigUp(t)) {
+            return true;
+        }
+        Tree var, body;
+        if (isRec(t, var, body)) {
+            if (body != nullptr) {
+                work.push_back(body);
+            }
+            continue;
+        }
+        for (int k = 0; k < t->arity(); k++) {
+            work.push_back(t->branch(k));
+        }
+    }
+    return false;
+}
+
+Tree insertViews(Tree L)
+{
+    const unordered_map<Tree, Tree> clocks  = sigClocks(L, "before the code generation");
+    auto                            clockOf = [&](Tree sig) {
+        auto c = clocks.find(sig);
+        return (c != clocks.end()) ? c->second : clkRoot();
+    };
+    unordered_map<Tree, Tree>  memo;
+    function<Tree(Tree, Tree)> rule = [&](Tree orig, Tree rebuilt) -> Tree {
+        Tree clk, x, d;
+        tvec v;
+        int  n;
+        // the clock and the operands are read on the original, where the clocks are known ;
+        // the node is built from its rebuilt form
+        if (isSigDelay(orig, clk, x, d) && !(isSigInt(d, &n) && n == 0) && clockOf(x) != clk) {
+            Tree       clk2, x2, d2;
+            const bool delay = isSigDelay(rebuilt, clk2, x2, d2);
+            faustassert(delay);
+            Tree zero = sigInt(0);
+            Tree view = sigDelay(clk2, x2, zero);
+            return sigDelay(clk2, view, d2);
+        }
+        if (isSigFIR(orig, clk, v) && clockOf(v[0]) != clk) {
+            Tree       clk2;
+            tvec       v2;
+            const bool fir = isSigFIR(rebuilt, clk2, v2);
+            faustassert(fir);
+            Tree zero = sigInt(0);
+            v2[0]     = sigDelay(clk2, v2[0], zero);
+            return sigFIR(clk2, v2);
+        }
+        return rebuilt;
+    };
+    return treeRewritePaired(L, rule, memo);
+}
+
+// The exit key of Up(c, y) : EXIT(Up(c, y)), a node of the graphs that is not a signal
+static Sym exitSym()
+{
+    static Sym s = symbol("EXIT");
+    return s;
+}
+
+Tree Zones::exitKey(Tree up)
+{
+    return tree(exitSym(), up);
+}
+
+bool Zones::isExitKey(Tree node, Tree& up)
+{
+    return isTree(node, exitSym(), up);
+}
+
+bool Zones::isZone(Tree t)
+{
+    Tree c, r, p;
+    return isTree(t, zoneSym(), c, r, p);
+}
+
+Tree Zones::zoneClock(Tree zone)
+{
+    Tree c, r, p;
+    faustassert(isTree(zone, zoneSym(), c, r, p));
+    return c;
+}
+
+Tree Zones::zoneParent(Tree zone)
+{
+    Tree c, r, p;
+    faustassert(isTree(zone, zoneSym(), c, r, p));
+    return p;
+}
+
+vector<Tree> Zones::chain(Tree clk)
+{
+    vector<Tree> clocks;
+    Tree         p, r;
+    while (clk != clkSamples() && isClkDerive(clk, p, r)) {
+        clocks.push_back(clk);
+        clk = p;
+    }
+    reverse(clocks.begin(), clocks.end());
+    return clocks;
+}
+
+Zones::Zones(Tree L, const digraph<Tree>& G) : fGraph(G)
+{
+    fClocks = sigClocks(L, "in the code generation");
+    for (Tree n : fGraph.nodes()) {
+        if (!chain(clockOf(n)).empty()) {
+            fHasRegions = true;
+            break;
+        }
+    }
+}
+
+Tree Zones::signalClock(Tree sig) const
+{
+    auto c = fClocks.find(sig);
+    return (c != fClocks.end()) ? c->second : clkRoot();
+}
+
+Tree Zones::clockOf(Tree node) const
+{
+    Tree up, c, y;
+    if (isExitKey(node, up) && isSigUp(up, c, y)) {
+        return c;
+    }
+    return signalClock(node);
+}
+
+vector<Tree> Zones::needs(Tree node) const
+{
+    vector<Tree> ds;
+    Tree         up, c, y;
+    if (isExitKey(node, up) && isSigUp(up, c, y)) {
+        ds.push_back(y);  // the assignment reads the signal of the region
+    } else if (isSigUp(node, c, y)) {
+        ds.push_back(exitKey(node));  // the exit is read once it is assigned
+    } else if (fGraph.nodes().count(node) > 0) {
+        for (const auto& d : fGraph.destinations(node)) {
+            ds.push_back(d.first);
+        }
+    }
+    for (Tree a : chain(clockOf(node))) {
+        Tree r = clkCadence(a);
+        if (r != node) {
+            ds.push_back(r);
+        }
+    }
+    return ds;
+}
+
+int Zones::rank(Tree sig, Tree clk)
+{
+    const pair<Tree, Tree> key(sig, clk);
+    if (auto k = fRanks.find(key); k != fRanks.end()) {
+        if (k->second < 0) {
+            stringstream error;
+            error << "ERROR : a signal depends on itself in the same instant : " << ppsig(sig, MAX_ERROR_SIZE) << endl;
+            throw faustexception(error.str());
+        }
+        return k->second;
+    }
+    fRanks[key] = -1;
+    int k = 0;
+    for (Tree d : needs(sig)) {
+        k = max(k, rank(d, clk));
+    }
+    Tree up, c, y;
+    if (isExitKey(sig, up) && isSigUp(up, c, y) && c == clk) {
+        // the exit of the clock is assigned in the zone of that rank, and crossed by its
+        // readers : the only rule that adds a detour
+        fExitRanks[key] = k;
+        k += 1;
+    }
+    fRanks[key] = k;
+    return k;
+}
+
+Tree Zones::zoneOf(Tree sig)
+{
+    if (auto z = fZones.find(sig); z != fZones.end()) {
+        return z->second;
+    }
+    Tree zone = gGlobal->nil;
+    for (Tree a : chain(clockOf(sig))) {
+        // an exit key is executed in the region, before the exit is crossed
+        int        k = rank(sig, a);
+        const auto e = fExitRanks.find(pair<Tree, Tree>(sig, a));
+        if (e != fExitRanks.end()) {
+            k = e->second;
+        }
+        Tree rk = tree(k);
+        zone    = tree(zoneSym(), a, rk, zone);
+    }
+    fZones[sig] = zone;
+    return zone;
+}
+
+static int depth(Tree zone)
+{
+    int d = 0;
+    while (!isNil(zone)) {
+        zone = Zones::zoneParent(zone);
+        d++;
+    }
+    return d;
+}
+
+vector<Tree> Zones::order()
+{
+    // the graph of each zone : its signals, and one node for each zone it contains
+    map<Tree, digraph<Tree>, treeorder> graphs;
+    auto place = [&](Tree n) {
+        Tree z = zoneOf(n);
+        graphs[z].add(n);
+        while (!isNil(z)) {
+            Tree p = zoneParent(z);
+            graphs[p].add(z);
+            z = p;
+        }
+    };
+    // a dependency between two signals is a dependency, in the smallest zone that holds
+    // them both, between what stands for each of them there : itself or a zone
+    auto link = [&](Tree n, Tree d) {
+        Tree a = zoneOf(n), b = zoneOf(d);
+        Tree ra = n, rb = d;
+        int  da = depth(a), db = depth(b);
+        while (da > db) {
+            ra = a;
+            a  = zoneParent(a);
+            da--;
+        }
+        while (db > da) {
+            rb = b;
+            b  = zoneParent(b);
+            db--;
+        }
+        while (a != b) {
+            ra = a;
+            a  = zoneParent(a);
+            rb = b;
+            b  = zoneParent(b);
+        }
+        if (ra != rb) {
+            graphs[a].add(ra, rb);
+        }
+    };
+    // the nodes : the signals, the exit keys of the exits, and what they need
+    vector<Tree>           nodes;
+    set<Tree, treeorder>   known;
+    vector<Tree>           work(fGraph.nodes().begin(), fGraph.nodes().end());
+    for (size_t i = 0; i < work.size(); i++) {
+        Tree n = work[i];
+        if (!known.insert(n).second) {
+            continue;
+        }
+        nodes.push_back(n);
+        for (Tree d : needs(n)) {
+            work.push_back(d);
+        }
+    }
+    for (Tree n : nodes) {
+        place(n);
+    }
+    for (Tree n : nodes) {
+        for (Tree d : needs(n)) {
+            link(n, d);
+        }
+    }
+    // each zone is ordered alone ; the order of a zone takes the place of its node
+    vector<Tree>                 result;
+    function<void(Tree)> emit = [&](Tree zone) {
+        const schedule<Tree> s = dfschedule(graphs[zone]);
+        for (Tree e : s.elements()) {
+            if (isZone(e)) {
+                emit(e);
+            } else {
+                result.push_back(e);
+            }
+        }
+    };
+    emit(gGlobal->nil);
+    return result;
+}

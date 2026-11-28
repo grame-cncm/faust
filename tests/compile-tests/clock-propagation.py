@@ -17,8 +17,8 @@ A cadence that the normal form simplifies to 1 makes no region. The demand of an
 ondemand must be proved to be in [0, 1], on its type in the normal form ; a real
 demand, a button, is converted to an integer by the rule of the region.
 
-The code generators do not compile a region yet: the compilation of a program
-with a region stops there, with a message that names ondemand.
+The scalar code of -lang ocpp compiles a region ; the other backends and the vector
+modes refuse it, with a message that names ondemand. clock-code.py runs the code.
 """
 
 import argparse
@@ -151,13 +151,22 @@ def main():
                 errors.append(f"ondemand({body})(1) is not compiled as {body}")
         verdict("cadence 1", errors, "ondemand(C)(1) is compiled as C, the same code")
 
-        # a region is not compiled yet, whatever the backend
-        errors = []
-        for lang in ("ocpp", "cpp", "c"):
-            r = run(faust, ["-lang", lang], "process = ondemand(+(1)~_)(_ > 0);", fresh())
+        # the scalar code of -lang ocpp compiles a region (clock-code.py runs it) ; the other
+        # backends, and the vector modes, refuse it with a message that names ondemand
+        errors  = []
+        program = "process = ondemand(+(1)~_)(_ > 0);"
+        cwd = fresh()
+        r = run(faust, ["-lang", "ocpp", "-o", "t.cpp"], program, cwd)
+        if r.returncode != 0 or "if (iGuard0) {" not in (cwd / "t.cpp").read_text():
+            errors.append(f"-lang ocpp : expected the body of the region under its guard, got {r.stderr.strip()[:120]!r}")
+        for options in (["-lang", "cpp"], ["-lang", "c"]):
+            r = run(faust, options, program, fresh())
             if r.returncode == 0 or NOT_COMPILED not in r.stderr:
-                errors.append(f"-lang {lang} : expected the refusal of the code generation, got {r.stderr.strip()[:120]!r}")
-        verdict("code generation", errors, "a program with a region is refused by a message that names ondemand")
+                errors.append(f"{' '.join(options)} : expected the refusal of the backend, got {r.stderr.strip()[:120]!r}")
+        r = run(faust, ["-lang", "ocpp", "-vec"], program, fresh())
+        if r.returncode == 0 or "'ondemand' is compiled in scalar mode only" not in r.stderr:
+            errors.append(f"-lang ocpp -vec : expected the refusal of the vector mode, got {r.stderr.strip()[:120]!r}")
+        verdict("code generation", errors, "a region is compiled by -lang ocpp in scalar mode, refused elsewhere")
 
         # The clock rules are checked after the propagation and after the normal form. A
         # program cannot violate them (the propagation builds the clocks) : two deliberate
@@ -187,8 +196,9 @@ def main():
                            ("a recursion revealed as a recursive mix", "\\(x).(x*0.1 : + ~ *(0.9))"),
                            ("a member of a recursive group that is a delay of another one",
                             "(\\(a,b,x).(b@2, a+x)) ~ (_,_) : +")):
-            r = run(faust, [], f"process = ondemand({body}){half};", fresh(), env={"FAUST_OPT": "FAUST_CLOCK_STAGES"})
-            if NOT_COMPILED not in r.stderr:
+            r = run(faust, ["-lang", "ocpp", "-o", "t.cpp"], f"process = ondemand({body}){half};", fresh(),
+                    env={"FAUST_OPT": "FAUST_CLOCK_STAGES"})
+            if r.returncode != 0:
                 errors.append(f"{what} : {r.stderr.strip()[:200]!r}")
         verdict("clocks through the normal form", errors, "every pass keeps each operation on the clock of its region")
 
@@ -211,8 +221,8 @@ def main():
         errors = []
         for demand in ('button("a")', 'hslider("h", 0, 0, 1, 1)', "_ > 0", 'button("a") != 0', "0", "0.5",
                        "_ : max(0) : min(1)", "int(_) : max(0) : min(1)", "(1-_)~_ : !=(0)"):
-            r = run(faust, [], f"process = ondemand(_')({demand});", fresh())
-            if NOT_COMPILED not in r.stderr:
+            r = run(faust, ["-lang", "ocpp", "-o", "t.cpp"], f"process = ondemand(_')({demand});", fresh())
+            if r.returncode != 0:
                 errors.append(f"{demand} : expected a proved demand, got {r.stderr.strip()[:160]!r}")
         for demand in ("_", "int(_)", "2", 'hslider("h", 0, 0, 2, 1)', "(1-_)~_"):
             r = run(faust, [], f"process = ondemand(_')({demand});", fresh())
@@ -231,8 +241,8 @@ def main():
 
         # the rules judge each signal once : forty recursions in a row are no longer checked
         # in a time that doubles with each one (-t : the compiler gives up after 20 seconds)
-        r = run(faust, ["-t", "20"], f"process = ondemand(seq(i, 40, + ~ *(0.5))){half};", fresh())
-        errors = [] if NOT_COMPILED in r.stderr else [f"returned {r.returncode} : {r.stderr.strip()[:160]!r}"]
+        r = run(faust, ["-lang", "ocpp", "-t", "20", "-o", "t.cpp"], f"process = ondemand(seq(i, 40, + ~ *(0.5))){half};", fresh())
+        errors = [] if r.returncode == 0 else [f"returned {r.returncode} : {r.stderr.strip()[:160]!r}"]
         verdict("cost of the clock rules", errors, "forty recursions in a row are checked in less than 20 seconds")
 
         # a foreign function without argument counts time, and has no clock yet

@@ -698,6 +698,12 @@ Tree ScalarCompiler::prepare(Tree LS)
             dumpEquations(L1);
         }
     }
+    // a program with clock regions : the views that the delay lines need (zones.hh)
+    const bool regions = hasClockRegion(L1);
+    if (regions) {
+        L1 = insertViews(L1);
+        typeAnnotation(L1, true);
+    }
     // No more table privatisation
     Tree L2 = newConstantPropagation(L1);
 
@@ -945,7 +951,7 @@ Tree ScalarCompiler::prepare(Tree LS)
             extra++;
         }
         ComputeForm cf(Lx, /*lower*/ true, LaneOrder::kContiguous,
-                       /*families*/ gGlobal->optionApplies(global::ScopedOption::kFamilies));
+                       /*families*/ gGlobal->optionApplies(global::ScopedOption::kFamilies) && !regions);
         Lx = cf.program();
         L2 = Lx;
         for (int k = 0; k < extra; k++) {
@@ -1264,12 +1270,132 @@ string ScalarCompiler::or2code(Tree cs)
 // Temporary implementation for test purposes
 string ScalarCompiler::getConditionCode(Tree sig)
 {
+    if (fZones) {
+        // in a program with clock regions, a computation is guarded by its clock
+        return regionGuard(fZones->clockOf(sig));
+    }
     Tree cc = fConditionProperty[sig];
     if ((cc != nullptr) && (cc != gGlobal->nil)) {
         return CND2CODE(cc);
     } else {
         return "";
     }
+}
+
+/*****************************************************************************
+ The zones of the clock regions (zones.hh)
+ *****************************************************************************/
+
+/**
+ * The zones of the signals of L, when one of them is executed on another clock than the
+ * clock of the samples.
+ */
+void ScalarCompiler::buildZones(Tree L)
+{
+    fZones.reset();
+    fZoneGraph.reset();
+    if (!hasClockRegion(L)) {
+        return;
+    }
+    auto graph = std::make_unique<digraph<Tree>>(immediateGraph(L));
+    auto zones = std::make_unique<Zones>(L, *graph);
+    if (zones->hasRegions()) {
+        fZoneGraph = std::move(graph);
+        fZones     = std::move(zones);
+    }
+}
+
+/**
+ * The guard of a clock : the name of a variable that is true at the instants of the clock,
+ * "" for the clock of the samples. The guard of p.h is computed once per sample, where it is
+ * first asked while the code is emitted : it is the guard of p and the cadence h. The
+ * cadence is read once, so that every computation of the clock, and the advance of its
+ * delay lines at the end of the sample, see the same instant.
+ */
+string ScalarCompiler::regionGuard(Tree clk)
+{
+    const std::vector<Tree> chain = Zones::chain(clk);
+    if (chain.empty()) {
+        return "";
+    }
+    string parent;
+    for (Tree c : chain) {
+        auto g = fGuardNames.find(c);
+        if (g == fGuardNames.end()) {
+            g = fGuardNames.insert({c, getFreshID("iGuard")}).first;
+        }
+        const string guard = g->second;
+        if (fGuardEmission && fGuardsEmitted.insert(c).second) {
+            const string cadence = CS(clkCadence(c));
+            fClass->addZone2(subst("int \t$0 = 0;", guard));
+            if (parent.empty()) {
+                fClass->addExecCode(Statement("", subst("$0 = ($1) != 0;", guard, cadence)));
+            } else {
+                // the cadence of a region in a region is only read at the instants of the outer one
+                fClass->addExecCode(Statement("", subst("$0 = $1 && (($2) != 0);", guard, parent, cadence)));
+            }
+        }
+        parent = guard;
+    }
+    return parent;
+}
+
+/**
+ * The count of instants that indexes the delay lines of a clock that are rings : IOTA for
+ * the clock of the samples, a count of its own for the clock of a guard.
+ */
+string ScalarCompiler::iotaName(const string& guard)
+{
+    if (guard.empty()) {
+        return "IOTA";
+    }
+    auto i = fRegionIotas.find(guard);
+    if (i == fRegionIotas.end()) {
+        i = fRegionIotas.insert({guard, getFreshID("IOTA")}).first;
+    }
+    return i->second;
+}
+
+/**
+ * The exit of a region : a variable that keeps the last value computed by the region. It is
+ * assigned in the region, under its guard, and read outside ; it is 0 as long as the region
+ * has computed nothing, and it is kept from a call of compute to the next.
+ */
+string ScalarCompiler::generateExit(Tree up)
+{
+    auto v = fExitNames.find(up);
+    if (v != fExitNames.end()) {
+        return v->second;
+    }
+    Tree       clk, y;
+    const bool exits = isSigUp(up, clk, y);
+    faustassert(exits);
+    string ctype, vname, vperm;
+    Type   t = getCertifiedSigType(up);
+    getTypedNames(t, "Up", ctype, vname);
+    getTypedNames(t, "UpPerm", ctype, vperm);
+    fExitNames[up]     = vname;
+    const string value = CS(y);
+    fClass->addDeclCode(subst("$0 \t$1;", ctype, vperm));
+    fClass->addClearCode(subst("$0 = 0;", vperm));
+    fClass->addZone2(subst("$0 \t$1 = $2;", ctype, vname, vperm));
+    fClass->addExecCode(Statement(regionGuard(clk), subst("$0 = $1;", vname, value)));
+    fClass->addZone4(subst("$0 = $1;", vperm, vname));
+    return vname;
+}
+
+/**
+ * The exit of a region, as a signal of the parent clock : its variable, and a delay line of
+ * the parent clock when the exit is delayed there.
+ */
+string ScalarCompiler::generateUp(Tree sig, Tree y)
+{
+    (void)y;
+    const string vname = generateExit(sig);
+    if (fOccMarkup->retrieve(sig)->getMaxDelay() > 0) {
+        return generateCacheCode(sig, vname);
+    }
+    return vname;
 }
 
 #if 0
@@ -6204,10 +6330,21 @@ void ScalarCompiler::compileMultiSignalAux(Tree L)
 {
     // contextor recursivness(0);
     L = prepare(L);  // optimize, share and annotate expression
+    fGuardNames.clear();
+    fGuardsEmitted.clear();
+    fRegionIotas.clear();
+    fExitNames.clear();
+    fGuardEmission = false;
+    buildZones(L);
+    if (fZones && (gGlobal->gLoopSplit || gGlobal->gVectorSwitch || gGlobal->gSchedulerSwitch ||
+                   gGlobal->gOpenMPSwitch)) {
+        throw faustexception("ERROR : 'ondemand' is compiled in scalar mode only : the vector modes do not "
+                             "know the clock regions yet\n");
+    }
     censusAdjacentReads(L);
     censusProjectionReads(fFamRoot != nullptr ? fFamRoot : L);
     // the settled regime : one scalar loop, real numbers in float, double or quad
-    fSettled = gGlobal->optionApplies(global::ScopedOption::kSettledRegime);
+    fSettled = gGlobal->optionApplies(global::ScopedOption::kSettledRegime) && !fZones;
     if (fSettled && getenv("FAUST_SETTLED_COUNT")) {
         // the number of settled blocks, for the tests of the regime
         fClass->addDeclCode("int \tiSettledBlocks;");
@@ -6271,6 +6408,9 @@ void ScalarCompiler::compileMultiSignalAux(Tree L)
             }
         }
     }
+    if (fZones && Lg != L) {
+        buildZones(Lg);  // the roots of the display are scheduled too
+    }
     planFamilies();
     auto G = immediateGraph(Lg);
     famScheduleEdges(G);  // -fam : a family's loop, emitted at its first host, reads every input of its members
@@ -6313,7 +6453,8 @@ void ScalarCompiler::compileMultiSignalAux(Tree L)
             Tree x, y;
             if (isSigDelay(t, x, y)) {
                 interval I = getCertifiedSigType(y)->getInterval();
-                if (int(I.lo()) >= 1 && G.nodes().count(x)) {
+                // (not with clock regions : the order of each zone is found on its own graph)
+                if (int(I.lo()) >= 1 && G.nodes().count(x) && !fZones) {
                     soft.push_back({x, t});
                 }
             }
@@ -6364,6 +6505,15 @@ void ScalarCompiler::compileMultiSignalAux(Tree L)
             fRFSacrificedWriters.clear();
         }
     }
+    if (fZones) {
+        // Clock regions : each zone is ordered alone, and comes out in one piece at the
+        // place of its node in the zone that contains it (zones.hh)
+        schedule<Tree> zs;
+        for (Tree n : fZones->order()) {
+            zs.append(n);
+        }
+        S = zs;
+    }
     // the FACT for the stage-3 mono election : the emitted order is S
     fSchedPos.clear();
     fConsumerMaxPos.clear();
@@ -6395,7 +6545,7 @@ void ScalarCompiler::compileMultiSignalAux(Tree L)
     // COMMON evaluation machine (R=8, U=4, M=3), as a comment at the top
     // of compute() -- campaigns and archaeology read it straight from
     // the generated code, no environment needed
-    {
+    if (!fZones) {  // (the order of the zones holds exit keys, that the graph does not know)
         schedquality q = squality(G, S.elements(), 8, 4, ocppShapeFunctor(G),
                                   std::function<bool(const Tree&)>(ocppIsMemNode), 3);
         double fill = (q.cycles > 0) ? 100.0 * double(S.size()) / (double(q.cycles) * 4) : 0;
@@ -6581,7 +6731,8 @@ void ScalarCompiler::compileMultiSignalAux(Tree L)
     // experimental loop-split emission (-ls): the materialized DAG becomes
     // separate loops; on unsupported constructs, fall back to classic
     // emission (the pre-scan throws before anything has been written)
-    if (gGlobal->optionApplies(global::ScopedOption::kCut)) {
+    // -cut : a program with a clock region is not cut (its loop is the classic one)
+    if (gGlobal->optionApplies(global::ScopedOption::kCut) && !fZones) {
         planCut(Lg, S.elements());
     }
     bool loopSplitDone = false;
@@ -6626,6 +6777,7 @@ void ScalarCompiler::compileMultiSignalAux(Tree L)
             }
         }
         // gGlobal->gSTEP = 0;
+        fGuardEmission = true;  // from here a guard is computed where it is first asked
         for (auto& s : order) {
             if (isNil(s)) {
                 std::cerr << "NOT SUPPOSED TO HAPPEN: We have a Nil in the schedule !"
@@ -6642,6 +6794,11 @@ void ScalarCompiler::compileMultiSignalAux(Tree L)
                     cutSelect(p->second);
                 }
                 fCutAt = s;
+            }
+            if (Tree up; Zones::isExitKey(s, up)) {
+                generateExit(up);  // the variable of an exit is assigned in its region
+                gGlobal->gSTEP++;
+                continue;
             }
             CS(s);
             gGlobal->gSTEP++;
@@ -6860,6 +7017,13 @@ string ScalarCompiler::generateCode(Tree sig)
         // the staging barrier : compile x, then FORCE its materialization
         // into a named temporary whatever its sharing count (see
         // placeTemps.cpp for who decides where the barriers go)
+        return forceCacheCode(sig, CS(x));
+    } else if (Tree uc, uy; isSigUp(sig, uc, uy)) {
+        return generateUp(sig, uy);
+    } else if (isSigDelay(sig, x, y) && fZones && isZero(y) &&
+               fZones->signalClock(x) != fZones->signalClock(sig)) {
+        // the view of a signal from a clock (insertViews) : the signal itself, kept at the
+        // instants of the clock in a variable, or in a line of that clock
         return forceCacheCode(sig, CS(x));
     } else if (isSigDelay(sig, x, y)) {
         return generateDelayAccess(sig, x, y);
@@ -8332,6 +8496,9 @@ string ScalarCompiler::generateTable(Tree sig, Tree tsize, Tree content)
         bool b = fStaticInitProperty.get(g, kvnames);
         faustassert(b);
         fClass->addInitCode(subst("$0 $1;", kvnames.first, kvnames.second));
+        // declared once : another table may be filled by the same generator (the same
+        // table written under two clocks is two tables)
+        fInstanceInitProperty.set(g, kvnames);
     }
 
     // Define table name and type
@@ -8379,6 +8546,7 @@ string ScalarCompiler::generateStaticTable(Tree sig, Tree tsize, Tree content)
             bool b = fInstanceInitProperty.get(g, kvnames);
             faustassert(b);
             top->addStaticInitCode(subst("$0 $1;", kvnames.first, kvnames.second));
+            fStaticInitProperty.set(g, kvnames);  // declared once
         }
     }
 
@@ -8509,7 +8677,9 @@ string ScalarCompiler::generateRecProj(Tree sig, Tree r, int i)
         std::string wtype, wpname;
         getTypedNames(getCertifiedSigType(w), "Veeec", wtype, wpname);
         int N = pow2limit(fOccMarkup->retrieve(w)->getMaxDelay() + 1);
-        return subst("$0[faust_wrap_sub(IOTA, $1)&$2]", ensureVectorNameProperty(wpname, w), T(k), T(N - 1));
+        const std::string wname = ensureVectorNameProperty(wpname, w);
+        const std::string wiota = iotaOf(w);
+        return subst("$0[faust_wrap_sub($3, $1)&$2]", wname, T(k), T(N - 1), wiota);
     }
 
     Type ty = getCertifiedSigType(sig);
@@ -8838,7 +9008,8 @@ bool ScalarCompiler::isSigSimpleRec(Tree sig)
             // The maximum delay of sig is 1 and the delay count is 1
             if ((mxd == 1) && (count == 1)) {
                 // sig@1 has only a single occurence (therefore in the definition of sig)
-                Tree clk = clkPending();
+                // (a delay of its own clock : from another clock it is read through a view)
+                Tree clk = fZones ? fZones->signalClock(sig) : clkSamples();
                 Tree one = sigInt(1);
                 Tree f   = sigDelay(clk, sig, one);  // check if it is a delay
                 if (fOccMarkup->retrieve(f)) {
@@ -8922,7 +9093,7 @@ DelayType ScalarCompiler::analyzeDelayTypeAux(Tree sig)
         int  i;
         Tree x, var, le;
         if (isProj(sig, &i, x) && isRec(x, var, le)) {
-            Tree         clk = clkPending();
+            Tree         clk = fZones ? fZones->signalClock(sig) : clkSamples();
             Tree         one = sigInt(1);
             Tree         f   = sigDelay(clk, sig, one);
             Occurrences* fo = fOccMarkup->retrieve(f);
@@ -9381,7 +9552,8 @@ string ScalarCompiler::generateDelayAccessRaw(Tree sig, Tree exp, const string& 
         default: {
             int N = pow2limit(mxd + 1);
             // the index cannot be cached : it may depend on the loop variable
-            return subst("$0[faust_wrap_sub(IOTA, $1)&$2]", vecname, delayidx, T(N - 1));
+            const std::string iota = iotaOf(exp);
+            return subst("$0[faust_wrap_sub($3, $1)&$2]", vecname, delayidx, T(N - 1), iota);
         }
     }
 }
@@ -9630,7 +9802,8 @@ string ScalarCompiler::generateDelayAccess(Tree sig, Tree exp, Tree delay)
         // P@dc with P = w@k : w@(k + dc), in the ring of w (foldedProjection)
         string wname = ensureVectorNameProperty(pname, w);
         int    N     = pow2limit(fOccMarkup->retrieve(w)->getMaxDelay() + 1);
-        string idx   = subst("faust_wrap_sub(IOTA, $0)&$1", T(k + dc), T(N - 1));
+        const string wiota = iotaOf(w);
+        string       idx   = subst("faust_wrap_sub($2, $0)&$1", T(k + dc), T(N - 1), wiota);
         return generateCacheCode(sig, subst("$0[$1]", wname, generateIotaCache(idx, true)));
     }
     string    vecname = ensureVectorNameProperty(pname, exp);
@@ -9692,7 +9865,10 @@ string ScalarCompiler::generateDelayAccess(Tree sig, Tree exp, Tree delay)
                 result = aname;
                 break;
             }
-            std::string idx = subst("faust_wrap_sub(IOTA, $0)&$1", CS(delay), T(N - 1));
+            // (two statements : each of the two may emit code)
+            const std::string amount = CS(delay);
+            const std::string iota   = iotaOf(exp);
+            std::string       idx    = subst("faust_wrap_sub($2, $0)&$1", amount, T(N - 1), iota);
             bool headSafe   = getCertifiedSigType(delay)->variability() < kSamp;
             result          = subst("$0[$1]", vecname, generateIotaCache(idx, headSafe));
             if (cst && getConditionCode(sig).empty() && has(dc + 1)) {
@@ -9940,7 +10116,7 @@ string ScalarCompiler::generateDelayLine(DelayType dt, const string& ctype, cons
             } else {
                 fClass->addExecCode(Statement(ccs, subst("$0[0] = $1;", vname, exp)));
             }
-            fClass->addPostCode(Statement("", subst("$0[1] = $0[0];", vname)));
+            fClass->addPostCode(Statement(ccs, subst("$0[1] = $0[0];", vname)));
             fClass->addZone3Post(subst("$0State = $0[1];", vname));
             return subst("$0[0]", vname);
 
@@ -9956,7 +10132,7 @@ string ScalarCompiler::generateDelayLine(DelayType dt, const string& ctype, cons
             for (int j = 0; j < mxd; j++) {
                 // warning ; line stacked in reverse order !!!
                 fClass->addPostCode(
-                    Statement("", subst("$0[$1] = $0[$2];", vname, T(j + 1), T(j))));
+                    Statement(ccs, subst("$0[$1] = $0[$2];", vname, T(j + 1), T(j))));
             }
             for (int j = 0; j < mxd; j++) {
                 fClass->addZone3Post(subst("$0State[$1] = $0[$2];", vname, T(j), T(j + 1)));
@@ -9980,7 +10156,7 @@ string ScalarCompiler::generateDelayLine(DelayType dt, const string& ctype, cons
             fClass->addZone3(
                 subst("for (int j = 0; j < $0; j++) { $1[j+1] = $1State[j]; }", T(mxd), vname));
             fClass->addExecCode(Statement(ccs, subst("$0[0] = $1;", vname, exp)));
-            fClass->addPostCode(Statement("", subst("--$0;", vname)));
+            fClass->addPostCode(Statement(ccs, subst("--$0;", vname)));
             fClass->addZone3Post(
                 subst("for (int j = 0; j < $0; j++) { $1State[j] = $1[j+1]; }", T(mxd), vname));
             return subst("$0[0]", vname);
@@ -9991,8 +10167,10 @@ string ScalarCompiler::generateDelayLine(DelayType dt, const string& ctype, cons
             // generate code for a long delay : we use a ring buffer of size N = 2**x > mxd
             int N = pow2limit(mxd + 1);
 
-            // we need an iota index
-            fMaxIota++;
+            // we need an iota index : IOTA, or the count of instants of the clock of the line
+            if (ccs.empty()) {
+                fMaxIota++;
+            }
             // std::cerr << "MaxIota increased" << std::endl;
 
             // declare and init ; a cache line after each ring : rings of a power of 2 bytes
@@ -10003,7 +10181,7 @@ string ScalarCompiler::generateDelayLine(DelayType dt, const string& ctype, cons
             fClass->addClearCode(subst("for (int i = 0; i < $1; i++) { $0[i] = 0; }", vname, T(N)));
 
             // execute (the write index is pure IOTA : always head-safe)
-            std::string idx      = subst("IOTA&$0", T(N - 1));
+            std::string idx      = subst("$1&$0", T(N - 1), iotaName(ccs));
             std::string cacheidx = generateIotaCache(idx, true);
             fClass->addExecCode(Statement(ccs, subst("$0[$1] = $2;", vname, cacheidx, exp)));
             return subst("$0[$1]", vname, cacheidx);
@@ -10033,6 +10211,12 @@ void ScalarCompiler::ensureIotaCode()
         } else {
             fClass->addPostCode(Statement("", "IOTA = faust_wrap_add(IOTA, 1);"));
         }
+    }
+    // the count of instants of each clock region that has a ring : it advances with the clock
+    for (const auto& [guard, name] : fRegionIotas) {
+        fClass->addDeclCode(subst("int \t$0;", name));
+        fClass->addClearCode(subst("$0 = 0;", name));
+        fClass->addPostCode(Statement(guard, subst("$0 = faust_wrap_add($0, 1);", name)));
     }
 }
 

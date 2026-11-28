@@ -1178,27 +1178,6 @@ static void generateCodeAux2(unique_ptr<ifstream>& enrobage, unique_ptr<ostream>
 
 #endif
 
-/// The signals hold the exit of a clock region
-static bool hasClockRegion(Tree signals)
-{
-    std::set<Tree>    seen;
-    std::vector<Tree> work{signals};
-    while (!work.empty()) {
-        Tree t = work.back();
-        work.pop_back();
-        if (!seen.insert(t).second) {
-            continue;
-        }
-        if (isSigUp(t)) {
-            return true;
-        }
-        for (int k = 0; k < t->arity(); k++) {
-            work.push_back(t->branch(k));
-        }
-    }
-    return false;
-}
-
 /// A deliberate violation of the clock rules, to check that they see it : when the
 /// environment variable FAUST_OPT is FAUST_CLOCK_FAULT_EXIT, a signal leaves its region
 /// without its exit ; when it is FAUST_CLOCK_FAULT_CLOCK, an exit carries another clock
@@ -1291,7 +1270,7 @@ static void generateCode(Tree signals, int numInputs, int numOutputs, bool gener
     startTiming("generateCode");
 
     // The signals of a clock region have their clocks, their normal form and their types ;
-    // the code generators do not compile them yet.
+    // the scalar code of -lang ocpp is the only one that compiles them.
     if (hasClockRegion(signals)) {
         // the clock rules verify what the propagation built, then what the normal form kept
         checkClockRules(clockFault(deBruijn2Sym(signals)), "after the propagation");
@@ -1302,9 +1281,11 @@ static void generateCode(Tree signals, int numInputs, int numOutputs, bool gener
         }
         typeAnnotation(L1, true);
         checkCadences(L1);
-        throw faustexception("ERROR : 'ondemand' is not compiled yet : its signals are propagated, in "
-                             "normal form and typed, but the code generators do not know the clock "
-                             "regions\n");
+        if (gGlobal->gOutputLang != "ocpp") {
+            throw faustexception("ERROR : 'ondemand' is not compiled yet by this backend : its signals are "
+                                 "propagated, in normal form and typed, but only the scalar code of "
+                                 "-lang ocpp knows the clock regions\n");
+        }
     }
 
     /****************************************************************
