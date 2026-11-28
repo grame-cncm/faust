@@ -125,8 +125,9 @@ filesCompare:
 #
 # twin : a checkbox, and not a button : the driver presses the buttons. The two
 # groups keep apart the controls of the two copies.
+# A program without audio input has nothing to split : its two copies are side by side.
 define WRAP_twin
-C = component("$(1)"); D = ondemand(C); bus(n) = par(i,n,_); process = bus(inputs(C)) <: vgroup("groupA", D(checkbox("ondemand1") != 1.0)), vgroup("groupB", D(checkbox("ondemand2") == 1.0)) :> bus(outputs(C));
+C = component("$(1)"); D = ondemand(C); bus(n) = par(i,n,_); both = vgroup("groupA", D(checkbox("ondemand1") != 1.0)), vgroup("groupB", D(checkbox("ondemand2") == 1.0)); feed(0) = both; feed(n) = bus(n) <: both; process = feed(inputs(C)) :> bus(outputs(C));
 endef
 
 define WRAP_one

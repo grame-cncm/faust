@@ -9,11 +9,16 @@ written on another clock than the clock of the samples S shows its clock, and
 checks it against the trees that the reference interpreter of the clock calculus
 gives for the same programs (faust-ondemand-spec, interpreter/).
 
+The clock rules are checked after the propagation and after the normal form:
+two deliberate faults (FAUST_OPT=FAUST_CLOCK_FAULT_EXIT, FAUST_OPT=FAUST_CLOCK_FAULT_CLOCK)
+check that they see a violation.
+
 The code generators do not compile a region yet: the compilation of a program
 with a region stops there, with a message that names ondemand.
 """
 
 import argparse
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -58,9 +63,10 @@ INTERVALS = [
 NOT_COMPILED = "'ondemand' is not compiled yet"
 
 
-def run(faust, options, program, cwd):
+def run(faust, options, program, cwd, env=None):
     (cwd / "t.dsp").write_text(program)
-    return subprocess.run([str(faust), *options, "t.dsp"], cwd=cwd, capture_output=True, text=True)
+    return subprocess.run([str(faust), *options, "t.dsp"], cwd=cwd, capture_output=True, text=True,
+                          env=None if env is None else {**os.environ, **env})
 
 
 def equation(text, name):
@@ -146,6 +152,21 @@ def main():
             if r.returncode == 0 or NOT_COMPILED not in r.stderr:
                 errors.append(f"-lang {lang} : expected the refusal of the code generation, got {r.stderr.strip()[:120]!r}")
         verdict("code generation", errors, "a program with a region is refused by a message that names ondemand")
+
+        # The clock rules are checked after the propagation and after the normal form. A
+        # program cannot violate them (the propagation builds the clocks) : two deliberate
+        # faults check that the rules see a violation.
+        program = "process = ondemand(_');"
+        errors  = []
+        for fault, expected in (("FAUST_CLOCK_FAULT_EXIT", "an output of the program is on the clock S.(IN[0])"),
+                                ("FAUST_CLOCK_FAULT_CLOCK", "reads a signal of the clock S.(IN[0]), not visible from it")):
+            r = run(faust, [], program, fresh(), env={"FAUST_OPT": fault})
+            if r.returncode == 0 or "clock rules (after the propagation)" not in r.stderr or expected not in r.stderr:
+                errors.append(f"{fault} : expected a violation ({expected}), got {r.stderr.strip()[:160]!r}")
+        r = run(faust, [], program, fresh())
+        if "clock rules" in r.stderr:
+            errors.append(f"without a fault : {r.stderr.strip()[:160]!r}")
+        verdict("clock rules", errors, "a signal out of its region without its exit, and an exit on another clock, are refused")
 
         # a foreign function without argument counts time, and has no clock yet
         program = 'r = ffunction(int rand(), <stdlib.h>, ""); process = ondemand(r);'

@@ -56,7 +56,9 @@
 #include "ppbox.hh"
 #include "ppsig.hh"
 #include "propagate.hh"
+#include "rewrite.hh"
 #include "signalVisitor.hh"
+#include "sigclockrules.hh"
 #include "signals.hh"
 #include "sigprint.hh"
 #include "sigtype.hh"
@@ -1196,6 +1198,31 @@ static bool hasClockRegion(Tree signals)
     return false;
 }
 
+/// A deliberate violation of the clock rules, to check that they see it : when the
+/// environment variable FAUST_OPT is FAUST_CLOCK_FAULT_EXIT, a signal leaves its region
+/// without its exit ; when it is FAUST_CLOCK_FAULT_CLOCK, an exit carries another clock
+/// than the clock of its signal.
+static Tree clockFault(Tree L)
+{
+    const bool exitFault  = global::isOpt("FAUST_CLOCK_FAULT_EXIT");
+    const bool clockFault = global::isOpt("FAUST_CLOCK_FAULT_CLOCK");
+    if (!exitFault && !clockFault) {
+        return L;
+    }
+    return treeRewrite(L, [exitFault](Tree t) -> Tree {
+        Tree clk, y;
+        if (!isSigUp(t, clk, y)) {
+            return t;
+        }
+        if (exitFault) {
+            return y;
+        }
+        Tree samples = clkSamples();
+        Tree never   = sigInt(0);
+        return sigUp(clkDerive(samples, never), y);
+    });
+}
+
 static void generateCode(Tree signals, int numInputs, int numOutputs, bool generate)
 {
     startTiming("generateCode");
@@ -1203,7 +1230,10 @@ static void generateCode(Tree signals, int numInputs, int numOutputs, bool gener
     // The signals of a clock region have their clocks, their normal form and their types ;
     // the code generators do not compile them yet.
     if (hasClockRegion(signals)) {
+        // the clock rules verify what the propagation built, then what the normal form kept
+        checkClockRules(clockFault(deBruijn2Sym(signals)), "after the propagation");
         Tree L1 = simplifyToNormalForm(signals);
+        checkClockRules(L1, "after the normal form");
         if (gGlobal->gDumpNorm == 0) {
             dumpEquations(L1);  // -norm : prints the typed equations, and stops
         }

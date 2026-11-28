@@ -18,6 +18,8 @@ This prototype of the clock calculus changes the copy in place ; the changes are
 brought back to the library when the calculus is settled.
 
 - `sigclock.hh` and `sigclock.cpp` are new : the clocks as trees, with their own signature.
+- `sigclockrules.hh` and `sigclockrules.cpp` are new : the clock rules, that verify the
+  clocks of a list of signals (`checkClockRules`).
 - `Mem`, `Delay`, `Prefix`, the kernels `Fir`, `Iir` and `Irm` (with its computation
   form), `Waveform` and the table that is written, `WRTbl`, carry their clock as their
   first branch (a read-only table has none) : the constructors (`signals.hh`,

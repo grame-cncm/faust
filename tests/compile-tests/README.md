@@ -577,6 +577,14 @@ samples `S` shows its clock, and compares it with the trees of the reference
 interpreter of the clock calculus. The code generators do not compile a region
 yet: every backend refuses it with a message that names `ondemand`.
 
+The compiler checks the clock rules twice, after the propagation and after the
+normal form. A program cannot violate them, since the propagation builds the
+clocks: the test asks the compiler for two deliberate faults, with the
+environment variable `FAUST_OPT`, and checks that each one is refused by the
+rule it breaks. `FAUST_OPT=FAUST_CLOCK_FAULT_EXIT` removes the exits (a signal
+leaves its region without `Up`), `FAUST_OPT=FAUST_CLOCK_FAULT_CLOCK` puts each
+exit on another clock than the clock of its signal.
+
 ```sh
 python3 tests/compile-tests/clock-propagation.py --faust build/bin/faust
 ```
