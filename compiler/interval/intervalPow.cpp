@@ -133,6 +133,12 @@ interval interval_algebra::iPow(const interval& x, const interval& y) const
         return empty();
     }
 
+    // The nonnegative-power algorithm below cannot bound reciprocal powers.
+    // Clamping a negative exponent to zero would incorrectly certify x^y as 1.
+    if (y.lo() < 0) {
+        return {-HUGE_VAL, HUGE_VAL};
+    }
+
     int      y0 = std::max(0, saturatedIntCast(y.lo()));
     int      y1 = std::max(0, saturatedIntCast(y.hi()));
 
