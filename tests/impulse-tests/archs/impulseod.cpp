@@ -36,22 +36,41 @@
 
 <<includeclass>>
 
+// The driver of the programs wrapped in a region (Make.od). The timing of the run is
+// given when the driver is compiled :
+//  OD_SR   : the sampling rate given to the program (44100 by default)
+//  OD_HOLD : the buttons stay pressed during OD_HOLD buffers (1 by default)
+//  OD_RATE : the run is OD_RATE times longer, its impulse lasts OD_RATE samples, and one
+//            sample out of OD_RATE is printed, the last one (1 by default)
+// With the default values, it is impulsearch.cpp.
+
+#ifndef OD_SR
+#define OD_SR 44100
+#endif
+#ifndef OD_HOLD
+#define OD_HOLD 1
+#endif
+#ifndef OD_RATE
+#define OD_RATE 1
+#endif
+
 int main(int argc, char* argv[])
 {
     int linenum = 0;
     int nbsamples = 60000;
+    Timing timing;
+    timing.fSR   = OD_SR;
+    timing.fHold = OD_HOLD;
+    timing.fRate = OD_RATE;
     
     // print general informations
     printHeader(new mydsp(), nbsamples);
     
-    // The driver of the programs run in a region that ticks one sample out of two
-    // (Make.od, mode=half) : the buttons stay pressed during two buffers instead of
-    // one, so that the program sees them released at the same instant of its own time.
     // linenum is incremented in runDSP and runPolyDSP
-    runDSP(new mydsp(), argv[0], linenum, nbsamples/4, false, false, 2);
-    runDSP(new mydsp(), argv[0], linenum, nbsamples/4, false, true, 2);
-    runPolyDSP(new mydsp(), linenum, nbsamples/4, 4);
-    runPolyDSP(new mydsp(), linenum, nbsamples/4, 1);
+    runDSP(new mydsp(), argv[0], linenum, nbsamples/4, false, false, timing);
+    runDSP(new mydsp(), argv[0], linenum, nbsamples/4, false, true, timing);
+    runPolyDSP(new mydsp(), linenum, nbsamples/4, 4, timing);
+    runPolyDSP(new mydsp(), linenum, nbsamples/4, 1, timing);
     
     return 0;
 }

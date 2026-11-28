@@ -27,30 +27,44 @@ Type `make help` for details about the available targets.
 under `ir/`; run it before each comparison. `make clean` removes the test
 harness executables.
 
-##### Regions of the clock calculus (ondemand)
+##### Regions of the clock calculus (ondemand, upsampling, downsampling)
 
-`make ondemand` tests `ondemand` on the whole corpus without any new reference:
-every program `T` of `dsp/` is wrapped in a region, and its response is compared
-with a response deduced from `reference/T.ir`. The wrappers are generated in
-`ir/<lang>/od/<mode>/`, next to the code compiled from them. One leg per wrapper
-(`Make.od`, option `mode`):
+`make ondemand resampling` tests the regions on the whole corpus without any new
+reference: every program `T` of `dsp/` is wrapped in a region, and its response is
+compared with a response deduced from `reference/T.ir`, or from a run of `T` itself.
+The wrappers are generated in `ir/<lang>/od/<mode>/`, next to the code compiled from
+them. One leg per wrapper (`Make.od`, option `mode`):
 
-| leg | wrapper | expected |
-| --- | --- | --- |
-| `leg/ocpp/od/twin` | two copies of `T` in two regions, same inputs, outputs added; the first region always runs, the second never does, and the compiler cannot know it (the cadences read a checkbox) | the response of `T` |
-| `leg/ocpp/od/one` | `ondemand(T)(1)`, the constant cadence 1 | the response of `T`, and the same code as `T` |
-| `leg/ocpp/od/half` | `ondemand(T)((1-_)~_)`, one sample out of two | the response of `T`, each value held for two samples |
+| leg | wrapper | run | expected |
+| --- | --- | --- | --- |
+| `leg/ocpp/od/twin` | two copies of `T` in two `ondemand`, same inputs, outputs added; the first region always runs, the second never does, and the compiler cannot know it (the cadences read a checkbox) | usual | the response of `T` |
+| `leg/ocpp/od/one` | `ondemand(T)(1)`, the constant cadence 1 | usual | the response of `T`, and the same code as `T` |
+| `leg/ocpp/od/half` | `ondemand(T)((1-_)~_)`, one sample out of two | buttons held twice as long | the response of `T`, each value held for two samples |
+| `leg/ocpp/od/down` | `downsampling(T)(2)` | at 88200 Hz, buttons held twice as long | the response of `T`, each value held for two samples |
+| `leg/ocpp/od/up` | `upsampling(T)(2)` | usual | `T` alone at 88200 Hz, inputs and buttons held twice as long, the second sample out of two |
+| `leg/ocpp/od/updown` | `upsampling(downsampling(T)(2))(2)` | usual | the response of `T` |
 
 `twin` checks that everything that counts time works in a region, and that the same
 circuit under two clocks gives two computations. `one` checks that a region of
 cadence 1 is no region. `half` checks that the output of a region is held and that
-the time of the region stands still between two of its instants; its driver,
-`archs/impulsehalf.cpp`, keeps the buttons pressed during two buffers instead of
-one, so that `T` sees them released at the same instant of its own time, and
-`tools/od-half-reference.awk` deduces the expected response from the reference.
+the time of the region stands still between two of its instants.
+
+`down` and `up` compare a run at one sampling rate with a run at twice that rate:
+inside a `downsampling` by 2 run at 88200 Hz, `T` sees 44100 Hz, the rate of its
+reference; inside an `upsampling` by 2 run at 44100 Hz, `T` sees 88200 Hz, as when
+it is run alone at that rate. `up` has no stored reference: the run of `T` alone is
+made by the same compiler. `updown` checks the composition: `T` runs once per sample
+and sees the sampling rate of the run.
+
+The driver is `archs/impulseod.cpp`; the timing of a run is given when it is
+compiled: `OD_SR` (sampling rate), `OD_HOLD` (number of buffers during which the
+buttons stay pressed) and `OD_RATE` (the run is that many times longer, its impulse
+lasts that many samples, and one sample out of that many is printed, the last one).
+`tools/od-half-reference.awk` deduces the held response from the reference. `bs`
+is left out of `half`, `down` and `up`: it reads the size of the buffer.
 
 ```
-make ondemand -k -j 8                        # the three legs
+make ondemand resampling -k -j 8             # the six legs
 make leg/ocpp/od/half                        # one leg
 make -f Make.od mode=twin skip="bs prefix"   # one leg, without some programs
 ```

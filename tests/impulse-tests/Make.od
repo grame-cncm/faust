@@ -1,11 +1,12 @@
 #
-# Makefile for testing the regions of the clock calculus (ondemand) on the
-# impulse response corpus.
+# Makefile for testing the regions of the clock calculus (ondemand, upsampling,
+# downsampling) on the impulse response corpus.
 #
 # Every program T of dsp/ is wrapped in a region, compiled, run, and its response
-# is compared with a response deduced from reference/T.ir : no new reference is
-# written. The wrappers are generated in ir/$(outdir), next to the code compiled
-# from them ; they are not kept in the repository. Three wrappers, chosen by 'mode' :
+# is compared with a response deduced from reference/T.ir, or from a run of T
+# itself : no new reference is written. The wrappers are generated in ir/$(outdir),
+# next to the code compiled from them ; they are not kept in the repository. Six
+# wrappers, chosen by 'mode' :
 #
 #  twin : two copies of T, each one in its own region, fed with the same inputs,
 #         their outputs added. The first region runs at every sample, the second
@@ -18,9 +19,23 @@
 #         of T (compared with the code of 'process = component(T)').
 #
 #  half : T in a region that runs one sample out of two. Expected : the response
-#         of T, each value held for two samples. The driver (impulsehalf.cpp)
-#         keeps the buttons pressed twice as long, so that T sees them released
-#         at the same instant of its own time.
+#         of T, each value held for two samples. The driver keeps the buttons
+#         pressed twice as long, so that T sees them released at the same instant
+#         of its own time.
+#
+#  down : T in a downsampling by 2, run at twice the sampling rate : T sees the
+#         sampling rate of its reference. Expected : as 'half'.
+#
+#  up   : T in an upsampling by 2. Expected : what T gives when it is run alone at
+#         twice the sampling rate, on inputs and buttons held twice as long, one
+#         sample out of two being kept, the second one. That run is made here, with
+#         the same compiler.
+#
+#  updown : T in a downsampling by 2, itself in an upsampling by 2. T runs once per
+#         sample and sees the sampling rate of the run. Expected : the response of T.
+#
+# The driver is archs/impulseod.cpp ; the timing of a run (sampling rate, hold of
+# the buttons, rate) is given when it is compiled (OD_SR, OD_HOLD, OD_RATE).
 #
 
 system := $(shell uname -s)
@@ -48,16 +63,16 @@ export FAUST_LIB_PATH := $(abspath $(FAUSTLIB))
 precision ?=		# filesCompare precision (empty by default)
 FAUSTOPTIONS := -I dsp -double
 
-ifeq ($(filter $(mode),twin one half),)
-$(error mode is '$(mode)' : twin, one or half)
+ifeq ($(filter $(mode),twin one half down up updown),)
+$(error mode is '$(mode)' : twin, one, half, down, up or updown)
 endif
 
-# the driver : the usual one, except for 'half'
-ifeq ($(mode),half)
- arch := impulsehalf.cpp
-else
- arch := impulsearch.cpp
-endif
+arch := impulseod.cpp
+# the timing of the run of a wrapper, when it is not the usual one
+TIMING_half := -DOD_HOLD=2
+TIMING_down := -DOD_SR=88200 -DOD_HOLD=2
+# the timing of the run of the program alone, that gives what 'up' is expected to give
+TIMING_plain := -DOD_SR=88200 -DOD_HOLD=2 -DOD_RATE=2
 
 .PHONY: all help
 .DELETE_ON_ERROR:
@@ -67,10 +82,11 @@ endif
 dspfiles := $(wildcard dsp/*.dsp)
 # osc_enable is not tested : the enable and control primitives it uses are being removed
 dspfiles := $(filter-out dsp/osc_enable.dsp,$(dspfiles))
-# bs is not tested in mode 'half' : it reads the size of the buffer, and the second
-# run of the driver cuts each buffer at a random place. The region reads the size at
-# the sample 2n, where the program read it at the sample n : not the same buffer.
-ifeq ($(mode),half)
+# bs is not tested when the time of the region is not the time of the samples : it
+# reads the size of the buffer, and the second run of the driver cuts each buffer at
+# a random place. In 'half', the region reads the size at the sample 2n, where the
+# program read it at the sample n : not the same buffer.
+ifneq ($(filter $(mode),half down up),)
 dspfiles := $(filter-out dsp/bs.dsp,$(dspfiles))
 endif
 # the programs left out of a run : make -f Make.od skip="a b"
@@ -89,7 +105,7 @@ help:
 	@echo " 'all' (default): wrap, compile, run and compare all the dsp files"
 	@echo
 	@echo "Options:"
-	@echo " 'mode'         : the wrapper, twin, one or half (default to '$(mode)')"
+	@echo " 'mode'         : the wrapper, twin, one, half, down, up or updown (default to '$(mode)')"
 	@echo " 'lang'         : used for faust -lang option (default to '$(lang)')"
 	@echo " 'outdir'       : define the output directory (default to '$(outdir)')"
 	@echo " 'FAUSTOPTIONS' : define additional faust options (default to $(FAUSTOPTIONS))"
@@ -122,6 +138,18 @@ define WRAP_half
 process = ondemand(component("$(1)"))((1-_)~_);
 endef
 
+define WRAP_down
+process = downsampling(component("$(1)"))(2);
+endef
+
+define WRAP_up
+process = upsampling(component("$(1)"))(2);
+endef
+
+define WRAP_updown
+process = upsampling(downsampling(component("$(1)"))(2))(2);
+endef
+
 # the program itself, behind the same 'component' as in the wrappers
 define WRAP_plain
 process = component("$(1)");
@@ -140,11 +168,17 @@ ir/$(outdir)/%.dsp : dsp/%.dsp Make.od | ir/$(outdir)
 #########################################################################
 # the expected response
 
-ifeq ($(mode),half)
+ifneq ($(filter $(mode),half down up),)
 
+ifeq ($(mode),up)
+# the run of the program alone, at twice the rate
+ir/$(outdir)/%.ref : ir/$(outdir)/plain/%
+	$< -n 60000 > $@
+else
 # each run of the driver, cut at its half, each value twice
 ir/$(outdir)/%.ref : reference/%.ir tools/od-half-reference.awk | ir/$(outdir)
 	awk -v runs=4 -f tools/od-half-reference.awk $< > $@
+endif
 
 ir/$(outdir)/%.ir : ir/$(outdir)/% ir/$(outdir)/%.ref
 	$< -n 60000 > $@
@@ -169,8 +203,11 @@ ir/$(outdir)/%.same : ir/$(outdir)/%.$(ext) ir/$(outdir)/plain/%.$(ext)
 ir/$(outdir)/prefix.ir:
 	echo "todo fix bug #1071 to test dsp/prefix.dsp"
 
+ir/$(outdir)/plain/% : ir/$(outdir)/plain/%.$(ext)
+	$(CXX) $(GCCOPTIONS) $(TIMING_plain) $< -o $@
+
 ir/$(outdir)/% : ir/$(outdir)/%.$(ext)
-	$(CXX) $(GCCOPTIONS) $< -o $@
+	$(CXX) $(GCCOPTIONS) $(TIMING_$(mode)) $< -o $@
 
 ir/$(outdir)/%.$(ext) : ir/$(outdir)/%.dsp
 	$(FAUST) -lang $(lang) $(FAUSTOPTIONS) -i -A ../../architecture -a archs/$(arch) $< -o $@

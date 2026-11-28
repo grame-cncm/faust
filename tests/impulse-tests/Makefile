@@ -81,6 +81,7 @@ help:
 	@echo " 'ocpp-lazy': check double outputs with the ocpp backend under -lazyselect, -gatequiv and -selectn"
 	@echo " 'ocpp-cut': check double and float outputs with the ocpp backend under -cut"
 	@echo " 'ondemand': check double outputs of the programs wrapped in ondemand regions, with the ocpp backend in scalar mode"
+	@echo " 'resampling': check double outputs of the programs wrapped in upsampling and downsampling regions, with the ocpp backend in scalar mode"
 	@echo " 'c'      : check float and double outputs with the c backend in scalar, vec, openmp and sched modes"
 	@echo " 'c1'     : check double outputs with the cpp backend in scalar and -ec, -os and -mem0/-mem1"
 	@echo " 'c2'     : check double outputs with the cpp backend in -ec, -os/-vec -fpga-mem and -mem2"
@@ -455,9 +456,10 @@ $(eval $(call LEG, ocpp/float/cut/min20, ocpp, impulsearch.cpp, -I dsp -single -
 ocpp-cut: leg/ocpp/double/cut leg/ocpp/double/cut/min20 \
 	leg/ocpp/float/cut leg/ocpp/float/cut/min20
 
-# The regions of the clock calculus (ondemand) : every program of dsp/ wrapped in a
-# region, its response compared with a response deduced from reference/. Three
-# wrappers (twin, one, half), described in Make.od.
+# The regions of the clock calculus (ondemand, upsampling, downsampling) : every
+# program of dsp/ wrapped in a region, its response compared with a response deduced
+# from reference/, or from a run of the program itself. Six wrappers, described in
+# Make.od : twin, one and half for ondemand, down, up and updown for the resampling.
 define ODLEG
 LEGS += leg/$(strip $(1))/od/$(strip $(2))
 .PHONY: leg/$(strip $(1))/od/$(strip $(2))
@@ -468,9 +470,13 @@ endef
 $(eval $(call ODLEG, ocpp, twin))
 $(eval $(call ODLEG, ocpp, one))
 $(eval $(call ODLEG, ocpp, half))
+$(eval $(call ODLEG, ocpp, down))
+$(eval $(call ODLEG, ocpp, up))
+$(eval $(call ODLEG, ocpp, updown))
 
-.PHONY: ondemand
+.PHONY: ondemand resampling
 ondemand: leg/ocpp/od/twin leg/ocpp/od/one leg/ocpp/od/half
+resampling: leg/ocpp/od/down leg/ocpp/od/up leg/ocpp/od/updown
 
 # The controls legs (rule 6 of "The contract of a gate", tests/TESTING.md) : the controls
 # driver sets every slider, numerical entry and checkbox to a value drawn inside its range,

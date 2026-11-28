@@ -293,11 +293,24 @@ static void computeEmptyBlock(dsp* DSP, channels* ichan, channels* ochan)
 static TestMemoryReader* memory_reader = new TestMemoryReader();
 static SoundUI* sound_ui = new SoundUI("", -1, memory_reader, (sizeof(FAUSTFLOAT) == sizeof(double)));
 
+// How a driver runs a program in time. The usual run : 44100 Hz, the buttons pressed
+// during the first buffer, an impulse of one sample, every sample printed.
+struct Timing {
+    int fSR   = 44100;  // the sampling rate given to the program
+    int fHold = 1;      // the buttons stay pressed during the first fHold buffers
+    int fRate = 1;      // the run is fRate times longer, its impulse lasts fRate samples,
+                        // and one sample out of fRate is printed : the last one
+};
+
 // To be used in static context
-static void runPolyDSP(dsp* dsp, int& linenum, int nbsamples, int num_voices = 4)
+static void runPolyDSP(dsp* dsp, int& linenum, int nbsamples, int num_voices = 4, Timing timing = Timing())
 {
+    const int SR = timing.fSR;
+    nbsamples *= timing.fRate;
+    int frame = 0;
+    
     // Initialize the instance before cloning in mydsp_poly to avoid copying uninitialized state.
-    dsp->init(44100);
+    dsp->init(SR);
     mydsp_poly* DSP = new mydsp_poly(dsp, num_voices, true, false);
 
     // Soundfile setting
@@ -309,10 +322,10 @@ static void runPolyDSP(dsp* dsp, int& linenum, int nbsamples, int num_voices = 4
     controlui.initRandom();
     
     // init signal processor and the user interface values:
-    DSP->init(44100);
+    DSP->init(SR);
     
     // Check getSampleRate
-    if (DSP->getSampleRate() != 44100) {
+    if (DSP->getSampleRate() != SR) {
         cerr << "ERROR runPolyDSP in getSampleRate : " << DSP->getSampleRate() << std::endl;
     }
     
@@ -330,13 +343,13 @@ static void runPolyDSP(dsp* dsp, int& linenum, int nbsamples, int num_voices = 4
     
     // Check default after 'instanceInit'
     controlui.initRandom();
-    DSP->instanceInit(44100);
+    DSP->instanceInit(SR);
     if (!controlui.checkDefaults()) {
         cerr << "ERROR runPolyDSP in checkDefaults after 'instanceInit'" << std::endl;
     }
     
     // Init again
-    DSP->init(44100);
+    DSP->init(SR);
     
     int nins = DSP->getNumInputs();
     channels ichan(kFrames, nins);
@@ -360,6 +373,7 @@ static void runPolyDSP(dsp* dsp, int& linenum, int nbsamples, int num_voices = 4
             DSP->compute(nFrames, ichan.buffers(), ochan.buffers());
             // Print samples
             for (i = 0; i < nFrames; i++) {
+                if (frame++ % timing.fRate != timing.fRate - 1) continue;
                 printf("%6d : ", linenum++);
                 for (int c = 0; c < nouts; c++) {
                     FAUSTFLOAT f = normalize(ochan.buffers()[c][i]);
@@ -385,9 +399,12 @@ static void runPolyDSP1(dsp_factory* factory, int& linenum, int nbsamples, int n
 }
 
 // To be used in static context
-// The buttons are pressed during the first 'hold' buffers
-static void runDSP(dsp* DSP, const string& file, int& linenum, int nbsamples, bool inpl = false, bool random = false, int hold = 1)
+static void runDSP(dsp* DSP, const string& file, int& linenum, int nbsamples, bool inpl = false, bool random = false, Timing timing = Timing())
 {
+    const int SR = timing.fSR;
+    nbsamples *= timing.fRate;
+    int frame = 0;
+    
     char rcfilename[256];
     string filename = file;
     filename = filename.substr(0, filename.find ('.'));
@@ -411,10 +428,10 @@ static void runDSP(dsp* DSP, const string& file, int& linenum, int nbsamples, bo
     DSP->buildUserInterface(&midi_ui);
     
     // Init signal processor and the user interface values
-    DSP->init(44100);
+    DSP->init(SR);
     
     // Check getSampleRate
-    if (DSP->getSampleRate() != 44100) {
+    if (DSP->getSampleRate() != SR) {
         cerr << "ERROR runDSP in getSampleRate : " << DSP->getSampleRate() << std::endl;
     }
     
@@ -432,14 +449,14 @@ static void runDSP(dsp* DSP, const string& file, int& linenum, int nbsamples, bo
     
     // Check default after 'instanceInit'
     controlui.initRandom();
-    DSP->instanceInit(44100);
+    DSP->instanceInit(SR);
     if (!controlui.checkDefaults()) {
         cerr << "ERROR runDSP in checkDefaults after 'instanceInit'" << std::endl;
     }
     
     // To test that instanceInit properly init a cloned DSP
     DSP = DSP->clone();
-    DSP->instanceInit(44100);
+    DSP->instanceInit(SR);
     
     // Init UIs on cloned DSP
     DSP->buildUserInterface(&finterface);
@@ -479,11 +496,15 @@ static void runDSP(dsp* DSP, const string& file, int& linenum, int nbsamples, bo
         while (nbsamples > 0) {
             if (run == 0) {
                 ichan->impulse();
+                // an impulse of fRate samples
+                for (int c = 0; c < ((inpl) ? std::max(nins, nouts) : nins); c++) {
+                    for (int f = 1; f < timing.fRate; f++) ichan->buffers()[c][f] = FAUSTFLOAT(1);
+                }
                 finterface.setButtons(true);
             }
             if (run >= 1) {
                 ichan->zero();
-                finterface.setButtons(run < hold);
+                finterface.setButtons(run < timing.fHold);
             }
             int nFrames = min(kFrames, nbsamples);
             if (random) {
@@ -499,6 +520,7 @@ static void runDSP(dsp* DSP, const string& file, int& linenum, int nbsamples, bo
             run++;
             // Print samples
             for (i = 0; i < nFrames; i++) {
+                if (frame++ % timing.fRate != timing.fRate - 1) continue;
                 printf("%6d : ", linenum++);
                 for (int c = 0; c < nouts; c++) {
                     FAUSTFLOAT f = normalize(ochan->buffers()[c][i]);
