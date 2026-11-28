@@ -48,13 +48,12 @@ class SignalLowering : public SignalIdentity {
     // a fresh recursive group of one signal y, its definition computed by def(y) ; the
     // signal is read as y@0, the read of a projection in the normal form
     template <class Def>
-    static Tree recursion(Def def)
+    static Tree recursion(Tree clk, Def def)
     {
         Tree var = tree(unique("L"));
         Tree y   = sigProj(0, ref(var));
         Tree d   = def(y);
         rec(var, list1(d));
-        Tree clk  = clkPending();
         Tree zero = sigInt(0);
         return sigDelay(clk, y, zero);
     }
@@ -104,6 +103,7 @@ class SignalLowering : public SignalIdentity {
         if (tvec cs; isSigFIR(sig, cs)) {
             // c1 * x + c2 * x@1 + ... : the coefficients after the source, from delay 0 ;
             // a projection, the bare source of a kernel, is read as x@0
+            Tree clk = selfClock(sigClock(sig));
             Tree x   = self(cs[0]);
             int  i;
             Tree g;
@@ -116,7 +116,6 @@ class SignalLowering : public SignalIdentity {
                 Tree c   = self(cs[k]);
                 Tree tap = x;
                 if (k != 1 || proj) {
-                    Tree clk = clkPending();
                     Tree amt = sigInt(int(k) - 1);
                     tap      = sigDelay(clk, x, amt);
                 }
@@ -132,13 +131,13 @@ class SignalLowering : public SignalIdentity {
             for (size_t k = 1; k < cs.size(); k++) {
                 c.push_back(self(cs[k]));
             }
-            return recursion([&](Tree y) {
+            Tree clk = selfClock(sigClock(sig));
+            return recursion(clk, [&](Tree y) {
                 Tree acc = x;
                 for (size_t k = 0; k < c.size(); k++) {
                     if (isZero(c[k])) {
                         continue;
                     }
-                    Tree clk  = clkPending();
                     Tree amt  = sigInt(int(k) + 1);
                     Tree tap  = sigDelay(clk, y, amt);
                     Tree term = isOne(c[k]) ? tap : sigMul(c[k], tap);
@@ -151,8 +150,8 @@ class SignalLowering : public SignalIdentity {
             // y = mix(p, x, y@1) = x + p * (y@1 - x)
             Tree x = self(tx);
             Tree p = self(tp);
-            return recursion([&](Tree y) {
-                Tree clk  = clkPending();
+            Tree clk = selfClock(sigClock(sig));
+            return recursion(clk, [&](Tree y) {
                 Tree one  = sigInt(1);
                 Tree prev = sigDelay(clk, y, one);
                 Tree dif  = sigSub(prev, x);

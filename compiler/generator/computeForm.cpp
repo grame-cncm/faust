@@ -481,8 +481,10 @@ class Translation : public TransformAlgebra {
         if (isSigMix(sig, w, a, b)) {
             return o(cfMix(c[0].out, c[1].out, c[2].out, mixForm(w, a, b)));
         }
-        if (isSigIRM(sig, x, p)) {
-            return o(cfIrm(c[0].out, c[1].out, irmForm(sig, x, p)));
+        if (Tree clk; isSigIRM(sig, clk, x, p)) {
+            // branch 0 is the clock : the transformed clock, then the input and the pole
+            Tree clk2 = clkTree(outOf(clockOf(clk, ev)));
+            return o(cfIrm(clk2, c[1].out, c[2].out, irmForm(sig, x, p)));
         }
         if (isSigFrac(sig, x)) {
             return o(cfFrac(c[0].out, approxRoundApplies(getCertifiedSigType(x))));
@@ -989,6 +991,9 @@ bool settles(Tree t, std::unordered_map<Tree, bool>& memo)
     } else if (t->arity() > 0 && ty) {
         r = true;
         for (Tree b : t->branches()) {
+            if (isClock(b)) {
+                continue;  // the clock of a kernel : not an operand
+            }
             if (isSigInput(b, &i)) {
                 r = false;  // an input, which may be left without a type here
                 break;

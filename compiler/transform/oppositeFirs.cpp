@@ -127,7 +127,9 @@ std::unordered_set<Tree> negatedOfPairs(Tree L)
         for (Tree g : bySource[v[0]]) {
             tvec w;
             isSigFIR(g, w);
-            if (g != f && oppositeFirs(v, w)) {
+            // two FIRs of one source and of opposite coefficients are one computation
+            // when they count on the same clock
+            if (g != f && sigClock(g) == sigClock(f) && oppositeFirs(v, w)) {
                 negated.insert(f);
                 break;
             }
@@ -136,8 +138,9 @@ std::unordered_set<Tree> negatedOfPairs(Tree L)
     return negated;
 }
 
-// FIR(x; -c0, -c1, ...), v = [x, c0, c1, ...] : the opposite as the normal form writes it
-Tree opposite(const tvec& v)
+// FIR(x; -c0, -c1, ...), v = [x, c0, c1, ...] : the opposite as the normal form writes it,
+// on the clock of the FIR
+Tree opposite(Tree clk, const tvec& v)
 {
     tvec w{v[0]};
     for (size_t k = 1; k < v.size(); k++) {
@@ -155,7 +158,7 @@ Tree opposite(const tvec& v)
             w.push_back(n);
         }
     }
-    return sigFIR(w);
+    return sigFIR(clk, w);
 }
 
 }  // namespace
@@ -176,7 +179,9 @@ Tree shareOppositeFirs(Tree L, std::unordered_map<Tree, Tree>* image)
         if (!negated.count(orig) || !isSigFIR(rebuilt, v)) {
             return rebuilt;
         }
-        Tree f = opposite(v);
+        // the clock of the FIR, taken from the rebuilt side
+        Tree clk = sigClock(rebuilt);
+        Tree f   = opposite(clk, v);
         return sigNeg(f);
     };
     Tree r = treeRewritePaired(L, rule, memo);

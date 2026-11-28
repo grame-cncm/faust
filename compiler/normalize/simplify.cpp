@@ -338,7 +338,7 @@ Tree simplifyCompound(Tree sig)
         while (n > 1 && isZero(cs[n - 1])) n--;
         if (n == cs.size()) return sig;
         if (n == 1) return cs[0];
-        return sigIIR(tvec(cs.begin(), cs.begin() + n));
+        return sigIIR(sigClock(sig), tvec(cs.begin(), cs.begin() + n));
     }
     // neg folds on a number, and -(-y) is y
     if (isSigNeg(sig, x)) {

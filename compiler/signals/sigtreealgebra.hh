@@ -203,22 +203,26 @@ class SIGS_API TreeAlgebra : public SignalDispatch<Tree> {
     Tree Tpt(const Tree& x) const override { return tree(sigs::g.SIGTPT, x); }
     Tree Phase(const Tree& x, const Tree& p) const override { return tree(sigs::g.SIGPHASE, x, p); }
     // the kernels stay nodes, their children the arguments of their operations :
-    // FIR[x, c0, ...], IIR[x, c1, ...], Sum[t0, ...], Prod[f0, ...]
+    // FIR[clk, x, c0, ...], IIR[clk, x, c1, ...], Sum[t0, ...], Prod[f0, ...] ; a kernel
+    // that reads the past carries its clock as its first branch
     Tree Sum(const std::vector<Tree>& t) const override { return tree(sigs::g.SIGSUM, t); }
     Tree Prod(const std::vector<Tree>& t) const override { return tree(sigs::g.SIGPROD, t); }
-    Tree Fir(const Tree& x, const std::vector<Tree>& c) const override
+    Tree Fir(const Clock<Tree>& clk, const Tree& x, const std::vector<Tree>& c) const override
     {
-        tvec b{x};
+        tvec b{clkTree(clk), x};
         b.insert(b.end(), c.begin(), c.end());
         return tree(sigs::g.SIGFIR, b);
     }
-    Tree Iir(const Tree& x, const std::vector<Tree>& c) const override
+    Tree Iir(const Clock<Tree>& clk, const Tree& x, const std::vector<Tree>& c) const override
     {
-        tvec b{x};
+        tvec b{clkTree(clk), x};
         b.insert(b.end(), c.begin(), c.end());
         return tree(sigs::g.SIGIIR, b);
     }
-    Tree Irm(const Tree& x, const Tree& c) const override { return tree(sigs::g.SIGIRM, x, c); }
+    Tree Irm(const Clock<Tree>& clk, const Tree& x, const Tree& c) const override
+    {
+        return tree(sigs::g.SIGIRM, clkTree(clk), x, c);
+    }
     Tree Bpf(const Tree& x, const std::vector<Tree>& t, const std::vector<Tree>& r) const override
     {
         tvec b{x};

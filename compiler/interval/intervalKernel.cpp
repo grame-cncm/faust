@@ -297,7 +297,7 @@ interval interval_algebra::Prod(const std::vector<interval>& factors) const
 // Fir : the products of the coefficients by the delayed samples, a null coefficient
 // skipped (the definition, as the signal dispatch expanded it) ; it may overflow when one
 // of its products or partial sums may
-interval interval_algebra::Fir(const interval& x, const std::vector<interval>& coefs) const
+interval interval_algebra::Fir(const Clock<interval>& clk, const interval& x, const std::vector<interval>& coefs) const
 {
     bool     first    = true;
     bool     overflow = false;
@@ -307,7 +307,7 @@ interval interval_algebra::Fir(const interval& x, const std::vector<interval>& c
         const interval& ck = coefs[k];
         real               = real || ck.lsb() < 0;
         if (!ck.isEmpty() && ck.lo() == 0 && ck.hi() == 0 && !ck.mayBeInvalid()) continue;
-        const interval term = (k == 0) ? Mul(ck, x) : Mul(ck, Delay(Clock<interval>(), x, IntNum(int(k))));
+        const interval term = (k == 0) ? Mul(ck, x) : Mul(ck, Delay(clk, x, IntNum(int(k))));
         acc                 = first ? term : Add(acc, term);
         overflow            = overflow || term.mayOverflow() || acc.mayOverflow();
         first               = false;
@@ -404,9 +404,9 @@ interval interval_algebra::Bpf(const interval& x, const std::vector<interval>& t
 
 // Iir : the certified gain of a stable filter with constant coefficients, the program's
 // rounding included ; anything, NaN included, otherwise
-interval interval_algebra::Iir(const interval& x, const std::vector<interval>& coefs) const
+interval interval_algebra::Iir(const Clock<interval>& clk, const interval& x, const std::vector<interval>& coefs) const
 {
-    if (movesAny(x, coefs)) return withMotionFrom(Iir(still(x), still(coefs)), Iir(forAllTime(x), forAllTime(coefs)));
+    if (movesAny(x, coefs)) return withMotionFrom(Iir(clk, still(x), still(coefs)), Iir(clk, forAllTime(x), forAllTime(coefs)));
     // A filter whose non null coefficients sit at the multiples of a step d,
     // y(n) = x(n) + c_d y(n-d) + c_2d y(n-2d) + ..., has the impulse response of the filter
     // c_d, c_2d, ... with d - 1 zeros between its samples : the same sum of |h|, the same
@@ -421,7 +421,7 @@ interval interval_algebra::Iir(const interval& x, const std::vector<interval>& c
         if (d > 1) {
             std::vector<interval> reduced;
             for (size_t k = d - 1; k < coefs.size(); k += d) reduced.push_back(coefs[k]);
-            return Iir(x, reduced);
+            return Iir(clk, x, reduced);
         }
     }
     if (x.isEmpty() || std::any_of(coefs.begin(), coefs.end(), [](const interval& c) { return c.isEmpty(); })) {

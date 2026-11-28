@@ -135,7 +135,7 @@ class FaustCoreAlgebra
     //               selects the last region) : the break-point function, a selection by
     //               the position of x among increasing thresholds, r having one more
     //               element than t
-    virtual T Iir(const T& x, const std::vector<T>& coefs) const                      = 0;
+    virtual T Iir(const Clock<T>& clk, const T& x, const std::vector<T>& coefs) const = 0;
     virtual T Bpf(const T& x, const std::vector<T>& t, const std::vector<T>& r) const = 0;
 
     // x at the first sample, then y one sample late : a state of one sample, held by the

@@ -170,7 +170,7 @@ bool mterm::tptFactors(Tree& g, Tree& d) const
  * factors, all of them of order 2 or less (constant in the sample : a FIR multiplies the
  * sample of x read k samples ago by the coefficient of the current sample)
  */
-bool mterm::tapOf(Tree& source, int& delay, mterm& coef) const
+bool mterm::tapOf(Tree& clock, Tree& source, int& delay, mterm& coef) const
 {
     if (isZero(fCoef)) {
         return false;
@@ -190,10 +190,13 @@ bool mterm::tapOf(Tree& source, int& delay, mterm& coef) const
     // (a recursive projection read at delay 0 is written x@0 by the normal form)
     Tree x, d;
     int  k;
-    if (isSigDelay(f, x, d) && isSigInt(d, &k) && k >= 0) {
+    Tree clk;
+    if (isSigDelay(f, clk, x, d) && isSigInt(d, &k) && k >= 0) {
+        clock  = clk;
         source = x;
         delay  = k;
     } else {
+        clock  = nullptr;
         source = f;
         delay  = 0;
     }

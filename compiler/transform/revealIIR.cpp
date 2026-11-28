@@ -294,6 +294,32 @@ struct LinearTerm {
 
 // does t read target, crossing into the definitions of the recursions it reads ? seen
 // holds the nodes already explored (none of them reaches target), shared by the calls
+// The clock of the delay through which the feedback tap t reads self
+static Tree feedbackClock(Tree t, Tree self)
+{
+    Tree u;
+    if (isSigNeg(t, u)) {
+        t = u;
+    }
+    std::vector<Tree> fs;
+    tvec              ps;
+    Tree              x, y;
+    if (isSigProd(t, ps)) {
+        fs = ps;
+    } else if (isSigMul(t, x, y)) {
+        fs = {x, y};
+    } else {
+        fs = {t};
+    }
+    for (Tree f : fs) {
+        Tree clk, d, n;
+        if (isSigDelay(f, clk, d, n) && d == self) {
+            return clk;
+        }
+    }
+    return nullptr;
+}
+
 static bool readsBack(Tree t, Tree target, std::set<Tree>& seen)
 {
     std::vector<Tree> st{t};
@@ -323,7 +349,7 @@ static bool readsBack(Tree t, Tree target, std::set<Tree>& seen)
 // is linear in its input. The constant factors of the input go out, read once and applied
 // to the output. A factor that may change in time (a control, the block size) stays in : the
 // filter sums its past inputs, each one scaled by the value of k at its own instant.
-static Tree scaledIIR(const tvec& iir)
+static Tree scaledIIR(Tree clk, const tvec& iir)
 {
     Tree in = iir[0];
     Tree u;
@@ -342,12 +368,12 @@ static Tree scaledIIR(const tvec& iir)
     if (!konst.empty() && !rest.empty()) {
         tvec v = iir;
         v[0]   = (rest.size() == 1) ? rest[0] : sigProd(rest);
-        konst.push_back(sigIIR(v));
+        konst.push_back(sigIIR(clk, v));
         r = sigProd(konst);
     } else {
         tvec v = iir;
         v[0]   = in;
-        r      = sigIIR(v);
+        r      = sigIIR(clk, v);
     }
     return neg ? sigNeg(r) : r;
 }
@@ -355,9 +381,10 @@ static Tree scaledIIR(const tvec& iir)
 static bool linearRecursion(Tree def, Tree self, const std::function<Tree(Tree)>& image, Tree& result)
 {
     std::vector<LinearTerm>                                     terms;
+    Tree                                                        clock = nullptr;  // of the feedback delays
     std::function<bool(Tree, const std::vector<Tree>&, bool)> expand = [&](Tree t, const std::vector<Tree>& slow,
                                                                             bool neg) -> bool {
-        Tree u, d, n;
+        Tree u, d, n, clk;
         int  k;
         tvec v;
         if (!containsSelf(t, self)) {
@@ -373,7 +400,11 @@ static bool linearRecursion(Tree def, Tree self, const std::function<Tree(Tree)>
             }
             return true;
         }
-        if (isSigDelay(t, d, n) && d == self && isSigInt(n, &k) && k >= 1) {
+        if (isSigDelay(t, clk, d, n) && d == self && isSigInt(n, &k) && k >= 1) {
+            if (clock != nullptr && clock != clk) {
+                return false;  // y read back on two clocks : not one recursion
+            }
+            clock = clk;
             terms.push_back({slow, neg, t, 1, k});
             return true;
         }
@@ -473,7 +504,7 @@ static bool linearRecursion(Tree def, Tree self, const std::function<Tree(Tree)>
     for (size_t j = 1; j < iir.size(); j++) {
         if (sigs::isAudioRate(iir[j])) return false;
     }
-    result = scaledIIR(iir);
+    result = scaledIIR(clock, iir);
     return true;
 }
 
@@ -541,7 +572,7 @@ Tree revealIIR(Tree L1)
             int               k;
             std::vector<Tree> cf;
             bool              neg;
-            if ((isSigFIR(f) && (f->branch(0) == orig)) || feedbackTap(f, orig, k, cf, neg)) {
+            if (isSigFIR(f, orig) || feedbackTap(f, orig, k, cf, neg)) {
                 R.push_back(f);
             }
         }
@@ -564,7 +595,8 @@ Tree revealIIR(Tree L1)
         // the coefficients c1, c2, ... (rebuilt side) : the FIR's beyond its null c0, or
         // the single tap's, zeros before its delay
         tvec coefs;
-        if (tvec coef1; isSigFIR(R[0], coef1)) {
+        Tree clock;  // of the delays of the feedback
+        if (tvec coef1; isSigFIR(R[0], clock, coef1)) {
             // The COEFFICIENTS must be slow rate : an audio-rate coefficient
             // (state or input dependent) makes a nonlinear or time-varying
             // kernel, not an IIR. O(1) by the synthesized bit. This is a
@@ -588,6 +620,7 @@ Tree revealIIR(Tree L1)
             std::vector<Tree> cf;
             bool              neg;
             feedbackTap(R[0], orig, k, cf, neg);
+            clock = feedbackClock(R[0], orig);
             tvec ci;
             for (Tree f : cf) {
                 Tree c = image(f);
@@ -651,7 +684,7 @@ Tree revealIIR(Tree L1)
             }
             iir.push_back(c);
         }
-        return scaledIIR(iir);
+        return scaledIIR(clock, iir);
     };
 
     return treeRewritePairedMemo(L1, pre, rule, memo, defRule);
@@ -716,8 +749,10 @@ static Tree iirAsIRM(Tree t)
         return nullptr;
     }
     Tree x = v[0], c = v[1];
+    Tree clk = sigClock(t);
     if (complements(x, c)) {
-        return sigIRM(sigReal(1.0), c);
+        Tree one = sigReal(1.0);
+        return sigIRM(clk, one, c);
     }
     tvec fs;
     if (isSigProd(x, fs)) {
@@ -728,7 +763,7 @@ static Tree iirAsIRM(Tree t)
                 if (j != k) rest.push_back(fs[j]);
             }
             Tree a = (rest.size() == 1) ? rest[0] : sigProd(rest);
-            return sigIRM(a, c);
+            return sigIRM(clk, a, c);
         }
     }
     // the weight w = 1 - c divides x up to a constant : the normal form merges the
@@ -741,7 +776,7 @@ static Tree iirAsIRM(Tree t)
         const mterm mx(x), mw(w);
         if (mw.isNotZero() && !mw.factors().empty() && mx.hasDivisor(mw)) {
             const mterm q = mx / mw;
-            return sigIRM(q.normalizedTree(), c);
+            return sigIRM(clk, q.normalizedTree(), c);
         }
     }
     return nullptr;
@@ -780,9 +815,8 @@ static bool isMaxBound(Tree t, Tree& u)
 }
 
 // the normal form of x@1 - x
-static Tree backwardDifference(Tree x)
+static Tree backwardDifference(Tree clk, Tree x)
 {
-    Tree clk = clkPending();
     Tree one = sigInt(1);
     Tree x1  = sigDelay(clk, x, one);
     Tree dx = sigSub(x1, x);
@@ -830,7 +864,7 @@ static bool isTermwiseDifference(Tree d, Tree x)
 // d is x@1 - x : term by term, or, x free of recursions, as the normal form writes it, or as
 // the difference of the integers whose conversion x is (1 : si.smooth(p) computes
 // float(1@1 - 1))
-static bool isDifferenceOf(Tree d, Tree x)
+static bool isDifferenceOf(Tree clk, Tree d, Tree x)
 {
     if (isTermwiseDifference(d, x)) {
         return true;
@@ -838,7 +872,7 @@ static bool isDifferenceOf(Tree d, Tree x)
     if (!x->isRecFree() || !d->isRecFree()) {
         return false;
     }
-    if (backwardDifference(x) == d) {
+    if (backwardDifference(clk, x) == d) {
         return true;
     }
     Tree   di, xi;
@@ -847,11 +881,11 @@ static bool isDifferenceOf(Tree d, Tree x)
         return false;
     }
     if (isSigFloatCast(x, xi)) {
-        return backwardDifference(xi) == di;
+        return backwardDifference(clk, xi) == di;
     }
     if (isSigReal(x, &k) && k == std::trunc(k) && std::abs(k) < 2147483648.0) {
         Tree ki = sigInt(int(k));
-        return backwardDifference(ki) == di;
+        return backwardDifference(clk, ki) == di;
     }
     return false;
 }
@@ -909,7 +943,8 @@ static bool takeFactorsOf(const tvec& fs, std::vector<bool>& used, Tree c, doubl
 // t is the error term g * c * IIR(d; c) or g * IIR(c * d; c), g a number (none : nullptr),
 // which the normal form distributes over the sum x + e (si.smoo : *(0.25)), possibly negated
 // (neg)
-static bool isErrorTerm(Tree t, bool& neg, Tree& g, Tree& c, Tree& d)
+// (clk : the clock of the IIR of the error)
+static bool isErrorTerm(Tree t, bool& neg, Tree& g, Tree& c, Tree& d, Tree& clk)
 {
     tvec fs;
     Tree u;
@@ -917,7 +952,7 @@ static bool isErrorTerm(Tree t, bool& neg, Tree& g, Tree& c, Tree& d)
     productFactors(neg ? u : t, fs);
     for (size_t i = 0; i < fs.size(); i++) {
         tvec v;
-        if (!isSigIIR(fs[i], v) || v.size() != 2) continue;
+        if (!isSigIIR(fs[i], clk, v) || v.size() != 2) continue;
         std::vector<bool> used(fs.size(), false);
         used[i]  = true;
         c        = d = nullptr;
@@ -1062,9 +1097,9 @@ static Tree errorFormAsIRM(Tree t)
         return nullptr;
     }
     for (size_t k = 0; k < ws.size(); k++) {
-        Tree g, c, d, u;
+        Tree g, c, d, u, clk;
         bool neg;
-        if (!isErrorTerm(ws[k], neg, g, c, d)) continue;
+        if (!isErrorTerm(ws[k], neg, g, c, d, clk)) continue;
         if (isMaxBound(d, u)) {
             d = u;
         }
@@ -1097,7 +1132,7 @@ static Tree errorFormAsIRM(Tree t)
             }
             if (found) {
                 Tree x  = (xs.size() == 1) ? xs[0] : sigSum(xs);
-                Tree m  = sigIRM(x, c);
+                Tree m  = sigIRM(clk, x, c);
                 Tree gm = (g == nullptr) ? m : sigMul(g, m);
                 if (neg) gm = sigNeg(gm);
                 tvec rest;
@@ -1133,8 +1168,8 @@ static Tree errorFormAsIRM(Tree t)
         }
         if (!exact) continue;
         Tree x = (xs.size() == 1) ? xs[0] : (g == nullptr) ? sigSum(xs) : simplify(sigSum(xs));
-        if (!isDifferenceOf(d, x)) continue;
-        Tree m = sigIRM(x, c);
+        if (!isDifferenceOf(clk, d, x)) continue;
+        Tree m = sigIRM(clk, x, c);
         return (g == nullptr) ? m : sigMul(g, m);
     }
     return nullptr;
@@ -1205,7 +1240,7 @@ Tree revealIRM(Tree L1)
         if (ix == nullptr || ic == nullptr) {
             return rebuilt;
         }
-        return sigIRM(ix, swapped ? complementWeight(ic) : ic);
+        return sigIRM(sigClock(swapped ? a : b), ix, swapped ? complementWeight(ic) : ic);
     };
 
     return treeRewritePairedMemo(L1, pre, rule, memo, defRule);

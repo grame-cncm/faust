@@ -54,17 +54,19 @@ bool sameMagnitude(double hi, double lo)
     return hi - lo <= std::ldexp(1.0, -46) * lo;
 }
 
-/// an atom of the rows : a signal, or a signal read d samples late (a tap)
+/// an atom of the rows : a signal, or a signal read d samples late (a tap), on the clock
+/// of that delay (nullptr without delay)
 struct AtomKey {
     Tree base;
     int  delay;
-    bool operator==(const AtomKey& o) const { return base == o.base && delay == o.delay; }
+    Tree clock = nullptr;
+    bool operator==(const AtomKey& o) const { return base == o.base && delay == o.delay && clock == o.clock; }
 };
 
 struct AtomKeyHash {
     size_t operator()(const AtomKey& k) const
     {
-        return std::hash<Tree>()(k.base) * 31 + std::hash<int>()(k.delay);
+        return (std::hash<Tree>()(k.base) * 31 + std::hash<int>()(k.delay)) * 31 + std::hash<Tree>()(k.clock);
     }
 };
 
@@ -123,7 +125,7 @@ class Planner {
     std::unordered_set<Tree> fCone;  ///< the cone of the memory decisions : no row there
 
     bool isReal(Tree t) const { return fExact.nature(t) == kReal; }
-    int  atom(Tree base, int delay);
+    int  atom(Tree base, int delay, Tree clk = nullptr);
     bool parseTerm(Tree t, double sign, std::vector<std::pair<int, double>>& terms,
                    std::vector<SymTerm>& sym);
     bool canonicalCoefficient(Tree c, Tree& canon, double& sign);
@@ -134,16 +136,18 @@ class Planner {
     Tree buildRow(int r, std::unordered_map<Tree, Tree>& memo);
 };
 
-int Planner::atom(Tree base, int delay)
+int Planner::atom(Tree base, int delay, Tree clk)
 {
-    // x@d with a constant d is the tap d of x, the same atom as the tap of a FIR on x
-    Tree x, d;
+    // x@d with a constant d is the tap d of x, the same atom as the tap of a FIR on x, when
+    // the two count on the same clock
+    Tree dclk, x, d;
     int  k;
-    if (isSigDelay(base, x, d) && isSigInt(d, &k) && k >= 0) {
+    if (isSigDelay(base, dclk, x, d) && isSigInt(d, &k) && k >= 0 && (delay == 0 || clk == dclk)) {
         base = x;
         delay += k;
+        clk = dclk;
     }
-    AtomKey key{base, delay};
+    AtomKey key{base, delay, (delay > 0 || clk != nullptr) ? clk : nullptr};
     auto    it = fIndex.find(key);
     if (it != fIndex.end()) {
         return it->second;
@@ -321,7 +325,7 @@ bool Planner::rowOf(Tree t, Row& row)
         if (numeric) {
             for (size_t i = 0; i < cs.size(); i++) {
                 if (cs[i] != 0) {
-                    row.terms.push_back({atom(subs[0], int(i)), cs[i]});
+                    row.terms.push_back({atom(subs[0], int(i), sigClock(t)), cs[i]});
                 }
             }
         } else {
@@ -337,7 +341,7 @@ bool Planner::rowOf(Tree t, Row& row)
                     return false;
                 }
                 common = canon;
-                row.sym.push_back({atom(subs[0], int(i) - 1), s, canon});
+                row.sym.push_back({atom(subs[0], int(i) - 1, sigClock(t)), s, canon});
             }
             if (row.sym.size() < 2) {
                 return false;
@@ -785,7 +789,8 @@ Tree Planner::buildAtom(int a, std::unordered_map<Tree, Tree>& memo)
         Tree g;
         if (def.orig.delay > 0 || isProj(def.orig.base, &i, g)) {
             Tree d = sigInt(def.orig.delay);
-            Tree clk = clkPending();
+            // (a projection read at the current tick without a tap has no clock of its own)
+            Tree clk = (def.orig.clock != nullptr) ? def.orig.clock : clkPending();
             t        = sigDelay(clk, t, d);
         }
     } else if (def.kind == AtomDef::kProduct) {
@@ -1052,7 +1057,7 @@ Tree foldIirGains(Tree L, std::unordered_map<Tree, Tree>& memo)
         gains.push_back(iir[0]);
         Tree x  = sigProd(gains);  // k * x, at the rate of x
         iir[0]  = x;
-        Tree f  = sigIIR(iir);
+        Tree f  = sigIIR(sigClock(fr[filter]), iir);
         tvec rest;
         for (size_t k = 0; k < fo.size(); k++) {
             if (int(k) == filter) {
@@ -1093,7 +1098,7 @@ bool negatedFactor(Tree f, Tree& opposite)
                 return false;
             }
         }
-        opposite = sigFIR(opp);
+        opposite = sigFIR(sigClock(f), opp);
         return true;
     }
     if (isSigSum(f, ts) && !ts.empty()) {

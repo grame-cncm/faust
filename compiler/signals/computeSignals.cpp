@@ -85,16 +85,22 @@ SIGS_API bool isCfMix(Tree s, Tree& c, Tree& a, Tree& b, MixForm& form)
     return true;
 }
 
-SIGS_API Tree cfIrm(Tree x, Tree c, IrmForm form)
+SIGS_API Tree cfIrm(Tree clk, Tree x, Tree c, IrmForm form)
 {
-    return tree(sigs::g.CFIRM, x, c, datum(int(form)));
+    return tree(sigs::g.CFIRM, clk, x, c, datum(int(form)));
 }
 
 SIGS_API bool isCfIrm(Tree s, Tree& x, Tree& c, IrmForm& form)
 {
+    Tree clk;
+    return isCfIrm(s, clk, x, c, form);
+}
+
+SIGS_API bool isCfIrm(Tree s, Tree& clk, Tree& x, Tree& c, IrmForm& form)
+{
     Tree d;
     int  v;
-    if (!isTree(s, sigs::g.CFIRM, x, c, d) || !datumOf(d, v)) {
+    if (!isTree(s, sigs::g.CFIRM, clk, x, c, d) || !datumOf(d, v)) {
         return false;
     }
     form = IrmForm(v);

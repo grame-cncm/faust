@@ -262,9 +262,9 @@ interval interval_algebra::numericMixWeight(const interval& c, const interval& a
 // mix : the samples are mixes of x and of a state in the invariant, the state 0 before the
 // first sample aside. A pole beyond [0, 1] (a recursion that may diverge) or an unbounded
 // x : anything, NaN included.
-interval interval_algebra::Irm(const interval& x, const interval& c) const
+interval interval_algebra::Irm(const Clock<interval>& clk, const interval& x, const interval& c) const
 {
-    if (movesAny(x, c)) return withMotionFrom(Irm(still(x), still(c)), Irm(forAllTime(x), forAllTime(c)));
+    if (movesAny(x, c)) return withMotionFrom(Irm(clk, still(x), still(c)), Irm(clk, forAllTime(x), forAllTime(c)));
     if (x.isEmpty() || c.isEmpty()) return empty().withInvalid(x.mayBeInvalid() || c.mayBeInvalid());
     const bool     invalid  = x.mayBeInvalid() || c.mayBeInvalid();
     const int      lsb      = std::min({x.lsb(), c.lsb(), -1});

@@ -42,6 +42,7 @@
 #include "ppsig.hh"
 #include "signals.hh"
 #include "sigpattern.hh"
+#include "computeSignals.hh"
 #include "sigtreealgebra.hh"
 #include "xtended.hh"
 
@@ -194,6 +195,13 @@ SIGS_API Tree sigClock(Tree t)
 {
     Tree clk, x, y;
     if (isSigDelay1(t, clk, x) || isSigDelay(t, clk, x, y) || isSigPrefix(t, clk, x, y)) {
+        return clk;
+    }
+    IrmForm form;
+    if (isSigIRM(t, clk, x, y) || isCfIrm(t, clk, x, y, form)) {
+        return clk;
+    }
+    if (tvec v; isSigFIR(t, clk, v) || isSigIIR(t, clk, v)) {
         return clk;
     }
     return nullptr;
@@ -1093,7 +1101,7 @@ siglist treeConvert(Tree t)
 
 // FIR
 
-SIGS_API Tree sigFIR(const tvec& sigcoefs)
+SIGS_API Tree sigFIR(Tree clk, const tvec& sigcoefs)
 {
     // Construction invariant : a FIR with real taps (delays) is audio rate
     // by its local mask whatever its source -- FIR[1, 0, 1] is 1@1. The
@@ -1104,7 +1112,9 @@ SIGS_API Tree sigFIR(const tvec& sigcoefs)
         tlib::error("ERROR : sigFIR needs a signal and at least one coefficient, and a signal "
                     "at audio rate when there is only one coefficient\n");
     }
-    return tree(sigs::g.SIGFIR, sigcoefs);
+    tvec branches{clk};
+    branches.insert(branches.end(), sigcoefs.begin(), sigcoefs.end());
+    return tree(sigs::g.SIGFIR, branches);
 }
 
 SIGS_API bool isSigFIR(Tree s)
@@ -1133,13 +1143,21 @@ SIGS_API bool isSigTemp(Tree s)
 
 SIGS_API bool isSigFIR(Tree s, Tree c0)
 {
-    return isTree(s, sigs::g.SIGFIR) && (s->branch(0) == c0);
+    return isTree(s, sigs::g.SIGFIR) && (s->branch(1) == c0);
 }
 
 SIGS_API bool isSigFIR(Tree s, tvec& sigcoefs)
 {
+    Tree clk;
+    return isSigFIR(s, clk, sigcoefs);
+}
+
+SIGS_API bool isSigFIR(Tree s, Tree& clk, tvec& sigcoefs)
+{
     if (isTree(s, sigs::g.SIGFIR)) {
-        sigcoefs = s->branches();
+        const tvec& b = s->branches();
+        clk           = b[0];
+        sigcoefs.assign(b.begin() + 1, b.end());
         return true;
     } else {
         return false;
@@ -1148,13 +1166,15 @@ SIGS_API bool isSigFIR(Tree s, tvec& sigcoefs)
 
 // IIR
 
-SIGS_API Tree sigIIR(const tvec& sigcoefs)
+SIGS_API Tree sigIIR(Tree clk, const tvec& sigcoefs)
 {
     // IIR[X, C1..Cn] : y = X + C1 y' + ... + Cn y@n
     if (sigcoefs.size() < 2) {
         tlib::error("ERROR : sigIIR needs a signal and at least one coefficient\n");
     }
-    return tree(sigs::g.SIGIIR, sigcoefs);
+    tvec branches{clk};
+    branches.insert(branches.end(), sigcoefs.begin(), sigcoefs.end());
+    return tree(sigs::g.SIGIIR, branches);
 }
 
 SIGS_API bool isSigIIR(Tree s)
@@ -1164,13 +1184,21 @@ SIGS_API bool isSigIIR(Tree s)
 
 SIGS_API bool isSigIIR(Tree s, Tree c0)
 {
-    return isTree(s, sigs::g.SIGIIR) && (s->branch(0) == c0);
+    return isTree(s, sigs::g.SIGIIR) && (s->branch(1) == c0);
 }
 
 SIGS_API bool isSigIIR(Tree s, tvec& sigcoefs)
 {
+    Tree clk;
+    return isSigIIR(s, clk, sigcoefs);
+}
+
+SIGS_API bool isSigIIR(Tree s, Tree& clk, tvec& sigcoefs)
+{
     if (isTree(s, sigs::g.SIGIIR)) {
-        sigcoefs = s->branches();
+        const tvec& b = s->branches();
+        clk           = b[0];
+        sigcoefs.assign(b.begin() + 1, b.end());
         return true;
     } else {
         return false;
@@ -1256,9 +1284,9 @@ SIGS_API bool isSigMix(Tree s, Tree& c, Tree& a, Tree& b)
 }
 
 // IRM(x; c) = y, y = mix(c, x, y@1)
-SIGS_API Tree sigIRM(Tree x, Tree c)
+SIGS_API Tree sigIRM(Tree clk, Tree x, Tree c)
 {
-    return tree(sigs::g.SIGIRM, x, c);
+    return tree(sigs::g.SIGIRM, clk, x, c);
 }
 
 SIGS_API bool isSigIRM(Tree s)
@@ -1268,7 +1296,13 @@ SIGS_API bool isSigIRM(Tree s)
 
 SIGS_API bool isSigIRM(Tree s, Tree& x, Tree& c)
 {
-    return isTree(s, sigs::g.SIGIRM, x, c);
+    Tree clk;
+    return isTree(s, sigs::g.SIGIRM, clk, x, c);
+}
+
+SIGS_API bool isSigIRM(Tree s, Tree& clk, Tree& x, Tree& c)
+{
+    return isTree(s, sigs::g.SIGIRM, clk, x, c);
 }
 
 // Bpf(x; t; r) : the children x, t1..tn, r0..rn

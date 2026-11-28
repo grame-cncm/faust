@@ -70,7 +70,7 @@ Tree makeSigFIR(Tree sig, int d)
         V.push_back(sigInt(0));
     }
     V.push_back(sigInt(1));
-    return sigFIR(V);
+    return sigFIR(clkPending(), V);
 }
 
 //-------------------------------------------------------------------------
@@ -88,7 +88,7 @@ Tree delaySigFIR(Tree s1, Tree s2)
                 for (unsigned int i = 1; i < V1.size(); i++) {
                     VR.push_back(V1[i]);
                 }
-                return sigFIR(VR);
+                return sigFIR(clkPending(), VR);
             } else {
                 // (port note : the source branch also unwraps sigClocked
                 // wrappers here ; this branch has no clock system)
@@ -121,7 +121,7 @@ Tree negSigFIR(Tree sig)
         for (unsigned int i = 1; i < V.size(); i++) {
             V[i] = minusOneTimes(V[i]);
         }
-        return sigFIR(V);
+        return sigFIR(clkPending(), V);
     }
 
     // -(X+Y) -> -X+-Y
@@ -267,7 +267,7 @@ Tree addSigFIR(Tree s1, Tree s2)
                 return sigMul(V[1], V[0]);
             }
             // Still a real FIR
-            return sigFIR(V);
+            return sigFIR(clkPending(), V);
         } else {
             // Two uncompatible FIRs
             return sigAdd(s1, s2);
@@ -282,11 +282,11 @@ Tree addSigFIR(Tree s1, Tree s2)
         // guard. Measured on the corpus : 2016 nontrivial legitimate
         // folds go through here.
         V1[1] = recSafeSimplify(sigAdd(V1[1], r));
-        return sigFIR(V1);
+        return sigFIR(clkPending(), V1);
     } else if (isSigFIR(s2, V2) && isDivisibleBy(s1, V2[0], r) && !sigs::isAudioRate(r)) {
         // CASE 3: symmetric of CASE 2
         V2[1] = recSafeSimplify(sigAdd(V2[1], r));
-        return sigFIR(V2);
+        return sigFIR(clkPending(), V2);
     } else {
         // CASE 4: Not two FIRs
         return recSafeSimplify(sigAdd(s1, s2));
@@ -333,7 +333,7 @@ Tree TryAddSigFIR(Tree s1, Tree s2)
                 return sigMul(V[1], V[0]);
             }
             // Still a real FIR
-            return sigFIR(V);
+            return sigFIR(clkPending(), V);
         } else {
             // Two uncompatible FIRs
             return ::nil();
@@ -341,11 +341,11 @@ Tree TryAddSigFIR(Tree s1, Tree s2)
     } else if (isSigFIR(s1, V1) && isDivisibleBy(s2, V1[0], r) && !sigs::isAudioRate(r)) {
         // CASE 2: [S, C0, C1, ...] + S*R = [S, C0+R, C1, ...]
         V1[1] = recSafeSimplify(sigAdd(V1[1], r));
-        return sigFIR(V1);
+        return sigFIR(clkPending(), V1);
     } else if (isSigFIR(s2, V2) && isDivisibleBy(s1, V2[0], r) && !sigs::isAudioRate(r)) {
         // CASE 3: S*R + [S, C0, C1, ...] = [S, C0+R, C1, ...]
         V2[1] = recSafeSimplify(sigAdd(V2[1], r));
-        return sigFIR(V2);
+        return sigFIR(clkPending(), V2);
     } else {
         // CASE 4: Not two FIRs
         return ::nil();
@@ -419,7 +419,7 @@ Tree promotionSigFIR(Tree sig)
                     V[i] = sigFloatCast(x);
                 }
             }
-            return sigFIR(V);
+            return sigFIR(clkPending(), V);
         } else {
             // we have only ints or reals, no need for promotion
             return sig;
@@ -460,7 +460,7 @@ Tree mulSigFIR(Tree s1, Tree s2)
                     V[i] = recSafeSimplify(sigMul(V[i], s2));
                 }
             }
-            return sigFIR(V);
+            return sigFIR(clkPending(), V);
         } else if (n > 1) {
             int    ii;
             double r;
@@ -472,7 +472,7 @@ Tree mulSigFIR(Tree s1, Tree s2)
                         V[i] = recSafeSimplify(sigMul(V[i], s2));
                     }
                 }
-                return sigFIR(V);
+                return sigFIR(clkPending(), V);
             } else {
                 // CASE 2: Not a FIR
                 return recSafeSimplify(sigMul(s1, s2));
@@ -537,7 +537,7 @@ Tree divSigFIR(Tree s1, Tree s2)
                     V[i] = recSafeSimplify(sigDiv(V[i], s2));
                 }
             }
-            return sigFIR(V);
+            return sigFIR(clkPending(), V);
         } else if (n > 1) {
             int    ii;
             double r;
@@ -548,7 +548,7 @@ Tree divSigFIR(Tree s1, Tree s2)
                         V[i] = recSafeSimplify(sigDiv(V[i], s2));
                     }
                 }
-                return sigFIR(V);
+                return sigFIR(clkPending(), V);
             } else {
                 // CASE 2: Not a FIR
                 return recSafeSimplify(sigDiv(s1, s2));
@@ -669,7 +669,7 @@ Tree simplifyFIR(Tree sig)
         if (lnz < V.size() - 1) {
             // remove trailing zeros
             V.resize(lnz + 1);
-            return sigFIR(V);
+            return sigFIR(clkPending(), V);
         }
         // the FIR was already in normal form, nothing to do
         return sig;
@@ -768,7 +768,7 @@ void combine(std::map<Tree, Tree, treeorder>& M, bool subflag, Tree sig)
         // sig is audio rate : split it into a slow coef and a signal
         auto [coef, key] = splitMulSig(sig);
         tvec coefs       = {key, coef};
-        Tree fir         = sigFIR(coefs);
+        Tree fir         = sigFIR(clkPending(), coefs);
 
         Tree val = (subflag) ? negSigFIR(fir) : fir;
         if (M.find(key) == M.end()) {

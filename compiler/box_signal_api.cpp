@@ -282,6 +282,22 @@ LIBFAUST_API Tree sigDelay1(Tree t0)
     return primDelay1(t0);
 }
 
+// The kernels of the API count on the clock of the samples
+LIBFAUST_API Tree sigFIR(const tvec& coefs)
+{
+    return sigFIR(clkSamples(), coefs);
+}
+
+LIBFAUST_API Tree sigIIR(const tvec& coefs)
+{
+    return sigIIR(clkSamples(), coefs);
+}
+
+LIBFAUST_API Tree sigIRM(Tree x, Tree p)
+{
+    return sigIRM(clkSamples(), x, p);
+}
+
 // =============
 // Signal C API
 // =============
@@ -1169,12 +1185,12 @@ LIBFAUST_API Tree CsigProd(Tree* factors)
 
 LIBFAUST_API Tree CsigFIR(Tree* coefs)
 {
-    return sigFIR(array2list(coefs));
+    return sigFIR(clkSamples(), array2list(coefs));
 }
 
 LIBFAUST_API Tree CsigIIR(Tree* coefs)
 {
-    return sigIIR(array2list(coefs));
+    return sigIIR(clkSamples(), array2list(coefs));
 }
 
 LIBFAUST_API Tree CsigFrac(Tree x)
@@ -1204,7 +1220,7 @@ LIBFAUST_API Tree CsigPhase(Tree x, Tree p)
 
 LIBFAUST_API Tree CsigIRM(Tree x, Tree p)
 {
-    return sigIRM(x, p);
+    return sigIRM(clkSamples(), x, p);
 }
 
 LIBFAUST_API Tree CsigBpf(Tree x, Tree* thresholds, Tree* regions)

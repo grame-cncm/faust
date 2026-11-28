@@ -90,8 +90,8 @@ SIGS_API Tree primDelay1(Tree t);
 SIGS_API Tree primDelay(Tree t0, Tree t1);
 SIGS_API Tree primPrefix(Tree t0, Tree t1);
 
-/// The clock that an operation counting time carries (a delay, a prefix), nullptr for
-/// any other signal
+/// The clock that an operation counting time carries (a delay, a prefix, a kernel that
+/// reads the past), nullptr for any other signal
 SIGS_API Tree sigClock(Tree t);
 
 // Int, Bitcast and Double casting
@@ -406,19 +406,24 @@ siglist treeConvert(Tree t);
 /*****************************************************************************
                              FIR and IIR
 *****************************************************************************/
-SIGS_API Tree sigFIR(const tvec& sigcoefs);
+// A kernel that reads the past of a signal carries its clock, as a delay does : its first
+// branch. A constructor receives the clock beside the operands [x, c0, ...] ; a matcher
+// gives back these operands, the source at index 0, and the clock when it is asked.
+SIGS_API Tree sigFIR(Tree clk, const tvec& sigcoefs);
 SIGS_API bool isSigFIR(Tree s);
 SIGS_API Tree sigTemp(Tree x);
 SIGS_API bool isSigTemp(Tree s, Tree& x);
 SIGS_API bool isSigTemp(Tree s);
 SIGS_API bool isSigFIR(Tree s, Tree c0);  // true if s is a FIR on signal c0
 SIGS_API bool isSigFIR(Tree s, tvec& sigcoefs);
+SIGS_API bool isSigFIR(Tree s, Tree& clk, tvec& sigcoefs);
 
 // IIR[x, c1, ..., cn] : y(n) = x(n) + c1 y(n-1) + ... + cn y(n-n), the node reading its own past
-SIGS_API Tree sigIIR(const tvec& sigcoefs);
+SIGS_API Tree sigIIR(Tree clk, const tvec& sigcoefs);
 SIGS_API bool isSigIIR(Tree s);
 SIGS_API bool isSigIIR(Tree s, Tree c0);  // true if s is a IIR on input signal c0
 SIGS_API bool isSigIIR(Tree s, tvec& sigcoefs);
+SIGS_API bool isSigIIR(Tree s, Tree& clk, tvec& sigcoefs);
 
 SIGS_API Tree sigSum(const tvec& sigsubs);
 SIGS_API bool isSigSum(Tree s);
@@ -453,9 +458,10 @@ SIGS_API bool isSigTpt(Tree s, Tree& x);
     sample : a smoother of x whose pole is c (FaustAlgebra's Irm). The node reads
     its own past without a branch, as an IIR does ; its children are x and c.
 *****************************************************************************/
-SIGS_API Tree sigIRM(Tree x, Tree c);
+SIGS_API Tree sigIRM(Tree clk, Tree x, Tree c);
 SIGS_API bool isSigIRM(Tree s);
 SIGS_API bool isSigIRM(Tree s, Tree& x, Tree& c);
+SIGS_API bool isSigIRM(Tree s, Tree& clk, Tree& x, Tree& c);
 
 /*****************************************************************************
                        The break-point function

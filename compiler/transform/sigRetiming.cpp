@@ -256,7 +256,7 @@ Tree SignalRetimer::transformation(Tree sig)
         int  tm  = std::max(fTiming[x2], fTiming[y2]);
         Tree rx  = addRegisters(x2, tm - fTiming[x2]);
         Tree ry  = addRegisters(y2, tm - fTiming[y2]);
-        Tree res = sigRegister(1, sigIRM(rx, ry));
+        Tree res = sigRegister(1, sigIRM(sigClock(sig), rx, ry));
         fTiming[res] = tm + 1;
         return res;
     } else if (tvec terms; isSigSum(sig, terms) || isSigProd(sig, terms)) {
@@ -292,7 +292,7 @@ Tree SignalRetimer::transformation(Tree sig)
             Tree r = addRegisters(u, tm - fTiming[u]);
             rt.push_back(r);
         }
-        Tree res     = sigRegister(1, isFir ? sigFIR(rt) : sigIIR(rt));
+        Tree res     = sigRegister(1, isFir ? sigFIR(sigClock(sig), rt) : sigIIR(sigClock(sig), rt));
         fTiming[res] = tm + 1;
         return res;
     }

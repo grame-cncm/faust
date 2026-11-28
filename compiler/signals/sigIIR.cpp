@@ -172,7 +172,7 @@ Tree proj2SigIIR(Tree rt, Tree sig)
     if (rt == sig) {
         // same recursive variable, can be represented by an IIR
         tvec coef = {sig, sigInt(0), sigInt(1)};
-        return sigIIR(coef);
+        return sigIIR(clkPending(), coef);
     } else if (tg == sg) {
         // same group but different projection, can't be represente as an IIR
         return ::nil();
@@ -196,7 +196,7 @@ Tree delayIIRCoef(tvec& coef, int d)
     for (unsigned int ii = 2; ii < coef.size(); ii++) {
         coef2.push_back(delayCoef(coef[ii], d));
     }
-    return sigIIR(coef2);
+    return sigIIR(clkPending(), coef2);
 }
 
 //-------------------------------------------------------------------------
@@ -268,17 +268,17 @@ Tree addSigIIR_real(Tree rt, Tree x, Tree y)
         for (unsigned int i = n; i < coef2.size(); i++) {
             coef.push_back(coef2[i]);
         }
-        return sigIIR(coef);
+        return sigIIR(clkPending(), coef);
     } else if (cx) {
         // x is a concerned IIR but y is not, we add y to the input signal of x
         // [v, a, c0, c1, c2, ...] + y -> [v, a+y, c0, c1, c2, ...]
         coef1[1] = recSafeSimplify(sigAdd(coef1[1], y));
-        return sigIIR(coef1);
+        return sigIIR(clkPending(), coef1);
     } else if (cy) {
         // x is not concerned, but y is, we add x to the input signal of y
         // x + [v, b, c0, c1, c2, ...] -> [v, x+b, c0, c1, c2, ...]
         coef2[1] = recSafeSimplify(sigAdd(coef2[1], x));  // add x to the input signal of the IIR
-        return sigIIR(coef2);
+        return sigIIR(clkPending(), coef2);
     } else {
         // x and y are unrelated to the recursive variable
         return recSafeSimplify(sigAdd(x, y));
@@ -323,12 +323,12 @@ Tree subSigIIR_real(Tree rt, Tree x, Tree y)
         for (unsigned int i = n; i < coef2.size(); i++) {
             coef.push_back(recSafeSimplify(sigSub(sigInt(0), coef2[i])));
         }
-        return sigIIR(coef);
+        return sigIIR(clkPending(), coef);
     } else if (cx) {
         // x is a concerned IIR but y is not, we add y to the input signal of x
         // [v, a, c0, c1, c2, ...] + y -> [v, a+y, c0, c1, c2, ...]
         coef1[1] = recSafeSimplify(sigSub(coef1[1], y));
-        return sigIIR(coef1);
+        return sigIIR(clkPending(), coef1);
     } else if (cy) {
         // x is not concerned, but y is, we add x to the input signal of y
         // x + [v, b, c0, c1, c2, ...] -> [v, x-b, -c0, -c1, -c2, ...]
@@ -337,7 +337,7 @@ Tree subSigIIR_real(Tree rt, Tree x, Tree y)
             coef2[j] = recSafeSimplify(sigSub(sigInt(0), coef2[j]));
         }
         coef2[1] = recSafeSimplify(sigAdd(x, coef2[1]));  // add x to the input signal of the IIR
-        return sigIIR(coef2);
+        return sigIIR(clkPending(), coef2);
     } else {
         // x and y are unrelated to the recursive variable
         return recSafeSimplify(sigSub(x, y));
@@ -376,7 +376,7 @@ Tree mulSigIIR_real(Tree rt, Tree x, Tree y)
         for (unsigned int i = 1; i < coef1.size(); i++) {
             coef.push_back(recSafeSimplify(sigMul(coef1[i], y)));
         }
-        return sigIIR(coef);
+        return sigIIR(clkPending(), coef);
     } else if (cy) {
         // y is a concerned IIR but x is not, therefore we multiply by x all the coefficients of y
         // [v, a, c0, c1, c2, ...] * x -> [v, a*x, c0*x, c1*x, c2*x, ...]
@@ -385,7 +385,7 @@ Tree mulSigIIR_real(Tree rt, Tree x, Tree y)
         for (unsigned int i = 1; i < coef2.size(); i++) {
             coef.push_back(recSafeSimplify(sigMul(coef2[i], x)));
         }
-        return sigIIR(coef);
+        return sigIIR(clkPending(), coef);
     } else {
         // x and y are unrelated to the recursive variable
         return recSafeSimplify(sigMul(x, y));
@@ -424,7 +424,7 @@ Tree divSigIIR_real(Tree rt, Tree x, Tree y)
         for (unsigned int i = 1; i < coef1.size(); i++) {
             coef.push_back(recSafeSimplify(sigDiv(coef1[i], y)));
         }
-        return sigIIR(coef);
+        return sigIIR(clkPending(), coef);
     } else {
         // x and y are unrelated to the recursive variable
         return recSafeSimplify(sigDiv(x, y));
@@ -469,12 +469,12 @@ Tree embeddedIIR(Tree rt, Tree fir)
     // application du FIR sur x -> fx;
     tvec coef1 = cfir;
     coef1[0]   = x;
-    Tree fx    = sigFIR(coef1);
+    Tree fx    = sigFIR(clkPending(), coef1);
     // if (TRACE) std::cerr << "fx  : " << ppsig(fx) << "\n";
     //  application du FIR sur iir -> fiir;
     tvec coef2 = ciir;
     coef2[1]   = sigInt(0);
-    Tree iir2  = sigIIR(coef2);
+    Tree iir2  = sigIIR(clkPending(), coef2);
     Tree res   = mulSigIIR(rt, iir2, cfir[1]);
     // if (TRACE) std::cerr << "res0: " << ppsig(res) << "\n";
     for (unsigned int i = 2; i < cfir.size(); i++) {

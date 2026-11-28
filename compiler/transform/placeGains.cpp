@@ -78,7 +78,7 @@ Tree times(const mterm& g, Tree t)
 
 // the coefficients of a FIR multiplied by the number k, its source replaced by x : each
 // coefficient written as the gathering of the taps writes it (writeFirs)
-Tree scaledFIR(Tree k, Tree x, const tvec& fir)
+Tree scaledFIR(Tree clk, Tree k, Tree x, const tvec& fir)
 {
     tvec v{x};
     for (size_t j = 1; j < fir.size(); j++) {
@@ -90,20 +90,20 @@ Tree scaledFIR(Tree k, Tree x, const tvec& fir)
         a += sigMul(k, fir[j]);
         v.push_back(a.normalizedTree());
     }
-    return sigFIR(v);
+    return sigFIR(clk, v);
 }
 
 // IRM(g*x; c) is g*IRM(x; c), x a signal : a constant input (all gain) stays, since a
 // recursion of a constant is not the scaled recursion of 1 in the precision of the code
 // (a float accumulator stalls where a count by 1 would not)
-Tree placeIRM(Tree x, Tree c)
+Tree placeIRM(Tree clk, Tree x, Tree c)
 {
     mterm gain, rest;
     splitGain(x, gain, rest);
     if (isUnit(gain) || isUnit(rest)) {
-        return sigIRM(x, c);
+        return sigIRM(clk, x, c);
     }
-    Tree irm = sigIRM(rest.normalizedTree(), c);
+    Tree irm = sigIRM(clk, rest.normalizedTree(), c);
     return times(gain, irm);
 }
 
@@ -162,7 +162,7 @@ Tree ruleAux(Tree orig, Tree rebuilt)
         return (m == rebuilt) ? rebuilt : m;
     }
     if (Tree x, c; isSigIRM(rebuilt, x, c)) {
-        return placeIRM(x, c);
+        return placeIRM(sigClock(rebuilt), x, c);
     }
     if (tvec v; isSigIIR(rebuilt, v)) {
         // as for the IRM, a constant input stays
@@ -172,7 +172,7 @@ Tree ruleAux(Tree orig, Tree rebuilt)
             return rebuilt;
         }
         v[0]     = rest.normalizedTree();
-        Tree iir = sigIIR(v);
+        Tree iir = sigIIR(sigClock(rebuilt), v);
         return times(gain, iir);
     }
     if (tvec v; isSigFIR(rebuilt, v)) {
@@ -185,7 +185,7 @@ Tree ruleAux(Tree orig, Tree rebuilt)
         Tree        k   = gain.coefficient();
         const mterm gs  = gain / mterm(k);
         Tree        src = rest.normalizedTree();
-        Tree        fir = scaledFIR(k, src, v);
+        Tree        fir = scaledFIR(sigClock(rebuilt), k, src, v);
         return isUnit(gs) ? fir : times(gs, fir);
     }
     if (Tree a, b; isSigProd(rebuilt) || isSigMul(rebuilt, a, b)) {
@@ -208,7 +208,7 @@ Tree ruleAux(Tree orig, Tree rebuilt)
             // k * FIR(x; b) is FIR(x; k*b)
             tvec v;
             isSigFIR(fir, v);
-            Tree  scaled = scaledFIR(k, v[0], v);
+            Tree  scaled = scaledFIR(sigClock(fir), k, v[0], v);
             mterm others = m / mterm(fir);
             others /= mterm(k);
             others *= scaled;
@@ -229,7 +229,7 @@ Tree ruleAux(Tree orig, Tree rebuilt)
                         gain = gain && sigs::sigOrder(p.first) <= 1;
                     }
                     if (gain) {
-                        Tree irm = placeIRM(v[0], v[1]);
+                        Tree irm = placeIRM(sigClock(iir), v[0], v[1]);
                         return times(q, irm);
                     }
                 }

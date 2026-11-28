@@ -565,13 +565,13 @@ class interval_algebra : public FaustAlgebra<interval> {
     // included ; anything, NaN included, otherwise
     interval Sum(const std::vector<interval>& terms) const override;
     interval Prod(const std::vector<interval>& factors) const override;
-    interval Fir(const interval& x, const std::vector<interval>& coefs) const override;
-    interval Iir(const interval& x, const std::vector<interval>& coefs) const override;
+    interval Fir(const Clock<interval>& clk, const interval& x, const std::vector<interval>& coefs) const override;
+    interval Iir(const Clock<interval>& clk, const interval& x, const std::vector<interval>& coefs) const override;
     // Irm(x, c) : the smallest of two intervals that hold 0 (the state before the first
     // sample) and that the mix maps into themselves, Mix(c, x, Y) within Y : the hull of x
     // and 0 widened by a margin, the power-of-two envelope ; anything, NaN included, for a
     // pole beyond [0, 1] or an unbounded x
-    interval Irm(const interval& x, const interval& c) const override;
+    interval Irm(const Clock<interval>& clk, const interval& x, const interval& c) const override;
     // Bpf(x, t, r) : the hull of the regions r[i] whose range [t[i-1], t[i][ meets x, the
     // last one also when x may be NaN (every comparison false)
     interval Bpf(const interval& x, const std::vector<interval>& t, const std::vector<interval>& r) const override;

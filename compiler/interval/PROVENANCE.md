@@ -18,7 +18,8 @@ This prototype of the clock calculus changes the copy in place ; the changes are
 brought back to the library when the calculus is settled.
 
 - `FaustAlgebra/Clock.hh` is new : a clock, as an algebra receives it.
-- `Mem`, `Delay` and `Prefix` take the clock on which their instants are counted as their
-  first operand (`FaustAlgebra.hh`, `FaustCoreAlgebra.hh`), and the interval algebras
-  follow (`interval_algebra.hh`, `intervalValidity.cpp`, `intervalKernel.cpp`,
-  `affine_ops.hh`). They do not read it yet.
+- `Mem`, `Delay`, `Prefix` and the kernels `Fir`, `Iir` and `Irm` take the clock on which
+  their instants are counted as their first operand (`FaustAlgebra.hh`,
+  `FaustCoreAlgebra.hh`), and the interval algebras follow (`interval_algebra.hh`,
+  `intervalValidity.cpp`, `intervalKernel.cpp`, `intervalCompound.cpp`, `affine_ops.hh`).
+  They do not read it yet.

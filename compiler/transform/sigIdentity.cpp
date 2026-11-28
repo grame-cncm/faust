@@ -218,19 +218,19 @@ Tree SignalIdentity::transformation(Tree sig)
     }
 
     // FIR and IIR (port : signal-level filter kernels)
-    else if (isSigFIR(sig)) {
-        tvec c = sig->branches();
+    else if (tvec c; isSigFIR(sig, c)) {
+        Tree clk = selfClock(sigClock(sig));
         for (unsigned int k = 0; k < c.size(); k++) {
             c[k] = self(c[k]);
         }
-        return sigFIR(c);
-    } else if (isSigIIR(sig)) {
+        return sigFIR(clk, c);
+    } else if (tvec c; isSigIIR(sig, c)) {
         // the input and the coefficients (the node reads its own past without a branch)
-        tvec c = sig->branches();
+        Tree clk = selfClock(sigClock(sig));
         for (unsigned int k = 0; k < c.size(); k++) {
             c[k] = self(c[k]);
         }
-        return sigIIR(c);
+        return sigIIR(clk, c);
     } else if (Tree tx; isSigBpf(sig)) {
         // x, the thresholds, the regions
         tvec c = sig->branches();
@@ -243,8 +243,9 @@ Tree SignalIdentity::transformation(Tree sig)
         return sigBpf(c[0], tvec(c.begin() + 1, c.begin() + 1 + n), tvec(c.begin() + 1 + n, c.end()));
     } else if (Tree tx, tc; isSigIRM(sig, tx, tc)) {
         // the input and the pole (the node reads its own past without a branch)
-        Tree x = self(tx);
-        return sigIRM(x, self(tc));
+        Tree clk = selfClock(sigClock(sig));
+        Tree x   = self(tx);
+        return sigIRM(clk, x, self(tc));
     } else if (Tree tx; isSigTemp(sig, tx)) {
         return sigTemp(self(tx));
     } else if (Tree tx; isSigNeg(sig, tx)) {

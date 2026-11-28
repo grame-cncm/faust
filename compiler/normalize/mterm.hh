@@ -73,7 +73,9 @@ class mterm : public virtual Garbageable {
     mterm coefficientTerm() const;               ///< the coefficient of this term alone, without its factors
     std::vector<Tree> unitFactors() const;       ///< the factors of power 1
     bool tptFactors(Tree& g, Tree& d) const;     ///< g and d = g + 1, d of negative power
-    bool tapOf(Tree& source, int& delay, mterm& coef) const;  ///< c * x@k, a tap of a FIR
+    /// c * x@k, a tap of a FIR : its source, its delay, its coefficient, and the clock of
+    /// its delay (nullptr for a tap at delay 0, which has no delay)
+    bool tapOf(Tree& clock, Tree& source, int& delay, mterm& coef) const;
     mterm withoutFactorsOf(const mterm& q) const;  ///< this without the factors present in q
     mterm symbols() const;  ///< the factors of this, coefficient 1 : no arithmetic on the coefficient
     const std::map<Tree, int, NormalFormTreeLess>& factors() const { return fFactors; }  ///< factors and powers

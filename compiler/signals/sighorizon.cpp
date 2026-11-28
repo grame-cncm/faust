@@ -1475,9 +1475,9 @@ class HorizonAlgebra : public itv::AffineOps<SignalAlgebra<AffItv>> {
                        AffItv& result) const
     {
         if (c.size() != 2) return false;
-        Tree              a = sig->branch(1);
+        Tree              a = sig->branch(2);  // the first coefficient (branch 0 is the clock)
         std::vector<Tree> fs;
-        productFactors(sig->branch(0), fs);
+        productFactors(sig->branch(1), fs);
         int found = -1;
         for (size_t i = 0; i < fs.size(); i++) {
             if (complementPair(fs[i], a)) {
@@ -1527,7 +1527,7 @@ class HorizonAlgebra : public itv::AffineOps<SignalAlgebra<AffItv>> {
     bool integerAccumulator(Tree sig, const std::vector<AffItv>& c, AffItv& result) const
     {
         int k;
-        if (c.size() != 2 || !isSigInt(sig->branch(1), &k) || k != 1) return false;
+        if (c.size() != 2 || !isSigInt(sig->branch(2), &k) || k != 1) return false;
         const AffItv& x = c[0];
         // x constant for all time : a moving x is left to the other rules
         if (x.isEmpty() || x.moving() || x.lsb < 0 || !std::isfinite(x.a0) || !std::isfinite(x.b0)) {
@@ -1610,9 +1610,14 @@ class HorizonAlgebra : public itv::AffineOps<SignalAlgebra<AffItv>> {
         if (guardedSelect(sig, c, ev, r)) return r;
         if (isSigBpf(sig) && regionBpf(sig, ev, r)) return r;
         if (rotationBody(sig, ev, r)) return r;
-        if (isSigIIR(sig) && firstOrderMix(sig, c, ev, r)) return r;
-        if (isSigIIR(sig) && integerAccumulator(sig, c, r)) return r;
-        if (isSigIIR(sig)) return iirBound(sig, c);
+        if (isSigIIR(sig)) {
+            // branch 0 is the clock of the kernel : the rules read the values of its source
+            // and of its coefficients
+            const std::vector<AffItv> k(c.begin() + 1, c.end());
+            if (firstOrderMix(sig, k, ev, r)) return r;
+            if (integerAccumulator(sig, k, r)) return r;
+            return iirBound(sig, this->clockOf(sig->branch(0), ev), k);
+        }
         // a mix computed from the weight t of its complement c = 1 - t (mixForm.hh) : the
         // interval of that computation
         if (Tree mc, ma, mb, t; isSigMix(sig, mc, ma, mb) && c.size() == 3 &&
@@ -1678,14 +1683,14 @@ class HorizonAlgebra : public itv::AffineOps<SignalAlgebra<AffItv>> {
     // the fixpoint of a recursive group (probe, ascending Kleene with widening,
     // narrowing), gives the bound the recursion had before the reveal. Both enclose the
     // values of the program : so does their intersection, never worse than either.
-    AffItv iirDefinition(Tree sig, const AffItv& x, const std::vector<AffItv>& cs) const
+    AffItv iirDefinition(Tree sig, const Clock<AffItv>& clk, const AffItv& x, const std::vector<AffItv>& cs) const
     {
         auto step = [&](const AffItv& y) {
             AffItv acc = x;
             for (size_t k = 0; k < cs.size(); k++) {
                 const AffItv& ck = cs[k];
                 if (!ck.moving() && ck.a0 == 0 && ck.b0 == 0 && !ck.mayBeInvalid) continue;
-                acc = this->Add(acc, this->Mul(ck, this->Delay(Clock<AffItv>(), y, this->IntNum(int(k) + 1))));
+                acc = this->Add(acc, this->Mul(ck, this->Delay(clk, y, this->IntNum(int(k) + 1))));
             }
             return acc;
         };
@@ -1727,11 +1732,11 @@ class HorizonAlgebra : public itv::AffineOps<SignalAlgebra<AffItv>> {
         return y;
     }
 
-    AffItv iirBound(Tree sig, const std::vector<AffItv>& c) const
+    AffItv iirBound(Tree sig, const Clock<AffItv>& clk, const std::vector<AffItv>& c) const
     {
         const std::vector<AffItv> cs(c.begin() + 1, c.end());
-        const AffItv              gain = this->Iir(c[0], cs);
-        const AffItv              def  = iirDefinition(sig, c[0], cs);
+        const AffItv              gain = this->Iir(clk, c[0], cs);
+        const AffItv              def  = iirDefinition(sig, clk, c[0], cs);
         if (gain.isEmpty() || def.isEmpty()) return itv::aempty();
         const interval ig = itv::toItv(gain, fT), id = itv::toItv(def, fT);
         const bool     gb = ig.isBounded(), db = id.isBounded();

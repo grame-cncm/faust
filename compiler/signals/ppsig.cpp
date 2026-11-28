@@ -420,6 +420,9 @@ ostream& ppsig::print(ostream& fout) const
         fout << (isSigFIR(fSig) ? "FIR(" : isSigIIR(fSig) ? "IIR(" : "IRM(");
         int k = 0;
         for (Tree b : fSig->branches()) {
+            if (isClock(b)) {
+                continue;  // the clock of the kernel
+            }
             fout << (k == 0 ? "" : (k == 1 ? "; " : ", ")) << ppsig(b, fEnv, 0, fMaxSize, fNames);
             k++;
         }
@@ -718,6 +721,9 @@ ostream& ppsigShared::print(ostream& fout) const
             o << (isSigFIR(fSig) ? "FIR(" : isSigIIR(fSig) ? "IIR(" : "IRM(");
             int k = 0;
             for (Tree b : fSig->branches()) {
+                if (isClock(b)) {
+                    continue;  // the clock of the kernel
+                }
                 o << (k == 0 ? "" : (k == 1 ? "; " : ", ")) << ppsigShared(b, fEnv, 0);
                 k++;
             }
@@ -941,7 +947,7 @@ static void subsignals(Tree t, std::vector<Tree>& v)
         }
     } else {
         for (Tree b : t->branches()) {
-            if (!isNil(b)) {
+            if (!isNil(b) && !isClock(b)) {  // a clock is not a subsignal
                 v.push_back(b);
             }
         }

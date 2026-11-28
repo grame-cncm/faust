@@ -245,7 +245,7 @@ int getSubSignals(Tree sig, tvec& vsigs, bool visitgen)
         // nil (the IIR's first branch) is a layout placeholder, not a
         // subsignal : generic walkers would try to type it
         for (Tree b : sig->branches()) {
-            if (!isNil(b)) {
+            if (!isNil(b) && !isClock(b)) {  // the clock of a FIR or of an IIR is no subsignal
                 vsigs.push_back(b);
             }
         }

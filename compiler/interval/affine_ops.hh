@@ -779,6 +779,18 @@ class AffineOps : public Base {
     }
 
     // Public API: enclose Mem over the horizon, retaining possible invalidity.
+    /// The clock whose cadences are the hulls of the cadences of clk
+    template <typename Hull>
+    static Clock<interval> hullOf(const Clock<AffItv>& clk, Hull hull)
+    {
+        std::vector<interval> cadences;
+        cadences.reserve(clk.depth());
+        for (const AffItv& r : clk.cadences()) {
+            cadences.push_back(hull(r));
+        }
+        return Clock<interval>(std::move(cadences));
+    }
+
     AffItv Mem(const Clock<AffItv>&, const AffItv& x) const override
     {
         return ftz(numericMem(x).withInvalid(x.mayBeInvalid));
@@ -1106,7 +1118,7 @@ class AffineOps : public Base {
         }
         return ftz(acc.withOverflow(overflow));
     }
-    AffItv Fir(const AffItv& x, const std::vector<AffItv>& coefs) const override
+    AffItv Fir(const Clock<AffItv>& clk, const AffItv& x, const std::vector<AffItv>& coefs) const override
     {
         bool   first    = true;
         bool   overflow = false;  // one of the products or partial sums may wrap
@@ -1117,7 +1129,7 @@ class AffineOps : public Base {
             real             = real || ck.lsb < 0;
             // a null coefficient adds nothing, unless it moves past the horizon
             if (!ck.isEmpty() && !ck.moving() && ck.a0 == 0 && ck.b0 == 0 && !ck.mayBeInvalid) continue;
-            AffItv term = (k == 0) ? this->Mul(ck, x) : this->Mul(ck, this->Delay(Clock<AffItv>(), x, this->IntNum(int(k))));
+            AffItv term = (k == 0) ? this->Mul(ck, x) : this->Mul(ck, this->Delay(clk, x, this->IntNum(int(k))));
             acc         = first ? term : this->Add(acc, term);
             overflow    = overflow || term.mayOverflow || acc.mayOverflow;
             first       = false;
@@ -1126,7 +1138,7 @@ class AffineOps : public Base {
         if (first) return ftz(real ? this->FloatNum(0) : this->IntNum(0));
         return ftz(acc.withOverflow(overflow));
     }
-    AffItv Iir(const AffItv& x, const std::vector<AffItv>& coefs) const override
+    AffItv Iir(const Clock<AffItv>& clk, const AffItv& x, const std::vector<AffItv>& coefs) const override
     {
         bool alert = x.mayBeInvalid;
         bool none  = x.isEmpty();
@@ -1140,7 +1152,7 @@ class AffineOps : public Base {
         return ftz(collapse(moving, [&](auto hull) {
             std::vector<interval> cs;
             for (const AffItv& ck : coefs) cs.push_back(hull(ck));
-            return fItv.Iir(hull(x), cs);
+            return fItv.Iir(hullOf(clk, hull), hull(x), cs);
         }));
     }
     AffItv Bpf(const AffItv& x, const std::vector<AffItv>& t, const std::vector<AffItv>& r) const override
@@ -1168,11 +1180,11 @@ class AffineOps : public Base {
         for (const AffItv& ti : t) invalid = invalid || ti.mayBeInvalid;
         return ftz(any ? acc.withInvalid(invalid) : aempty().withInvalid(alert));
     }
-    AffItv Irm(const AffItv& x, const AffItv& c) const override
+    AffItv Irm(const Clock<AffItv>& clk, const AffItv& x, const AffItv& c) const override
     {
         if (x.isEmpty() || c.isEmpty()) return ftz(aempty().withInvalid(x.mayBeInvalid || c.mayBeInvalid));
         return ftz(collapse(x.moving() || c.moving(),
-                        [&](auto hull) { return fItv.Irm(hull(x), hull(c)); })
+                        [&](auto hull) { return fItv.Irm(hullOf(clk, hull), hull(x), hull(c)); })
             .withInvalid(x.mayBeInvalid || c.mayBeInvalid));
     }
 

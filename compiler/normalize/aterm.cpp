@@ -87,7 +87,7 @@ Tree simplifyingAdd(Tree t1, Tree t2)
  * The taps c[k] * x@k of FIR[x, c0, c1, ...], the null coefficients left out : what the
  * normal form reads of a FIR, which it writes again from them
  */
-static std::vector<Tree> firTaps(const tvec& fir)
+static std::vector<Tree> firTaps(Tree clk, const tvec& fir)
 {
     std::vector<Tree> taps;
     Tree              x = fir[0];
@@ -102,7 +102,6 @@ static std::vector<Tree> firTaps(const tvec& fir)
             taps.push_back(t);
         } else {
             // x@k, a recursive projection read at delay 0 written x@0 as the normal form does
-            Tree clk = clkPending();
             Tree amt = sigInt(int(k) - 1);
             Tree d   = sigDelay(clk, x, amt);
             Tree t = sigMul(fir[k], d);
@@ -118,6 +117,8 @@ static std::vector<Tree> firTaps(const tvec& fir)
  * FIR[x, c0, c1, ...] when there are two of them or more : the source then appears once
  * (a factorization that kept a number out of a FIR left x in two terms). The coefficient
  * of a delay is the sum of its contributions, the missing delays a null coefficient.
+ * The terms gathered count on the same clock, which becomes the clock of the FIR : the
+ * first one met for the source ; a term of another clock is left as it is.
  * Records in taken the key of each term that a FIR takes ; the other written terms are
  * returned in written.
  */
@@ -129,20 +130,32 @@ static std::vector<Tree> writeFirs(const std::map<Tree, mterm, NormalFormTreeLes
     std::vector<Tree>                                        sources;
     std::map<Tree, std::map<int, aterm>, NormalFormTreeLess> coefs;
     std::map<Tree, std::vector<Tree>, NormalFormTreeLess>    keys;
-    auto contribution = [&](Tree x, Tree key) {
+    std::map<Tree, Tree, NormalFormTreeLess>                 clocks;
+    // nullptr for a term of another clock than the one of its source
+    auto contribution = [&](Tree clk, Tree x, Tree key) -> std::map<int, aterm>* {
+        auto ck = clocks.find(x);
+        if (clk != nullptr && ck != clocks.end() && ck->second != nullptr && ck->second != clk) {
+            return nullptr;
+        }
         if (coefs.find(x) == coefs.end()) {
             sources.push_back(x);
+        }
+        if (ck == clocks.end() || ck->second == nullptr) {
+            clocks[x] = clk;
         }
         keys[x].push_back(key);
         return &coefs[x];
     };
     for (const auto& p : terms) {
-        Tree  x, k, f;
+        Tree  clk, x, k, f;
         int   d;
         mterm c;
         tvec  fir;
-        if (p.second.isScaledFactor(k, f) && isSigFIR(f, fir)) {
-            auto* cx = contribution(fir[0], p.first);
+        if (p.second.isScaledFactor(k, f) && isSigFIR(f, clk, fir)) {
+            auto* cx = contribution(clk, fir[0], p.first);
+            if (cx == nullptr) {
+                continue;
+            }
             for (size_t j = 1; j < fir.size(); j++) {
                 if (isZero(fir[j])) {
                     continue;
@@ -150,14 +163,16 @@ static std::vector<Tree> writeFirs(const std::map<Tree, mterm, NormalFormTreeLes
                 Tree t = sigMul(k, fir[j]);
                 (*cx)[int(j) - 1] += t;
             }
-        } else if (p.second.tapOf(x, d, c)) {
-            auto* cx = contribution(x, p.first);
-            (*cx)[d] += c;
+        } else if (p.second.tapOf(clk, x, d, c)) {
+            auto* cx = contribution(clk, x, p.first);
+            if (cx != nullptr) {
+                (*cx)[d] += c;
+            }
         }
     }
     std::vector<Tree> firs;
     for (Tree x : sources) {
-        if (keys[x].size() < 2) {
+        if (keys[x].size() < 2 || clocks[x] == nullptr) {
             continue;  // a single tap, or a single scaled FIR : nothing to gather
         }
         taken.insert(keys[x].begin(), keys[x].end());
@@ -178,9 +193,8 @@ static std::vector<Tree> writeFirs(const std::map<Tree, mterm, NormalFormTreeLes
             Tree c  = cs.begin()->second;
             Tree xd = x;
             if (d != 0) {
-                Tree clk = clkPending();
                 Tree amt = sigInt(d);
-                xd       = sigDelay(clk, x, amt);
+                xd       = sigDelay(clocks[x], x, amt);
             }
             Tree t  = sigMul(c, xd);
             written.push_back(t);
@@ -192,7 +206,7 @@ static std::vector<Tree> writeFirs(const std::map<Tree, mterm, NormalFormTreeLes
             auto it = cs.find(d);
             fir.push_back(it == cs.end() ? tree(0) : it->second);
         }
-        firs.push_back(sigFIR(fir));
+        firs.push_back(sigFIR(clocks[x], fir));
     }
     return firs;
 }
@@ -591,7 +605,7 @@ const aterm& aterm::operator+=(Tree t)
         for (Tree u : subs) *this += u;
 
     } else if (tvec fir; isSigFIR(t, fir)) {
-        for (Tree u : firTaps(fir)) *this += u;
+        for (Tree u : firTaps(sigClock(t), fir)) *this += u;
 
     } else {
         mterm m(t);
@@ -623,7 +637,7 @@ const aterm& aterm::operator-=(Tree t)
         for (Tree u : subs) *this -= u;
 
     } else if (tvec fir; isSigFIR(t, fir)) {
-        for (Tree u : firTaps(fir)) *this -= u;
+        for (Tree u : firTaps(sigClock(t), fir)) *this -= u;
 
     } else if (isSigNeg(t, x)) {
         *this += x;
@@ -1599,10 +1613,10 @@ static std::unordered_set<Tree> nonlinearSources(const std::map<Tree, mterm, Nor
 {
     std::unordered_set<Tree> sources;
     for (const auto& p : terms) {
-        Tree  src;
+        Tree  clk, src;
         int   d;
         mterm c;
-        if (!p.second.isNotZero() || p.second.tapOf(src, d, c)) {
+        if (!p.second.isNotZero() || p.second.tapOf(clk, src, d, c)) {
             continue;
         }
         for (const auto& f : p.second.factors()) {
@@ -1630,12 +1644,12 @@ static std::unordered_set<Tree> nonlinearSources(const std::map<Tree, mterm, Nor
  */
 static bool isRecursiveTap(const mterm& m, const std::unordered_set<Tree>& nonlinear)
 {
-    Tree  src;
+    Tree  clk, src;
     int   d;
     mterm c;
     int   i;
     Tree  g;
-    return m.tapOf(src, d, c) && isProj(src, &i, g) && nonlinear.count(src) == 0;
+    return m.tapOf(clk, src, d, c) && isProj(src, &i, g) && nonlinear.count(src) == 0;
 }
 
 mterm aterm::greatestDivisor() const

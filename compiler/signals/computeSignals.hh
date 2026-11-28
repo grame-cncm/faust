@@ -50,8 +50,10 @@ SIGS_API Tree cfMix(Tree c, Tree a, Tree b, MixForm form);
 SIGS_API bool isCfMix(Tree s, Tree& c, Tree& a, Tree& b, MixForm& form);
 
 /// IRM(x; c) = y, y = mix(c, x, y@1), computed in the given form
-SIGS_API Tree cfIrm(Tree x, Tree c, IrmForm form);
+/// It carries its clock as its first branch, as its normal-form source does
+SIGS_API Tree cfIrm(Tree clk, Tree x, Tree c, IrmForm form);
 SIGS_API bool isCfIrm(Tree s, Tree& x, Tree& c, IrmForm& form);
+SIGS_API bool isCfIrm(Tree s, Tree& clk, Tree& x, Tree& c, IrmForm& form);
 
 /// frac(x) = x - floor(x), its floor approximated when approx (-mapp, the certified x in the
 /// int32 range) ; floor and ceil themselves are approximated by their own primitives

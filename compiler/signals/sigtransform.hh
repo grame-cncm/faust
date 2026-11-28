@@ -286,15 +286,18 @@ class SIGS_API TransformAlgebra : public SignalDispatch<XSig> {
     XSig Phase(const XSig& x, const XSig& p) const override { return o(fBuild.Phase(x.out, p.out)); }
     XSig Sum(const std::vector<XSig>& t) const override { return o(fBuild.Sum(outs(t))); }
     XSig Prod(const std::vector<XSig>& t) const override { return o(fBuild.Prod(outs(t))); }
-    XSig Fir(const XSig& x, const std::vector<XSig>& c) const override
+    XSig Fir(const Clock<XSig>& clk, const XSig& x, const std::vector<XSig>& c) const override
     {
-        return o(fBuild.Fir(x.out, outs(c)));
+        return o(fBuild.Fir(outOf(clk), x.out, outs(c)));
     }
-    XSig Iir(const XSig& x, const std::vector<XSig>& c) const override
+    XSig Iir(const Clock<XSig>& clk, const XSig& x, const std::vector<XSig>& c) const override
     {
-        return o(fBuild.Iir(x.out, outs(c)));
+        return o(fBuild.Iir(outOf(clk), x.out, outs(c)));
     }
-    XSig Irm(const XSig& x, const XSig& c) const override { return o(fBuild.Irm(x.out, c.out)); }
+    XSig Irm(const Clock<XSig>& clk, const XSig& x, const XSig& c) const override
+    {
+        return o(fBuild.Irm(outOf(clk), x.out, c.out));
+    }
     XSig Bpf(const XSig& x, const std::vector<XSig>& t, const std::vector<XSig>& r) const override
     {
         return o(fBuild.Bpf(x.out, outs(t), outs(r)));

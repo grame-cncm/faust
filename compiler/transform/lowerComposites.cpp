@@ -201,7 +201,7 @@ Tree lowerComposites(Tree L, std::unordered_map<Tree, Tree>* image)
                 Tree one = sigReal(1.0);
                 Tree w   = sigSub(one, p);
                 Tree u   = sigMul(w, x);
-                return cfIrm(u, p, IrmForm::kWeightedInput);
+                return cfIrm(sigClock(rebuilt), u, p, IrmForm::kWeightedInput);
             }
             if (irmf == IrmForm::kFromState) {
                 // y@1 + w * (x - y@1), w read as it is when p is written 1 - w
@@ -210,7 +210,7 @@ Tree lowerComposites(Tree L, std::unordered_map<Tree, Tree>* image)
                     Tree one = sigReal(1.0);
                     w        = sigSub(one, p);
                 }
-                return cfIrm(x, w, IrmForm::kFromStateWeight);
+                return cfIrm(sigClock(rebuilt), x, w, IrmForm::kFromStateWeight);
             }
             return rebuilt;
         }

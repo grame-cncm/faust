@@ -171,9 +171,15 @@ class NatureAlgebra : public SignalAlgebra<int> {
     // the kernels : their definitions (exact for this attribute, see SignalDispatch)
     int Sum(const std::vector<int>& t) const override { return sumDefinition(t); }
     int Prod(const std::vector<int>& t) const override { return prodDefinition(t); }
-    int Fir(const int& x, const std::vector<int>& c) const override { return firDefinition(x, c); }
-    int Iir(const int& x, const std::vector<int>& c) const override { return iirFeedforward(x, c); }
-    int Irm(const int& x, const int& c) const override { return irmFeedforward(x, c); }
+    int Fir(const Clock<int>& k, const int& x, const std::vector<int>& c) const override
+    {
+        return firDefinition(k, x, c);
+    }
+    int Iir(const Clock<int>& k, const int& x, const std::vector<int>& c) const override
+    {
+        return iirFeedforward(k, x, c);
+    }
+    int Irm(const Clock<int>& k, const int& x, const int& c) const override { return irmFeedforward(k, x, c); }
     int Bpf(const int& x, const std::vector<int>& t, const std::vector<int>& r) const override { return bpfDefinition(x, t, r); }
     int Log(const int&) const override { return kReal; }
     int Log10(const int&) const override { return kReal; }
@@ -339,9 +345,15 @@ class VariabilityAlgebra : public SignalAlgebra<int> {
     // the kernels : their definitions (exact for this attribute, see SignalDispatch)
     int Sum(const std::vector<int>& t) const override { return sumDefinition(t); }
     int Prod(const std::vector<int>& t) const override { return prodDefinition(t); }
-    int Fir(const int& x, const std::vector<int>& c) const override { return firDefinition(x, c); }
-    int Iir(const int& x, const std::vector<int>& c) const override { return iirFeedforward(x, c); }
-    int Irm(const int& x, const int& c) const override { return irmFeedforward(x, c); }
+    int Fir(const Clock<int>& k, const int& x, const std::vector<int>& c) const override
+    {
+        return firDefinition(k, x, c);
+    }
+    int Iir(const Clock<int>& k, const int& x, const std::vector<int>& c) const override
+    {
+        return iirFeedforward(k, x, c);
+    }
+    int Irm(const Clock<int>& k, const int& x, const int& c) const override { return irmFeedforward(k, x, c); }
     int Bpf(const int& x, const std::vector<int>& t, const std::vector<int>& r) const override { return bpfDefinition(x, t, r); }
     int Log(const int& x) const override { return x; }
     int Log10(const int& x) const override { return x; }
@@ -501,9 +513,15 @@ class ComputabilityAlgebra : public SignalAlgebra<int> {
     // the kernels : their definitions (exact for this attribute, see SignalDispatch)
     int Sum(const std::vector<int>& t) const override { return sumDefinition(t); }
     int Prod(const std::vector<int>& t) const override { return prodDefinition(t); }
-    int Fir(const int& x, const std::vector<int>& c) const override { return firDefinition(x, c); }
-    int Iir(const int& x, const std::vector<int>& c) const override { return iirFeedforward(x, c); }
-    int Irm(const int& x, const int& c) const override { return irmFeedforward(x, c); }
+    int Fir(const Clock<int>& k, const int& x, const std::vector<int>& c) const override
+    {
+        return firDefinition(k, x, c);
+    }
+    int Iir(const Clock<int>& k, const int& x, const std::vector<int>& c) const override
+    {
+        return iirFeedforward(k, x, c);
+    }
+    int Irm(const Clock<int>& k, const int& x, const int& c) const override { return irmFeedforward(k, x, c); }
     int Bpf(const int& x, const std::vector<int>& t, const std::vector<int>& r) const override { return bpfDefinition(x, t, r); }
     int Log(const int& x) const override { return x; }
     int Log10(const int& x) const override { return x; }
@@ -667,9 +685,15 @@ class VectorabilityAlgebra : public SignalAlgebra<int> {
     // the kernels : their definitions (exact for this attribute, see SignalDispatch)
     int Sum(const std::vector<int>& t) const override { return sumDefinition(t); }
     int Prod(const std::vector<int>& t) const override { return prodDefinition(t); }
-    int Fir(const int& x, const std::vector<int>& c) const override { return firDefinition(x, c); }
-    int Iir(const int& x, const std::vector<int>& c) const override { return iirFeedforward(x, c); }
-    int Irm(const int& x, const int& c) const override { return irmFeedforward(x, c); }
+    int Fir(const Clock<int>& k, const int& x, const std::vector<int>& c) const override
+    {
+        return firDefinition(k, x, c);
+    }
+    int Iir(const Clock<int>& k, const int& x, const std::vector<int>& c) const override
+    {
+        return iirFeedforward(k, x, c);
+    }
+    int Irm(const Clock<int>& k, const int& x, const int& c) const override { return irmFeedforward(k, x, c); }
     int Bpf(const int& x, const std::vector<int>& t, const std::vector<int>& r) const override { return bpfDefinition(x, t, r); }
     int Log(const int& x) const override { return x; }
     int Log10(const int& x) const override { return x; }
@@ -826,9 +850,15 @@ class BooleanAlgebra : public SignalAlgebra<int> {
     // the kernels : their definitions (exact for this attribute, see SignalDispatch)
     int Sum(const std::vector<int>& t) const override { return sumDefinition(t); }
     int Prod(const std::vector<int>& t) const override { return prodDefinition(t); }
-    int Fir(const int& x, const std::vector<int>& c) const override { return firDefinition(x, c); }
-    int Iir(const int& x, const std::vector<int>& c) const override { return iirFeedforward(x, c); }
-    int Irm(const int& x, const int& c) const override { return irmFeedforward(x, c); }
+    int Fir(const Clock<int>& k, const int& x, const std::vector<int>& c) const override
+    {
+        return firDefinition(k, x, c);
+    }
+    int Iir(const Clock<int>& k, const int& x, const std::vector<int>& c) const override
+    {
+        return iirFeedforward(k, x, c);
+    }
+    int Irm(const Clock<int>& k, const int& x, const int& c) const override { return irmFeedforward(k, x, c); }
     int Bpf(const int& x, const std::vector<int>& t, const std::vector<int>& r) const override { return bpfDefinition(x, t, r); }
     int Log(const int& x) const override { return x; }
     int Log10(const int& x) const override { return x; }

@@ -359,7 +359,7 @@ class SignalPromotionAlgebra : public TransformAlgebra {
     XSig Mul(const XSig& x, const XSig& y) const override { return sameNature(kMul, x, y); }
 
     //--- a FIR : one real operand makes the source and every coefficient real ------------
-    XSig Fir(const XSig& x, const std::vector<XSig>& coefs) const override
+    XSig Fir(const Clock<XSig>& clk, const XSig& x, const std::vector<XSig>& coefs) const override
     {
         bool real = typeOf(x)->nature() == kReal;
         for (const XSig& c : coefs) real = real || typeOf(c)->nature() == kReal;
@@ -367,11 +367,11 @@ class SignalPromotionAlgebra : public TransformAlgebra {
         out.reserve(coefs.size() + 1);
         out.push_back(real ? smartFloatCast(typeOf(x), x.out) : x.out);
         for (const XSig& c : coefs) out.push_back(real ? smartFloatCast(typeOf(c), c.out) : c.out);
-        return o(fBuild.Fir(out[0], tvec(out.begin() + 1, out.end())));
+        return o(fBuild.Fir(outOf(clk), out[0], tvec(out.begin() + 1, out.end())));
     }
 
     //--- an IIR : one real operand makes the input and every coefficient real ------------
-    XSig Iir(const XSig& x, const std::vector<XSig>& coefs) const override
+    XSig Iir(const Clock<XSig>& clk, const XSig& x, const std::vector<XSig>& coefs) const override
     {
         bool real = typeOf(x)->nature() == kReal;
         for (const XSig& c : coefs) real = real || typeOf(c)->nature() == kReal;
@@ -379,7 +379,7 @@ class SignalPromotionAlgebra : public TransformAlgebra {
         out.reserve(coefs.size() + 1);
         out.push_back(real ? smartFloatCast(typeOf(x), x.out) : x.out);
         for (const XSig& c : coefs) out.push_back(real ? smartFloatCast(typeOf(c), c.out) : c.out);
-        return o(fBuild.Iir(out[0], tvec(out.begin() + 1, out.end())));
+        return o(fBuild.Iir(outOf(clk), out[0], tvec(out.begin() + 1, out.end())));
     }
 
     //--- an n-ary product : one real factor makes every factor real ------------------------
@@ -488,11 +488,11 @@ class SignalPromotionAlgebra : public TransformAlgebra {
     }
 
     //--- the recursive mix is real : its input and its pole ------------------------------
-    XSig Irm(const XSig& x, const XSig& c) const override
+    XSig Irm(const Clock<XSig>& clk, const XSig& x, const XSig& c) const override
     {
         Tree fx = smartFloatCast(typeOf(x), x.out);
         Tree fc = smartFloatCast(typeOf(c), c.out);
-        return o(fBuild.Irm(fx, fc));
+        return o(fBuild.Irm(outOf(clk), fx, fc));
     }
 
     XSig And(const XSig& x, const XSig& y) const override { return intArgs(kAND, x, y); }
@@ -1292,9 +1292,9 @@ class SignAlgebra final : public SignalAlgebra<int> {
     int Tpt(const int&) const override { return kUnknownSign; }
     int Sum(const std::vector<int>&) const override { return kUnknownSign; }
     int Prod(const std::vector<int>&) const override { return kUnknownSign; }
-    int Fir(const int&, const std::vector<int>&) const override { return kUnknownSign; }
-    int Iir(const int&, const std::vector<int>&) const override { return kUnknownSign; }
-    int Irm(const int&, const int&) const override { return kUnknownSign; }
+    int Fir(const Clock<int>&, const int&, const std::vector<int>&) const override { return kUnknownSign; }
+    int Iir(const Clock<int>&, const int&, const std::vector<int>&) const override { return kUnknownSign; }
+    int Irm(const Clock<int>&, const int&, const int&) const override { return kUnknownSign; }
     int Bpf(const int&, const std::vector<int>&, const std::vector<int>&) const override { return kUnknownSign; }
     int Log(const int&) const override { return kUnknownSign; }
     int Log10(const int&) const override { return kUnknownSign; }

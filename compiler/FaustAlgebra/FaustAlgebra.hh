@@ -73,8 +73,9 @@ class FaustAlgebra : public FaustCoreAlgebra<T>
     //               infinite recursive mix : a smoother of x whose pole is c
     virtual T Sum(const std::vector<T>& terms) const             = 0;
     virtual T Prod(const std::vector<T>& factors) const          = 0;
-    virtual T Fir(const T& x, const std::vector<T>& coefs) const = 0;
-    virtual T Irm(const T& x, const T& c) const                  = 0;
+    // A kernel that reads the past of a signal carries its clock, as a delay does.
+    virtual T Fir(const Clock<T>& clk, const T& x, const std::vector<T>& coefs) const = 0;
+    virtual T Irm(const Clock<T>& clk, const T& x, const T& c) const                  = 0;
 
     // Delays. An operation that counts time carries its clock : the clock on which its
     // instants are counted, that does not follow from its operands (a constant delayed in a

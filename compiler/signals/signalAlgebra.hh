@@ -99,35 +99,30 @@ class SignalDispatch : public FaustAlgebra<V> {
         for (size_t k = 1; k < t.size(); k++) acc = this->Mul(acc, t[k]);
         return acc;
     }
-    /// The clock of the delays that define a kernel, as long as a kernel does not carry
-    /// its own : the root clock. The algebras that call these definitions, the exact
-    /// attributes, do not read the clock of a delay.
-    static Clock<V> pendingClock() { return Clock<V>(); }
-
-    V firDefinition(const V& x, const std::vector<V>& c) const
+    V firDefinition(const Clock<V>& clk, const V& x, const std::vector<V>& c) const
     {
         if (c.empty()) return this->IntNum(0);
         V acc = this->Mul(c[0], x);
         for (size_t k = 1; k < c.size(); k++) {
-            acc = this->Add(acc, this->Mul(c[k], this->Delay(pendingClock(), x, this->IntNum(int(k)))));
+            acc = this->Add(acc, this->Mul(c[k], this->Delay(clk, x, this->IntNum(int(k)))));
         }
         return acc;
     }
     /// y = X + sum c[k] y@(k+1), y replaced by X in the feedback reads : exact for the
     /// exact attributes -- y introduces no generator beyond X and the coefficients, and
     /// Delay forces the sample variability
-    V iirFeedforward(const V& x, const std::vector<V>& c) const
+    V iirFeedforward(const Clock<V>& clk, const V& x, const std::vector<V>& c) const
     {
         V acc = x;
         for (size_t k = 0; k < c.size(); k++) {
-            acc = this->Add(acc, this->Mul(c[k], this->Delay(pendingClock(), x, this->IntNum(int(k) + 1))));
+            acc = this->Add(acc, this->Mul(c[k], this->Delay(clk, x, this->IntNum(int(k) + 1))));
         }
         return acc;
     }
     /// y = mix(c, x, y@1), y replaced by x in the feedback read, as for the IIR
-    V irmFeedforward(const V& x, const V& c) const
+    V irmFeedforward(const Clock<V>& clk, const V& x, const V& c) const
     {
-        return this->Mix(c, x, this->Delay(pendingClock(), x, this->IntNum(1)));
+        return this->Mix(c, x, this->Delay(clk, x, this->IntNum(1)));
     }
     /// Bpf as its chain of selections : x < t1 ? r0 : (x < t2 ? r1 : ... rn)
     V bpfDefinition(const V& x, const std::vector<V>& t, const std::vector<V>& r) const
@@ -418,13 +413,14 @@ V SignalDispatch<V>::combine(Tree sig, const std::vector<V>& c,
             // Fir(x, [c0, c1, ...]) ; IIR[nil, x, C0 = 0, C1, ..., Cn] is
             // Iir(x, [C1, ..., Cn]), its branch 0 a placeholder for the recursive
             // reference and C0 the null coefficient of y itself
+            // branch 0 of a kernel is its clock, as for a delay
             case sigs::SignalOpcode::Fir: {
-                std::vector<V> coefs(c.begin() + 1, c.end());
-                return this->Fir(c[0], coefs);
+                std::vector<V> coefs(c.begin() + 2, c.end());
+                return this->Fir(clockOf(sig->branch(0), ev), c[1], coefs);
             }
             case sigs::SignalOpcode::Iir: {
-                std::vector<V> coefs(c.begin() + 1, c.end());
-                return this->Iir(c[0], coefs);
+                std::vector<V> coefs(c.begin() + 2, c.end());
+                return this->Iir(clockOf(sig->branch(0), ev), c[1], coefs);
             }
 
             // temp(x) = x : a staging barrier for the emitter, transparent
@@ -441,7 +437,8 @@ V SignalDispatch<V>::combine(Tree sig, const std::vector<V>& c,
             case sigs::SignalOpcode::Neg: return this->Neg(c[0]);
             case sigs::SignalOpcode::Prod: return this->Prod(c);
             case sigs::SignalOpcode::Phase: return this->Phase(c[0], c[1]);
-            case sigs::SignalOpcode::Irm: return this->Irm(c[0], c[1]);
+            case sigs::SignalOpcode::Irm:
+                return this->Irm(clockOf(sig->branch(0), ev), c[1], c[2]);
             case sigs::SignalOpcode::Bpf: {
                 const size_t   n = (c.size() - 2) / 2;
                 std::vector<V> t(c.begin() + 1, c.begin() + 1 + n), r(c.begin() + 1 + n, c.end());
