@@ -580,6 +580,12 @@ struct LV2Plugin {
   float **outbuf;	// audio buffers for mixing down the voices
   float **inbuf;	// dummy input buffer
   float **inptrs, **outptrs;	// audio buffers offset to a part of the block
+  // The block being processed (see begin_audio): its length, the frame up to
+  // which it has been computed, its buffers, and whether it is computed (the
+  // plugin is active).
+  int blklen, blkpos;
+  float **blkin, **blkout;
+  bool blkactive;
   LV2_Atom_Sequence* event_port; // midi input
   float *poly, *tuning;	// polyphony and tuning ports
   std::map<uint8_t,int> ctrlmap; // MIDI controller map
@@ -589,12 +595,9 @@ struct LV2Plugin {
   std::vector<int> startctrls, stopctrls, clockctrls;
   bool clockstate;	// current value of the midi:clock controls
   bool midiclock;	// the host sends MIDI clock messages
-  // MIDI sync events of the current block, in increasing order of frames.
   enum { SYNC_START, SYNC_STOP, SYNC_CLOCK };
-  struct SyncEvent { uint32_t frame; int type; };
-  static const int maxsync = 1024;
-  SyncEvent syncev[maxsync];
-  int nsync;
+  // Bound on the MIDI clocks located in one stretch of a block.
+  static const int maxclocks = 1024;
   // Host transport, as last reported by time:Position and extrapolated since.
   bool playing;		// the transport is rolling forward
   double speed;		// transport speed (1 when playing at normal speed)
@@ -760,7 +763,6 @@ struct LV2Plugin {
     event_port = NULL;
 #if FAUST_MIDISYNC
     clockstate = midiclock = playing = false;
-    nsync = 0;
     speed = beat = nextclock = 0.0;
     bpm = 120.0;
     beatunit = 4.0;
@@ -789,6 +791,9 @@ struct LV2Plugin {
     n_samples = 0;
     ctrls = inctrls = outctrls = NULL;
     ports = inputs = outputs = inbuf = outbuf = inptrs = outptrs = NULL;
+    blkin = blkout = NULL;
+    blklen = blkpos = 0;
+    blkactive = false;
     portvals = NULL;
     memset(midivals, 0, sizeof(midivals));
     // Initialize the Faust DSPs.
@@ -1268,10 +1273,23 @@ struct LV2Plugin {
     }
   }
 
-  void process_audio(int blocksz, float **inputs, float **outputs)
+  // A block is processed in three steps, so that each MIDI event takes effect
+  // on its own frame: begin_audio() starts the block, advance_audio(frame)
+  // computes the frames up to the frame of the next event before the event
+  // is applied, and end_audio() computes the rest of the block. A note thus
+  // starts and stops on the exact frame of its event rather than at the
+  // start of the block, and the controls set by MIDI (and by MIDI sync)
+  // change on their frames too.
+
+  void begin_audio(int blocksz, float **inputs, float **outputs)
   {
     int n = dsp[0]->getNumInputs(), m = dsp[0]->getNumOutputs();
     AVOIDDENORMALS;
+    blklen = blocksz; blkpos = 0;
+    blkin = inputs; blkout = outputs;
+    blkactive = false;
+    // Zero-length notes of the previous block (a note-off on the frame of
+    // its note-on) end here, so that the synth has seen their gate.
     if (maxvoices > 0) queued_notes_off();
     if (!active) {
       // Depending on the plugin architecture and host, this code might never
@@ -1290,7 +1308,10 @@ struct LV2Plugin {
       }
       return;
     }
-    // Handle changes in the polyphony and tuning controls.
+    // Handle changes in the polyphony and tuning controls. This comes before
+    // the MIDI events of the block, so that a change of polyphony (the first
+    // block always has one, the port starting at half the voices) does not
+    // turn off the notes that start in this block.
     bool is_instr = maxvoices > 0;
     if (is_instr) {
       if (!poly)
@@ -1316,9 +1337,9 @@ struct LV2Plugin {
     }
     // Only update the controls (of all voices simultaneously) if a port value
     // actually changed. This is necessary to allow MIDI controllers to modify
-    // the values for individual MIDI channels (see processEvents below). Also
-    // note that this will be done *after* processing the MIDI controller data
-    // for the current audio block, so manual inputs can still override these.
+    // the values for individual MIDI channels (see process_midi below). A
+    // port change takes effect at the start of the block, and a MIDI
+    // controller received later in the block overrides it from its frame.
     for (int i = 0; i < n_in; i++) {
       int j = inctrls[i], k = ui[0]->elems[j].port;
       float &oldval = portvals[k], newval = *ports[k];
@@ -1365,27 +1386,32 @@ struct LV2Plugin {
 	for (unsigned j = 0; j < blocksz; j++)
 	  outputs[i][j] = 0.0f;
     }
-    int pos = 0;
-#if FAUST_MIDISYNC
-    // Compute the block in parts, so that each MIDI sync event takes effect
-    // on its own frame: at 120 BPM there are 48 clocks per second, and two
-    // toggles applied together at the start of a block would cancel out.
-    for (int e = 0; e < nsync; e++) {
-      int at = syncev[e].frame;
-      if (at > blocksz) at = blocksz;
-      if (at > pos) {
-	compute_frames(pos, at-pos, inputs, outputs);
-	pos = at;
-      }
-      switch (syncev[e].type) {
-      case SYNC_START: midi_start(); break;
-      case SYNC_STOP: midi_stop(); break;
-      case SYNC_CLOCK: midi_clock(); break;
-      }
-    }
-#endif
-    if (pos < blocksz)
-      compute_frames(pos, blocksz-pos, inputs, outputs);
+    blkactive = true;
+  }
+
+  // Compute the frames of the current block up to frame-1. The MIDI events
+  // of a block come in increasing order of frames; a frame beyond the block
+  // stands for its end.
+  void advance_audio(uint32_t frame)
+  {
+    if (!blkactive) return;
+    int at = (frame > (uint32_t)blklen) ? blklen : (int)frame;
+    if (at <= blkpos) return;
+    compute_frames(blkpos, at-blkpos, blkin, blkout);
+    blkpos = at;
+    // Keep track of the last gates seen by each voice, so that voices can be
+    // forcibly retriggered if needed, and so that a note that has sounded
+    // for part of the block can end on the frame of its note-off.
+    if (gate >= 0)
+      for (int i = 0; i < nvoices; i++)
+	vd->lastgate[i] =
+	  *ui[i]->elems[gate].zone;
+  }
+
+  void end_audio()
+  {
+    if (!blkactive) return;
+    advance_audio(blklen);
     // Finally grab the passive controls and write them back to the
     // corresponding control ports. NOTE: Depending on the plugin
     // architecture, this might require a host call to get the control GUI
@@ -1402,12 +1428,6 @@ struct LV2Plugin {
 	  *ports[k] = *z;
       }
     }
-    // Keep track of the last gates set for each voice, so that voices can be
-    // forcibly retriggered if needed.
-    if (gate >= 0)
-      for (int i = 0; i < nvoices; i++)
-	vd->lastgate[i] =
-	  *ui[i]->elems[gate].zone;
   }
 
 #if FAUST_MIDISYNC
@@ -1447,14 +1467,18 @@ struct LV2Plugin {
       set_sync_ctrl(clockctrls[c], clockstate ? 1.0f : 0.0f);
   }
 
-  // Queue a MIDI sync event for the frame of the current block at which it
-  // falls. Events must be queued in increasing order of frames.
+  // Apply a MIDI sync event on the frame of the current block at which it
+  // falls, after computing the frames before it: at 120 BPM there are 48
+  // clocks per second, and two toggles applied together at the start of a
+  // block would cancel out. Events must come in increasing order of frames.
   void add_sync(uint32_t frame, int type)
   {
-    if (nsync < maxsync) {
-      syncev[nsync].frame = frame;
-      syncev[nsync].type = type;
-      nsync++;
+    if (!blkactive) return;
+    advance_audio(frame);
+    switch (type) {
+    case SYNC_START: midi_start(); break;
+    case SYNC_STOP: midi_stop(); break;
+    case SYNC_CLOCK: midi_clock(); break;
     }
   }
 
@@ -1547,7 +1571,7 @@ struct LV2Plugin {
   }
 
   // Advance the transport over the frames from..to-1 of the current block,
-  // queueing the MIDI clocks (24 per quarter note) that fall in them, unless
+  // applying the MIDI clocks (24 per quarter note) that fall in them, unless
   // the host sends clock messages itself.
   void transport_clocks(uint32_t from, uint32_t to)
   {
@@ -1562,7 +1586,7 @@ struct LV2Plugin {
       double start = beat*clocks_per_beat;
       double step = beats_per_frame*clocks_per_beat; // clocks per frame
       double len = to-from;
-      while (nsync < maxsync) {
+      for (int count = 0; count < maxclocks; count++) {
 	double at = floor((nextclock-start)/step + eps);
 	if (at >= len) break;
 	add_sync(from + ((at < 0.0) ? 0 : (uint32_t)at), SYNC_CLOCK);
@@ -1575,7 +1599,8 @@ struct LV2Plugin {
 
   // This processes just a single MIDI message, so to process an entire series
   // of MIDI events you'll have to loop over the event data in the plugin's
-  // MIDI callback. XXXTODO: Sample-accurate processing of MIDI events.
+  // MIDI callback, computing the audio up to the frame of each event first
+  // (see run below).
 
   void process_midi(unsigned char *data, int sz)
   {
@@ -1963,22 +1988,23 @@ static void
 run(LV2_Handle instance, uint32_t n_samples)
 {
   LV2Plugin* plugin = (LV2Plugin*)instance;
+  // Each MIDI event takes effect on its own frame: the frames before it are
+  // computed first (see begin_audio). LV2 gives the frame of an event in
+  // ev->time.frames, in increasing order.
+  plugin->begin_audio(n_samples, plugin->inputs, plugin->outputs);
 #if FAUST_MIDISYNC
   // MIDI sync events (start, stop and clock messages, transport changes and
-  // the clocks located from the transport) are queued with their frames, and
-  // take effect on these frames in process_audio.
+  // the clocks located from the transport) take effect on their frames too.
   bool sync = plugin->has_midi_sync() && plugin->map;
   uint32_t last = 0;
-  plugin->nsync = 0;
 #endif
   // Process incoming MIDI events.
   if (plugin->event_port) {
     LV2_ATOM_SEQUENCE_FOREACH(plugin->event_port, ev) {
+      uint32_t frame = (ev->time.frames < 0) ? 0 :
+	(ev->time.frames > n_samples) ? n_samples : (uint32_t)ev->time.frames;
 #if FAUST_MIDISYNC
-      uint32_t frame = 0;
       if (sync) {
-	frame = (ev->time.frames < 0) ? 0 :
-	  (ev->time.frames > n_samples) ? n_samples : (uint32_t)ev->time.frames;
 	if (frame > last) {
 	  plugin->transport_clocks(last, frame);
 	  last = frame;
@@ -1999,16 +2025,7 @@ run(LV2_Handle instance, uint32_t n_samples)
 	  continue;
 	}
 #endif
-#if 0
-	// FIXME: Consider doing sample-accurate note onsets here. LV2 keeps
-	// track of the exact onset in the frames and subframes fields
-	// (http://lv2plug.in/ns/doc/html/structLV2__Atom__Event.html), but we
-	// can't use that information at present, since our gate parameter is
-	// a control variable which can only change at block boundaries. In
-	// the future, the gate could be implemented as an audio signal to get
-	// sample-accurate note onsets.
-	uint32_t frames = ev->body.frames;
-#endif
+	plugin->advance_audio(frame);
 	if (data[0] == 0xf0)
 	  plugin->process_sysex(data, ev->body.size);
 	else
@@ -2020,8 +2037,8 @@ run(LV2_Handle instance, uint32_t n_samples)
   if (sync && n_samples > last)
     plugin->transport_clocks(last, n_samples);
 #endif
-  // Process audio.
-  plugin->process_audio(n_samples, plugin->inputs, plugin->outputs);
+  // Compute the rest of the block.
+  plugin->end_audio();
 }
 
 static void
