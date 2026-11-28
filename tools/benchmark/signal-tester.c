@@ -251,9 +251,9 @@ static void test3()
 static void test4()
 {
     printf("test4\n");
-    const char* lang[] = { "c", "cpp", "cmajor", "codebox", "csharp", "dlang", "fir", "interp", "jax", "jsfx", "julia", "rust", "wast" };
+    const char* lang[] = { "c", "cpp", "cmajor", "codebox", "csharp", "dlang", "fir", "interp", "jsfx", "julia", "linen", "nnx", "rust", "wast" };
     // Context has to be created/destroyed each time
-    for (int i = 0; i < 13; i++) {
+    for (int i = 0; i < (int)(sizeof(lang) / sizeof(lang[0])); i++) {
         createLibContext();
         {
             int inputs = 0;
@@ -286,9 +286,9 @@ static void test4()
 static void test5()
 {
     printf("test5\n");
-    const char* lang[] = { "c", "cpp", "cmajor", "codebox", "csharp", "dlang", "fir", "interp", "jax", "jsfx", "julia", "rust", "wast" };
+    const char* lang[] = { "c", "cpp", "cmajor", "codebox", "csharp", "dlang", "fir", "interp", "jsfx", "julia", "linen", "nnx", "rust", "wast" };
     // Context has to be created/destroyed each time
-    for (int i = 0; i < 13; i++) {
+    for (int i = 0; i < (int)(sizeof(lang) / sizeof(lang[0])); i++) {
         createLibContext();
         {
             int inputs = 0;
