@@ -146,6 +146,21 @@ class InstructionsCompiler : public virtual Garbageable {
     {
         return fContainer->pushStaticDestroyMethod(inst);
     }
+    // The constant tables belong to the program : a generator's compiler writes their
+    // allocation and their filling in the top container, whose classInit fills every table
+    // (LES-TABLES-DU-PROGRAMME)
+    StatementInst* pushTableStaticInitMethod(StatementInst* inst)
+    {
+        return fContainer->getTopParentContainer()->pushStaticInitMethod(inst);
+    }
+    StatementInst* pushTablePostStaticInitMethod(StatementInst* inst)
+    {
+        return fContainer->getTopParentContainer()->pushPostStaticInitMethod(inst);
+    }
+    StatementInst* pushTableStaticDestroyMethod(StatementInst* inst)
+    {
+        return fContainer->getTopParentContainer()->pushStaticDestroyMethod(inst);
+    }
     StatementInst* pushComputeBlockMethod(StatementInst* inst)
     {
         return fContainer->pushComputeBlockMethod(inst);

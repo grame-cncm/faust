@@ -662,3 +662,16 @@ does not protect it.
 - Whether `-rui` (control values clamped to their declared range at the
   start of `compute`, once per block) becomes the default: its cost was
   measured nil on the ten most expensive examples (2026-10-08).
+- **A table read by the generator of another table, outside `cpp`, `ocpp`
+  and `c`.** The three are executed by
+  `tests/compile-tests/tables-read-by-generators.py`, and `wasm` was run by
+  hand on two programs. In its default mode `rust` emits code that reads
+  the inner table without taking its lock, which `rustc` rejects (E0608) ;
+  with `-it` the code compiles. `llvm`, `interp`, `julia`, `dlang`, `java`,
+  `csharp`, `cmajor`, `jsfx`, `codebox` and `asc` are not verified : each
+  receives the same tables, generator classes and static initialisation in
+  dependency order, and prints them its own way. For a program without
+  such a table, the code emitted for the 101 impulse programs was compared
+  before and after the change : identical, byte for byte, in `rust`,
+  `wasm`, `wast`, `julia`, `dlang`, `java`, `csharp`, `cmajor`, `jsfx`,
+  `codebox`, `asc`, `nnx` and `linen` (`llvm` and `interp` were not built).

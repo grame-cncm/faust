@@ -460,6 +460,7 @@ CodeContainer* InstructionsCompiler::signal2Container(const string& name, Tree s
     ::Type t = getCertifiedSigType(sig);
 
     CodeContainer* container = fContainer->createScalarContainer(name, t->nature());
+    container->setParentContainers(fContainer);
 
     if (gGlobal->gOutputLang == "rust" || gGlobal->gOutputLang == "julia" ||
         gGlobal->gOutputLang == "asc") {
@@ -1598,6 +1599,19 @@ ValueInst* InstructionsCompiler::generateAttach(Tree sig, Tree x, Tree y)
 
 ValueInst* InstructionsCompiler::generateSigGen(Tree sig, Tree content)
 {
+    if (fContainer->getTopParentContainer() != fContainer &&
+        (gGlobal->gInlineTable || gGlobal->gMemoryManager >= 0)) {
+        // The object of this generator would be created by the init code of another generator.
+        // -it : the classes of the generators are merged in the main class.
+        // -mem : the memory manager is a static field of the main class, defined after them.
+        stringstream error;
+        error << "ERROR : a read-write table inside the generator of another table is not "
+                 "supported with "
+              << (gGlobal->gInlineTable ? "-it (--inline-table)" : "-mem (--memory-manager)")
+              << endl;
+        throw faustexception(error.str());
+    }
+
     string cname   = gGlobal->getFreshID(fContainer->getClassName() + "SIG");
     string signame = gGlobal->getFreshID("sig");
 
@@ -1609,7 +1623,8 @@ ValueInst* InstructionsCompiler::generateSigGen(Tree sig, Tree content)
     if (content_type->nature() != kInt) {
         subcontainer->setTableElemType(genFloatType(content_type));
     }
-    fContainer->addSubContainer(subcontainer);
+    // The class of a generator belongs to the program, after the classes it uses
+    fContainer->getTopParentContainer()->addSubContainer(subcontainer);
 
     // We must allocate an object of type "cname"
     Values args;
@@ -1651,7 +1666,8 @@ ValueInst* InstructionsCompiler::generateStaticSigGen(Tree sig, Tree content)
     if (content_type->nature() != kInt) {
         subcontainer->setTableElemType(genFloatType(content_type));
     }
-    fContainer->addSubContainer(subcontainer);
+    // The class of a generator belongs to the program, after the classes it uses
+    fContainer->getTopParentContainer()->addSubContainer(subcontainer);
 
     // We must allocate an object of type "cname"
     Values args;
@@ -1659,7 +1675,7 @@ ValueInst* InstructionsCompiler::generateStaticSigGen(Tree sig, Tree content)
         args.push_back(IB::genLoadStaticStructVar("fManager"));
     }
     ValueInst* obj = IB::genFunCallInst("new" + cname, args);
-    pushStaticInitMethod(IB::genDecStackVar(
+    pushTableStaticInitMethod(IB::genDecStackVar(
         signame, IB::genNamedTyped(cname, IB::genBasicTyped(Typed::kObj_ptr)), obj));
 
     // HACK for Rust, Julia and AssemblyScript backends
@@ -1671,7 +1687,7 @@ ValueInst* InstructionsCompiler::generateStaticSigGen(Tree sig, Tree content)
         if (gGlobal->gMemoryManager >= 0) {
             args3.push_back(IB::genLoadStaticStructVar("fManager"));
         }
-        pushPostStaticInitMethod(IB::genVoidFunCallInst("delete" + cname, args3));
+        pushTablePostStaticInitMethod(IB::genVoidFunCallInst("delete" + cname, args3));
     }
 
     setTableNameProperty(sig, cname);
@@ -1771,6 +1787,17 @@ ValueInst* InstructionsCompiler::generateStaticTable(Tree sig, Tree tsize, Tree 
 
     faustassert(isSigGen(content, g));
 
+    // A constant table belongs to the program : declared in the top container and filled once
+    // by its static init, whatever the generators that read it (LES-TABLES-DU-PROGRAMME). A
+    // backend that needs a declaration before its use prints the static variables of the top
+    // container before the classes of the generators. With -it the table is a field of the DSP
+    // struct, in which the declarations and the code of the generators are merged.
+    CodeContainer* top = fContainer->getTopParentContainer();
+    if (top->getConstantTable(sig, vname)) {
+        return (gGlobal->gInlineTable) ? IB::genLoadStructVar(vname)
+                                       : IB::genLoadStaticStructVar(vname);
+    }
+
     if (!getCompiledExpression(content, signame)) {
         signame = setCompiledExpression(content, generateStaticSigGen(content, g));
     } else {
@@ -1784,8 +1811,9 @@ ValueInst* InstructionsCompiler::generateStaticTable(Tree sig, Tree tsize, Tree 
             if (gGlobal->gMemoryManager >= 0) {
                 args.push_back(IB::genLoadStaticStructVar("fManager"));
             }
+            // The object fills a static table : it lives in the static init
             ValueInst* obj = IB::genFunCallInst("new" + kvnames.first, args);
-            pushInitMethod(IB::genDecStackVar(
+            pushTableStaticInitMethod(IB::genDecStackVar(
                 kvnames.second,
                 IB::genNamedTyped(kvnames.first, IB::genBasicTyped(Typed::kObj_ptr)), obj));
 
@@ -1798,7 +1826,8 @@ ValueInst* InstructionsCompiler::generateStaticTable(Tree sig, Tree tsize, Tree 
                 if (gGlobal->gMemoryManager >= 0) {
                     args3.push_back(IB::genLoadStaticStructVar("fManager"));
                 }
-                pushPostInitMethod(IB::genVoidFunCallInst("delete" + kvnames.first, args3));
+                pushTablePostStaticInitMethod(
+                    IB::genVoidFunCallInst("delete" + kvnames.first, args3));
             }
         }
     }
@@ -1809,6 +1838,7 @@ ValueInst* InstructionsCompiler::generateStaticTable(Tree sig, Tree tsize, Tree 
     string tablename;
     getTableNameProperty(content, tablename);
     vname += tablename;
+    top->setConstantTable(sig, vname);
 
     // Table declaration
     if (gGlobal->gInlineTable) {
@@ -1816,25 +1846,25 @@ ValueInst* InstructionsCompiler::generateStaticTable(Tree sig, Tree tsize, Tree 
         pushDeclare(IB::genDecStructVar(vname, IB::genArrayTyped(ctype, size)));
     } else if (gGlobal->gMemoryManager == 0) {
         // The table is defined as a pointer to be allocated by the memory manager
-        pushGlobalDeclare(
+        top->pushGlobalDeclare(
             IB::genDecStaticStructVar(vname, IB::genArrayTyped(ctype, 0), IB::genInt32NumInst(0)));
 
         // The table has to be allocated and destroyed using the memory manager
         Values alloc_args;
         alloc_args.push_back(IB::genLoadStaticStructVar("fManager"));
         alloc_args.push_back(IB::genInt32NumInst(size * ctype->getSizeBytes()));
-        pushStaticInitMethod(IB::genStoreStaticStructVar(
+        pushTableStaticInitMethod(IB::genStoreStaticStructVar(
             vname, IB::genCastInst(IB::genFunCallInst("allocate", alloc_args, true),
                                    IB::genArrayTyped(ctype, 0))));
 
         Values destroy_args;
         destroy_args.push_back(IB::genLoadStaticStructVar("fManager"));
         destroy_args.push_back(IB::genLoadStaticStructVar(vname));
-        pushStaticDestroyMethod(IB::genVoidFunCallInst("destroy", destroy_args, true));
+        pushTableStaticDestroyMethod(IB::genVoidFunCallInst("destroy", destroy_args, true));
 
     } else {
         // The table is statically allocated
-        pushGlobalDeclare(IB::genDecStaticStructVar(vname, IB::genArrayTyped(ctype, size)));
+        top->pushGlobalDeclare(IB::genDecStaticStructVar(vname, IB::genArrayTyped(ctype, size)));
     }
 
     // Keep table size in bytes
@@ -1844,7 +1874,7 @@ ValueInst* InstructionsCompiler::generateStaticTable(Tree sig, Tree tsize, Tree 
     Values args1;
     args1.push_back(signame);
     args1.push_back(IB::genLoadFunArgsVar("sample_rate"));
-    pushStaticInitMethod(IB::genVoidFunCallInst("instanceInit" + tablename, args1, true));
+    pushTableStaticInitMethod(IB::genVoidFunCallInst("instanceInit" + tablename, args1, true));
 
     // Fill the table
     Values args2;
@@ -1857,7 +1887,7 @@ ValueInst* InstructionsCompiler::generateStaticTable(Tree sig, Tree tsize, Tree 
         // HACK for Rust backend
         args2.push_back(IB::genLoadStaticMutRefStructVar(vname));
     }
-    pushStaticInitMethod(IB::genVoidFunCallInst("fill" + tablename, args2, true));
+    pushTableStaticInitMethod(IB::genVoidFunCallInst("fill" + tablename, args2, true));
 
     // Return table access
     if (gGlobal->gInlineTable) {

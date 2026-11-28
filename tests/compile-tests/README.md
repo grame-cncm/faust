@@ -160,6 +160,31 @@ diagram as root, no `process.svg`, a changed file).
 python3 tests/compile-tests/svg-root-name.py --faust build/bin/faust
 ```
 
+### Tables read by the generator of another table
+
+`tables-read-by-generators.py` compiles nine programs whose tables read one
+another: a table whose generator reads a table, a chain of three tables, a
+table read both by the program and by a generator, a table read by two
+generators, a rwtable whose generator reads a table, a rdtable whose generator
+reads a rwtable, one generator for a rwtable and a rdtable, and a waveform
+read by a generator. Each runs ten samples in cpp,
+ocpp and c, single and double, scalar and `-vec`, and must give the expected
+values, with one static array per constant table ; then with `-it` (cpp, c)
+and with `-mem` (cpp, ocpp), where the tables live in the DSP struct or are
+allocated by the memory manager. `-it` and `-mem` must refuse a rwtable inside
+the generator of another table. The specification is LES-TABLES-DU-PROGRAMME
+in faust-migration.
+
+Only cpp, ocpp and c are executed here. The other backends receive the same
+tables, generators and static initialisation in dependency order, but each
+prints them its own way : wasm was run by hand on the first two programs,
+rust emits code that reads the inner table without its lock (rejected by
+rustc, accepted with `-it`), the others are not verified.
+
+```sh
+python3 tests/compile-tests/tables-read-by-generators.py --faust build/bin/faust
+```
+
 ### Labels named after a math primitive
 
 `primitive-labels.py` is the regression test of issue #323: a string named

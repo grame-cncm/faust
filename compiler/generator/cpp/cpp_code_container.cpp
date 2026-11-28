@@ -351,18 +351,35 @@ void CPPCodeContainer::produceClass()
 
     generateHeader(n);
 
+    BlockInst* static_vars = nullptr;
     if (gGlobal->gInlineTable) {
         // Sub containers are merged in the main class
         mergeSubContainers();
-    } else {
+    } else if (fSubContainers.size() > 0) {
+        // The static variables come before the classes of the generators : a generator may
+        // read a constant table of the program
+        static_vars = getGlobalDeclarations(true);
+        if (static_vars->fCode.size() > 0) {
+            tab(n, *fOut);
+            fCodeProducer->Tab(n);
+            static_vars->accept(fCodeProducer);
+        }
+
         // Generate sub containers
         generateSubContainers();
     }
 
-    // Global declarations
+    // Global declarations, those not yet printed
     tab(n, *fOut);
     fCodeProducer->Tab(n);
-    generateGlobalDeclarations(fCodeProducer);
+    if (static_vars) {
+        BlockInst* other_globals = getGlobalDeclarations(false);
+        if (other_globals->fCode.size() > 0) {
+            other_globals->accept(fCodeProducer);
+        }
+    } else {
+        generateGlobalDeclarations(fCodeProducer);
+    }
 
     tab(n, *fOut);
     if (gGlobal->gUIMacroSwitch) {

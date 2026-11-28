@@ -184,10 +184,15 @@ void CCodeContainer::produceInternal()
     *fOut << "static void instanceInit" << fKlassName << "(" << fKlassName
           << "* dsp, int sample_rate) {";
     tab(n + 1, *fOut);
-    fCodeProducer->Tab(n + 1);
-    generateInit(fCodeProducer);
-    generateResetUserInterface(fCodeProducer);
-    generateClear(fCodeProducer);
+    {
+        // Local visitor here to avoid DSP object incorrect type generation : a generator
+        // that fills a read-write table creates the object of another generator
+        CInstVisitor codeproducer(fOut, "");
+        codeproducer.Tab(n + 1);
+        generateInit(&codeproducer);
+        generateResetUserInterface(&codeproducer);
+        generateClear(&codeproducer);
+    }
     back(1, *fOut);
     *fOut << "}";
 
@@ -279,25 +284,7 @@ void CCodeContainer::produceClass()
 
     printArithmeticHelpers(n);
 
-    if (gGlobal->gInlineTable) {
-        // Sub containers are merged in the main class
-        mergeSubContainers();
-    } else {
-        // Generate sub containers
-        generateSubContainers();
-    }
-
-    // Global declarations
-    tab(n, *fOut);
-    fCodeProducer->Tab(n);
-    generateGlobalDeclarations(fCodeProducer);
-
-    tab(n, *fOut);
-    *fOut << "#ifndef FAUSTCLASS " << endl;
-    *fOut << "#define FAUSTCLASS " << fKlassName << endl;
-    *fOut << "#endif" << endl;
-    tab(n, *fOut);
-
+    // Before the generators : a generator that reads a table bounds its index
     *fOut << "#ifdef __APPLE__ " << endl;
     *fOut << "#define exp10f __exp10f" << endl;
     *fOut << "#define exp10 __exp10" << endl;
@@ -307,6 +294,41 @@ void CCodeContainer::produceClass()
     *fOut << "#define FAUSTMAXI" << endl;
     *fOut << "static inline int faustmaxi(int a, int b) { return (a > b) ? a : b; }" << endl;
     *fOut << "static inline int faustmini(int a, int b) { return (a < b) ? a : b; }" << endl;
+    *fOut << "#endif" << endl;
+
+    BlockInst* static_vars = nullptr;
+    if (gGlobal->gInlineTable) {
+        // Sub containers are merged in the main class
+        mergeSubContainers();
+    } else if (fSubContainers.size() > 0) {
+        // The static variables come before the classes of the generators : a generator may
+        // read a constant table of the program
+        static_vars = getGlobalDeclarations(true);
+        if (static_vars->fCode.size() > 0) {
+            tab(n, *fOut);
+            fCodeProducer->Tab(n);
+            static_vars->accept(fCodeProducer);
+        }
+
+        // Generate sub containers
+        generateSubContainers();
+    }
+
+    // Global declarations, those not yet printed
+    tab(n, *fOut);
+    fCodeProducer->Tab(n);
+    if (static_vars) {
+        BlockInst* other_globals = getGlobalDeclarations(false);
+        if (other_globals->fCode.size() > 0) {
+            other_globals->accept(fCodeProducer);
+        }
+    } else {
+        generateGlobalDeclarations(fCodeProducer);
+    }
+
+    tab(n, *fOut);
+    *fOut << "#ifndef FAUSTCLASS " << endl;
+    *fOut << "#define FAUSTCLASS " << fKlassName << endl;
     *fOut << "#endif" << endl;
 
     tab(n, *fOut);
