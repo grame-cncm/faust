@@ -23,6 +23,7 @@
 
 #include "interval.hh"
 #include "computeSignals.hh"
+#include "sigclock.hh"
 #include "sigOpcode.hh"
 #include "sigtreealgebra.hh"
 #include "sigtypesolver.hh"
@@ -124,6 +125,7 @@ void initSignalSymbols()
     g.SIGBPF             = signal_signature.add("SigBpf");
 
     initComputeSymbols();
+    initClockSymbols();
 
     // The session's initial algebra: its dispatch signature was just interned,
     // and dies with the tlib session -- rebuild it here, on both init paths

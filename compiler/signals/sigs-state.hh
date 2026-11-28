@@ -229,6 +229,9 @@ struct State {
     Sym                                         CFMIX{};
     Sym                                         CFIRM{};
     Sym                                         CFFRAC{};
+    // the clocks (sigclock.hh), their own signature
+    Sym                                         CLKROOT{};
+    Sym                                         CLKDERIVE{};
     int                                         gMaxFIRSize{1024};  // -mfs threshold (port)
     Sym                                         SIGPREFIX{};
     Sym                                         SIGRDTBL{};
