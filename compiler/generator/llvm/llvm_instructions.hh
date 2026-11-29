@@ -977,6 +977,14 @@ class LLVMInstVisitor : public InstVisitor, public LLVMTypeHelper {
             fCurValue = generateFunPolymorphicMinMax(fun_args[0], fun_args[1], kLT);
         } else if (checkMax(inst->fName) && fun_args.size() == 2) {
             fCurValue = generateFunPolymorphicMinMax(fun_args[0], fun_args[1], kGT);
+        } else if ((inst->fName == "fmodf" || inst->fName == "fmod") && fun_args.size() == 2 &&
+                   gGlobal->gFastMathLib == "") {
+            // 'frem' is the libm fmod, exactly, as the C/C++ compilers emit for fmod. The code
+            // generator expands it inline when it can (frintz, fsub and a sign copy for a
+            // divisor of 1 on AArch64) and calls fmod otherwise. Without fast-math flags
+            // (FAUST_LLVM_NO_FM) LLVM would keep a call to fmod as a call. A function library
+            // given with -fm keeps its own fmod.
+            fCurValue = fBuilder->CreateFRem(fun_args[0], fun_args[1]);
 #if LLVM_VERSION_MAJOR >= 8
             // LLVM unary intrinsic
         } else if (fUnaryIntrinsicTable.find(inst->fName) != fUnaryIntrinsicTable.end()) {
