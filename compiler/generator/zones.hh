@@ -22,6 +22,7 @@
 #pragma once
 
 #include <map>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -123,6 +124,12 @@ class Zones {
     static bool isZone(Tree t);
     static Tree zoneClock(Tree zone);
     static Tree zoneParent(Tree zone);
+    static int  zoneRank(Tree zone);
+
+    /// true for a signal of the loop of a subdivision that another loop of the same clock
+    /// reads, at the same sub-instant : its value at each sub-instant is kept (known once
+    /// order() is computed)
+    bool carried(Tree sig) const { return fCarried.count(sig) > 0; }
 
    private:
     const digraph<Tree>&                    fGraph;
@@ -130,6 +137,7 @@ class Zones {
     std::map<std::pair<Tree, Tree>, int>    fRanks;         ///< (node, clock) -> rank, -1 while it is computed
     std::map<std::pair<Tree, Tree>, int>    fExitRanks;     ///< (exit key, its clock) -> the rank where it is assigned
     std::unordered_map<Tree, Tree>          fZones;         ///< the zone of each signal
+    std::set<Tree>                          fCarried;       ///< the signals read by a later loop of their clock
     bool                                    fHasRegions = false;
 
     /// What a node needs in the instant where it is executed : its immediate dependencies,

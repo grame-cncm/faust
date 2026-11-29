@@ -609,8 +609,11 @@ sample out of `N`. The programs are a state in an upsampling, a signal of the
 outside delayed in it, a downsampling, the sampling rate that each one sees
 (`N` times the rate of the run, and the rate divided by `N`), an `ondemand` in an
 upsampling and the reverse, a downsampling in an upsampling, and two loops for
-one upsampling, with a filter of the parent between them. A signal that two such
-loops would both read is refused: the first loop is over when the second starts.
+one upsampling, with a filter of the parent between them, and a signal that two
+such loops both read: the two regions having the same clock, the same expression
+written in both is one signal, whose value at each sub-instant is kept in an
+array by its loop and read there by the other. The past of such a signal, read
+by the other loop, is refused: its delay line advances in its own loop.
 
 ```sh
 python3 tests/compile-tests/clock-code.py --faust build/bin/faust

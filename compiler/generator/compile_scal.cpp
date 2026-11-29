@@ -1365,8 +1365,16 @@ string ScalarCompiler::zoneBlock(Tree zone, const string& parent)
     if (int n; isSigInt(cadence, &n) && n >= 2) {
         auto h = fLoopHeaders.find(zone);
         if (h == fLoopHeaders.end()) {
-            const string j = getFreshID("j");
-            h = fLoopHeaders.insert({zone, subst("for (int $0 = 0; $0 < $1; $0++)", j, T(n))}).first;
+            // The loops of one clock, in one instant of the parent, have the same variable :
+            // a signal carried from one to the next is read at the same sub-instant. Their
+            // headers differ, each loop being a block of its own.
+            const string j    = loopVariable(zone);
+            const int    rank = Zones::zoneRank(zone);
+            string       head = subst("for (int $0 = 0; $0 < $1; $0++)", j, T(n));
+            if (rank > 0) {
+                head += subst(" /* loop $0 of its clock */", T(rank + 1));
+            }
+            h = fLoopHeaders.insert({zone, head}).first;
         }
         return h->second;
     }
@@ -1383,6 +1391,59 @@ string ScalarCompiler::zoneBlock(Tree zone, const string& parent)
         fClass->addExecCode(Statement(parent, subst("$0 = ($1) != 0;", guard, value)));
     }
     return guard;
+}
+
+/// The variable of the loops of the clock of a zone, in the zone that contains it
+string ScalarCompiler::loopVariable(Tree zone)
+{
+    const std::pair<Tree, Tree> key(Zones::zoneClock(zone), Zones::zoneParent(zone));
+    auto                        v = fLoopVars.find(key);
+    if (v == fLoopVars.end()) {
+        v = fLoopVars.insert({key, getFreshID("j")}).first;
+    }
+    return v->second;
+}
+
+/**
+ * A signal of the loop of a subdivision that a later loop of the same clock reads : its
+ * value at each sub-instant is kept in an array, written by its loop and read by the others
+ * at the same index. 'code' is the value of the signal in its own loop.
+ */
+string ScalarCompiler::generateCarry(Tree sig, const string& code)
+{
+    Tree zone = fZones->zoneOf(sig);
+    int  n    = 0;
+    const bool subdivision = isSigInt(clkCadence(Zones::zoneClock(zone)), &n) && n >= 2;
+    faustassert(subdivision);
+    string ctype, vname;
+    getTypedNames(getCertifiedSigType(sig), "Carry", ctype, vname);
+    const string j = loopVariable(zone);
+    fClass->addZone2(subst("$0 \t$1[$2] = {0};", ctype, vname, T(n)));
+    fClass->addExecCode(Statement(getConditionCode(sig), subst("$0[$1] = $2;", vname, j, code)));
+    return subst("$0[$1]", vname, j);
+}
+
+/**
+ * A delay line of the loop of a subdivision advances in that loop : another loop of the
+ * same clock cannot read it, the line being at the end of the instant when it starts.
+ */
+void ScalarCompiler::checkLineReader(Tree reader, Tree line)
+{
+    if (!fZones) {
+        return;
+    }
+    Tree a = fZones->zoneOf(reader), b = fZones->zoneOf(line);
+    int  n;
+    if (a != b && !isNil(a) && !isNil(b) && Zones::zoneClock(a) == Zones::zoneClock(b) &&
+        isSigInt(clkCadence(Zones::zoneClock(a)), &n) && n >= 2) {
+        stringstream text;
+        text << ppsig(reader, MAX_ERROR_SIZE);
+        stringstream error;
+        error << "ERROR : the past of a signal of an 'upsampling' is read by another loop of the same clock, "
+                 "which is not compiled yet : "
+              << text.str() << endl;
+        throw faustexception(error.str());
+    }
 }
 
 /**
@@ -2320,6 +2381,9 @@ string ScalarCompiler::CSplain(Tree sig)
             fClass->fConeMode = true;
         } else {
             code = generateCode(sig);
+        }
+        if (fZones && fZones->carried(sig)) {
+            code = generateCarry(sig, code);  // read by a later loop of its clock
         }
         setCompiledExpression(sig, code);
 
@@ -6505,6 +6569,7 @@ void ScalarCompiler::compileMultiSignalAux(Tree L)
     fGuardsDeclared.clear();
     fGuardsEmitted.clear();
     fLoopHeaders.clear();
+    fLoopVars.clear();
     fOpenLoops.clear();
     fLoopStart.clear();
     fLoopPost.clear();
@@ -9745,6 +9810,7 @@ void ScalarCompiler::emitAdjacentUpdates()
 
 string ScalarCompiler::generateDelayAccessRaw(Tree sig, Tree exp, const string& delayidx)
 {
+    checkLineReader(sig, exp);
     if (std::string a; famAutoRead(exp, delayidx, a)) {
         return a;  // -fam : a projection of an automaton's group, read in its arrays
     }
@@ -9961,6 +10027,7 @@ string ScalarCompiler::generateFIR(Tree sig, const tvec& coefs)
 
 string ScalarCompiler::generateDelayAccess(Tree sig, Tree exp, Tree delay)
 {
+    checkLineReader(sig, exp);
     if (int d; isSigInt(delay, &d)) {
         if (std::string a; famAutoRead(exp, T(d), a)) {
             return a;  // -fam : a projection of an automaton's group, read in its arrays

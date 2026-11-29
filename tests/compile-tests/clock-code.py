@@ -340,6 +340,24 @@ def model_up_detour():
     return out
 
 
+def model_up_carried():
+    # upsampling(ramp)(2) : (+ ~ *(0.5)) : upsampling(+(ramp) : + ~ _)(2) : the two regions have
+    # the same clock, and their two ramps are one signal. The second loop reads it at each of
+    # its sub-instants, when the first loop is over.
+    a = f = acc = 0
+    out = []
+    for t in range(N):
+        ramps = []
+        for _ in range(2):
+            a += 1
+            ramps.append(a)
+        f = a + 0.5 * f
+        for r in ramps:
+            acc += f + r
+        out.append(acc)
+    return out
+
+
 PROGRAMS = [
     ("the exit keeps the last value", "process = ondemand(ramp)(every(3));", model_hold),
     ("a path that leaves the region and comes back", "h = every(2); process = ondemand(ramp)(h) : (+ ~ *(0.5)) : ondemand(+ ~ _)(h);", model_detour),
@@ -362,6 +380,7 @@ PROGRAMS = [
     ("an upsampling in an ondemand", "process = ondemand(upsampling(ramp)(3))(every(2));", model_up_in_region),
     ("a downsampling in an upsampling", "process = ramp : upsampling(downsampling(+ ~ _)(2))(2);", model_down_in_up),
     ("two loops for one upsampling", "process = upsampling(ramp)(2) : (+ ~ *(0.5)) : upsampling(+ ~ _)(2);", model_up_detour),
+    ("a signal read by two loops of an upsampling", "process = upsampling(ramp)(2) : (+ ~ *(0.5)) : upsampling(+(ramp) : + ~ _)(2);", model_up_carried),
     ("a region in the body of a frame", "process = ramp : framed(1, 1, \\(a0, a1).(ondemand(*(2))(a0 > 6, a1), a1));", model_region_in_frame),
 ]
 
@@ -407,17 +426,18 @@ def main():
             else:
                 print(f"PASS [{name}]: {N} samples as the model gives them")
 
-        # Two loops of one upsampling cannot read the same signal at the same sub-instant : the
-        # first loop is over when the second one starts. It is refused, not compiled wrong.
-        cwd = Path(temp) / "shared"
+        # The past of a signal of an upsampling cannot be read by another loop of the same
+        # clock : its delay line advances in its own loop. It is refused, not compiled wrong.
+        cwd = Path(temp) / "past"
         cwd.mkdir()
-        (cwd / "t.dsp").write_text(PRELUDE + "process = upsampling(ramp)(2) : (+ ~ *(0.5)) : upsampling(+(ramp))(2);")
+        (cwd / "t.dsp").write_text(PRELUDE + "process = upsampling(ramp)(2) : (+ ~ *(0.5)) : "
+                                             "upsampling(\\(f).(ramp@(1 + (f > 100))))(2);")
         r = subprocess.run([str(faust), "-lang", "ocpp", "t.dsp", "-o", "generated.cpp"], cwd=cwd, capture_output=True, text=True)
         if r.returncode == 0 or "is read by another loop of the same clock" not in r.stderr:
             failures += 1
-            print(f"FAIL [a signal shared by two loops of an upsampling]: expected a refusal, got {r.stderr.strip()[:200]!r}")
+            print(f"FAIL [the past of a signal read by another loop of an upsampling]: expected a refusal, got {r.stderr.strip()[:200]!r}")
         else:
-            print("PASS [a signal shared by two loops of an upsampling]: refused")
+            print("PASS [the past of a signal read by another loop of an upsampling]: refused")
 
         # the models must fail : a region that would run at each sample is seen
         if [float(v) for v in model_hold()] == [float(t + 1) for t in range(N)]:
