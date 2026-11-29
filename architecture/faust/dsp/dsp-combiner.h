@@ -429,6 +429,13 @@ class dsp_recursiver : public dsp_binary_combiner {
         FAUSTFLOAT** fDSP2Inputs;
         FAUSTFLOAT** fDSP2Outputs;
 
+        void clearFeedback()
+        {
+            for (int chan = 0; chan < fDSP2->getNumOutputs(); chan++) {
+                fDSP2Outputs[chan][0] = FAUSTFLOAT(0);
+            }
+        }
+
     public:
 
         dsp_recursiver(::dsp* dsp1, ::dsp* dsp2,
@@ -452,6 +459,24 @@ class dsp_recursiver : public dsp_binary_combiner {
 
         virtual int getNumInputs() { return fDSP1->getNumInputs() - fDSP2->getNumOutputs(); }
         virtual int getNumOutputs() { return fDSP1->getNumOutputs(); }
+
+        virtual void init(int sample_rate)
+        {
+            dsp_binary_combiner::init(sample_rate);
+            clearFeedback();
+        }
+
+        virtual void instanceInit(int sample_rate)
+        {
+            dsp_binary_combiner::instanceInit(sample_rate);
+            clearFeedback();
+        }
+
+        virtual void instanceClear()
+        {
+            dsp_binary_combiner::instanceClear();
+            clearFeedback();
+        }
 
         virtual void buildUserInterface(UI* ui_interface)
         {
