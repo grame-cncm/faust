@@ -98,6 +98,7 @@ explicit request.
 | :--- | :--- |
 | anything in the compiler | Gate 1, the impulse suite: `cpp` and `ocpp`, **float and double**, and its regression scripts (`make -C tests/compile-tests check-scripts`) |
 | a pass shared by several backends (normal form, typing, promotion, scheduling) | Gate 1, plus Gate 2, the library specifications |
+| the code generator (the instruction compiler, the code containers, the FIR and its passes) or a backend | Gate 1, plus every backend family the harness can run (`c`, `llvm`, `llvm1`, `interp`, `interp1`, `wasm`, `wast`, `rust`...), each leg on its own: TESTING.md, Gate 1 |
 | code that creates trees (`tree(...)`, `sigXxx(...)`, `boxXxx(...)`, fresh names) | Gate 3, determinism (`make -C tests/determinism lint`, then `check`) |
 | table accesses, delay lines, the interval library, casts to integers | Gate 4, memory safety |
 | public libfaust Signal/Box APIs, symbol visibility, or library build definitions | Gate 5, complete C++ Signal and Box API links against shared libfaust |
