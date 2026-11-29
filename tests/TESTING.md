@@ -150,9 +150,12 @@ C and C++ containers, its test covering cpp, ocpp and c. The LLVM backend
 produces each container with its own visitor, which no longer knew the
 type of the table: every program that reads a table stopped on an
 assertion (`llvm_instructions.hh`, `LoadVarInst`), 21 programs of the
-suite, in every libfaust JIT, and `dynamic-faust` could not compile them;
-the interpreter asserts on `modulations` (see "Still to be settled"). No
-required gate ran those backends, and the defect lived for two weeks.
+suite, in every libfaust JIT, and `dynamic-faust` could not compile them.
+The computation form of the branch gave the `fill` of a generator a
+stack variable : inlined once per table it fills, the variable was
+declared twice in one block, which the C and C++ scopes accept, and the
+interpreter, whose variables are all fields, stopped on `modulations`. No
+required gate ran those backends, and both defects lived for two weeks.
 
 The `llvm`, `llvm1`, `interp`, `interp1`, `wasm`, `wast`, `rust` families
 chain their legs in one recipe ("Known harness defects" 3): they stop at
@@ -983,6 +986,24 @@ expected:
       reference has 1.5e-05, and none without fast-math
       (`FAUST_OPT=FAUST_LLVM_NO_FM`) : the fast-math flags of the LLVM JIT
       on the approximations of `-mapp`.
+  - Observed 2026-11-30 with `master-dev-certification-8` `a71874d92`
+    plus the renaming of the stack variables of an inlined function, in
+    the families that renaming changes (each leg alone ; Apple clang
+    21.0.0, Apple M5). Each failure is a failure of `a71874d92` too:
+    - `interp` : `bs` and `subcontainer1` in every leg, `prefix` and
+      `sound` in the `-vec` legs, and in `interp/double/mapp` thirty
+      programs (79 responses of 109) ;
+    - `interp1` : `subcontainer1` in every leg, `prefix` and `sound` (no
+      `.fbc` produced) in the `-vec` legs ;
+    - `wasm` (run without `--expose-wasm`, see "Known harness defects"
+      10) : `sound` in every leg, and in `wasm/double/mapp` twenty-eight
+      programs (80 responses) ;
+    - `julia` : `subcontainer1` in every leg, `prefix` in the `-vec` legs ;
+    - `c` : every program of the `sched` legs ; `subcontainer1` in
+      `c/double/it` and in the `-mem 2` legs of `c1`, `c2` and `cpp4` ;
+      in `c/float` and its `ftz2`, `omp` and `vec` legs the nineteen
+      programs of the float list above, but `tester2`, plus
+      `lazyselect_sharesums`.
 
 A program that is already broken cannot witness a second breakage: an
 innocuity test run over an already-failing case has no power there, while
@@ -1103,6 +1124,25 @@ does not protect it.
 8. **Dead rules for `control`.** Several harness files keep a rule for
    `dsp/control.dsp`, a program that no longer exists. They are never
    used. *Fix:* remove them.
+9. **The tool of a family is built by its first leg, in parallel with it.**
+   Under `-j`, the programs of the first `interp1` leg ran before
+   `impulseinterp1` existed (`./impulseinterp1: No such file or
+   directory`, every program of `interp1/double` failed); the next legs,
+   and the same leg rerun, passed. *Fix:* build the tool before the legs
+   (`make impulseinterp1`, `impulsellvm`, `impulseinterp`), or make it an
+   order-only prerequisite of each response.
+10. **Some families need a runner the machine may lack.** Observed on
+    2026-11-30 (Apple M5, Node 22.12, binaryen of MacPorts):
+    - `wasm` runs `node --expose-wasm`, a flag Node 22 refuses (`bad
+      option`): every response is missing. The legs run with the flag
+      removed : `make -f Make.web wasm ... 'runnode=(cd $(dir $1) && node
+      $(notdir $1)) > $2 || (rm -f $2; false)'`.
+    - `wast` assembles with `wasm-as`, which refuses the imports faust
+      writes (`expected import module name`): every response is missing.
+    - `jsfx` runs `./impulsejsfx`, which no rule of the harness builds.
+
+    A family whose runner is missing produces no response at all : the
+    report names it as not run, it is never a pass.
 
 ## Still to be settled
 
@@ -1120,12 +1160,6 @@ does not protect it.
   index (`LA-FORME-DE-CALCUL`, the transformations) ; the two index
   differences `master-dev` makes too do not change its output.
 
-- **`modulations` in the interpreter** (`impulseinterp`, double, scalar)
-  stops on an assertion with the branch (`interpreter_instructions.hh`,
-  `DeclareVarInst` : a field declared twice) and passes with `master-dev` :
-  a defect of the branch, open, not analysed. The interpreter keeps one
-  field table for every container ; the tables of the program
-  (`2a582c4fb`) changed which container declares a table.
 
 - The status of each of the other suites under `tests/` — gate,
   informative, or abandoned. This has to be written down once.
