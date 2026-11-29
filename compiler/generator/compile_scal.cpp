@@ -944,13 +944,6 @@ Tree ScalarCompiler::prepare(Tree LS)
             L2 = tl(L2);
         }
         {
-            std::map<Tree, Tree, treeorder> cp;
-            for (const auto& [k, v] : fConditionProperty) {
-                cp[cf.remap(k)] = cf.remap(v);
-            }
-            fConditionProperty = cp;
-        }
-        {
             std::map<Tree, SelectNInfo> sn;
             for (const auto& [k, v] : fSelectNInfo) {
                 SelectNInfo w = v;
@@ -966,6 +959,48 @@ Tree ScalarCompiler::prepare(Tree LS)
             fSelectNInfo = sn;
         }
         fDisplayList = cf.remap(fDisplayList);
+        {
+            // the conditions are recomputed on the lowered program, never remapped : the
+            // lowerings rebuild the sums, and shareSums makes a row a term of another (the
+            // sum o3 + o2 + o1 of one select branch becomes a term of the sum
+            // o4 + o3 + o2 + o1 of another branch). A remapped condition keeps only the
+            // reads of the program before the lowering : the shared sub-sum, guarded by its
+            // own branch, was left stale in the branch that now reads it (-lazyselect on
+            // ba.selectn of nested sums). Cleared first, conditionAnnotation MERGES ; the
+            // SelectN table, remapped above, is kept (no new computeSelectNInfo on the
+            // computation form).
+            std::set<Tree> rooted;
+            for (Tree l = Lx; isList(l); l = tl(l)) {
+                rooted.insert(hd(l));
+            }
+            fConditionProperty.clear();
+            for (Tree l = programRoots(L2); isList(l); l = tl(l)) {
+                conditionAnnotation(hd(l), gGlobal->nil);
+            }
+            if (gGlobal->gLazySelect) {
+                // the atoms of the new conditions are compiled : the roots already hold
+                // the images of the atoms of the conditions before the lowering
+                std::set<Tree, treeorder> atoms;
+                for (const auto& pc : fConditionProperty) {
+                    for (Tree cc = pc.second; cc && isList(cc); cc = tl(cc)) {
+                        for (Tree at = hd(cc); at && isList(at); at = tl(at)) {
+                            atoms.insert(hd(at));
+                        }
+                    }
+                }
+                Tree added = gGlobal->nil;
+                for (Tree a : atoms) {
+                    if (rooted.count(a) == 0) {
+                        Lx    = cons(a, Lx);
+                        added = cons(a, added);
+                    }
+                }
+                if (isList(added)) {
+                    recursivnessAnnotation(added);
+                    typeAnnotation(added, false);
+                }
+            }
+        }
         {
             std::set<Tree> dp;
             for (Tree t : fDisplayPreserved) {
