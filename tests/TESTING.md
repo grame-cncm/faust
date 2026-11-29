@@ -131,6 +131,51 @@ an omitted leg is not a failing gate. The broader `cpp` target still runs
 all twenty-seven option sets, including these six optional legs, when
 their coverage is wanted. Use `cpp-core` for the required gate.
 
+**A change to the code generator tests every backend.** The C and C++
+legs judge only what the C and C++ containers make of the FIR. A change
+to what reaches the backends — the instruction compiler
+(`instructions_compiler*`, `compile_scal.cpp`, `compile_vect.cpp`...), the
+code containers and their sub-containers, the FIR, its builders and its
+passes — or to a backend itself is tested on **every backend family the
+harness can run on the machine**: `cpp-core`, `ocpp`, `ocpp-float`, `c`,
+`llvm`, `llvm1`, `interp`, `interp1`, `wasm`, `wast`, `rust`, and the other
+families of `make help` whose toolchain is installed. The report names
+each family it could not run, and why. Each failure is checked against
+the reference compiler (rule 8 of the contract): a failure the reference
+compiler does not have is a defect of the change.
+
+An example of what a C and C++ gate cannot see: `2a582c4fb` (2026-11-15)
+declared a constant table with the class of its generator, and adapted the
+C and C++ containers, its test covering cpp, ocpp and c. The LLVM backend
+produces each container with its own visitor, which no longer knew the
+type of the table: every program that reads a table stopped on an
+assertion (`llvm_instructions.hh`, `LoadVarInst`), 21 programs of the
+suite, in every libfaust JIT, and `dynamic-faust` could not compile them;
+the interpreter asserts on `modulations` (see "Still to be settled"). No
+required gate ran those backends, and the defect lived for two weeks.
+
+The `llvm`, `llvm1`, `interp`, `interp1`, `wasm`, `wast`, `rust` families
+chain their legs in one recipe ("Known harness defects" 3): they stop at
+their first failing leg, `-k` or not. Run their legs one by one, and count
+the responses of each leg as above:
+
+```sh
+cd tests/impulse-tests
+FAM=llvm   # or llvm1, interp, interp1, wasm, wast, rust...
+awk -v fam="$FAM" '$0 ~ "^"fam":" {on=1; next} on && /^[^ \t#]/ {on=0}
+    on && /^[ \t]+\$\(MAKE\) -f / {sub(/^[ \t]+\$\(MAKE\) /, ""); print}' Makefile |
+while read -r leg; do
+    out=$(eval "make $leg -k -j 8 FAUST=<binary under test>" 2>&1)
+    echo "$leg : $(printf '%s\n' "$out" | grep -o '\*\*\* \[ir/[^]]*\.ir\]' |
+        sed 's|.*/||; s|\.ir\]||' | tr '\n' ' ')"
+done
+```
+
+`impulsellvm` keeps the machine code of a program in
+`/var/tmp/<program>-llvm-factory-machine`: two runs of the `llvm` family at
+once (two trees, or a leg and a run by hand) share those files, and a
+program then fails at random. Run one at a time.
+
 Do not settle for the double-precision legs. A one-sample float bug can
 live for weeks under a double-only gate; the harness has float legs, a
 gate built on top of it must use them.
@@ -918,6 +963,26 @@ expected:
     selects) brought both counts to zero, but was not kept : `-mapp`
     stays an approximation whose `fmod` and `remainder` may be off by a
     whole `y`, and must not compute a table index or a delay.
+  - Observed 2026-11-29 in the `llvm` (19) and `llvm1` (13) legs, each run
+    alone, with `master-dev-certification-8` `16dbeab18` plus the LLVM fix
+    of the tables read across containers, and with `master-dev`
+    `ba7873735` (Apple clang 21.0.0, Apple M5, LLVM 23.1.6). Each failure
+    below gives the same bytes, or the same crash, with the binary without
+    the fix, but `int_power`, which that binary cannot compile:
+    - `bs` in every `llvm` leg : diverges from frame 75001 ;
+    - `subcontainer1` in `llvm/double/it` ;
+    - `prefix` in the `-vec` legs of `llvm`, and of `llvm1` but
+      `lv0/fun`, `lv1/fun` and `gfun` ;
+    - `table2` in the `-vec -lv 0` legs of `llvm` and `llvm1`, and in
+      `llvm/double/mapp` (the `-mapp` defect of "Still to be settled") ;
+    - in `llvm/double/vec/gfun` : `smoothdelay` crashes (signal 11) ;
+      `priority1` crashes with `master-dev` ; `spectral_level` diverges
+      with the branch ;
+    - `constant` in `llvm/double/mapp` with `master-dev` ; `int_power` in
+      `llvm/double/mapp` with the branch : one sample, 0 where the
+      reference has 1.5e-05, and none without fast-math
+      (`FAUST_OPT=FAUST_LLVM_NO_FM`) : the fast-math flags of the LLVM JIT
+      on the approximations of `-mapp`.
 
 A program that is already broken cannot witness a second breakage: an
 innocuity test run over an already-failing case has no power there, while
@@ -1054,6 +1119,13 @@ does not protect it.
   0. An approximation that changes the rounding must not reach a table
   index (`LA-FORME-DE-CALCUL`, the transformations) ; the two index
   differences `master-dev` makes too do not change its output.
+
+- **`modulations` in the interpreter** (`impulseinterp`, double, scalar)
+  stops on an assertion with the branch (`interpreter_instructions.hh`,
+  `DeclareVarInst` : a field declared twice) and passes with `master-dev` :
+  a defect of the branch, open, not analysed. The interpreter keeps one
+  field table for every container ; the tables of the program
+  (`2a582c4fb`) changed which container declares a table.
 
 - The status of each of the other suites under `tests/` — gate,
   informative, or abandoned. This has to be written down once.
