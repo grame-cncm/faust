@@ -79,7 +79,7 @@ faustprobe --svg figures --fold 3 file.dsp
 
 | What | Here | Why |
 |---|---|---|
-| Compiler | the C++ compiler, LLVM JIT | `--opt-level` is LLVM's |
+| Compiler | the C++ compiler, LLVM JIT | `--opt-level` is LLVM's, -1 by default |
 | `rad`, `ondemand`, `upsampling`... | what this compiler's language has | `--train` works on any program that outputs a loss and its gradients |
 | Compile errors | libfaust's text | no codes, no fixes, no columns: `<eval k>:1 : ERROR : ...` |
 | `--error-format json` | refused | libfaust has no diagnostics report |
@@ -127,8 +127,11 @@ definitions of the Faust libraries depart from faust-rs without it, by up to 28 
 Any value of the variable turns the reload on, so the tool has no way to turn it
 off. A libfaust older than the commit that added the variable ignores it.
 
-`--opt-level` defaults to 0, as in faust-rs. It renders about eight times slower
-on a small filter: use `-1` for long renders and with `--time`.
+`--opt-level` defaults to -1, LLVM's `O3` pipeline, as the LLVM engine of faust-rs
+(0 is the default of its Cranelift engine). `--opt-level 0` skips the IR
+optimisation: it saves about 20 ms of compilation on a 4-operator FM voice, and
+renders 2.5 times (that voice) to eight times (a small filter) slower, so a
+`--time` figure at 0 says little about the program.
 
 ## How it was checked
 
