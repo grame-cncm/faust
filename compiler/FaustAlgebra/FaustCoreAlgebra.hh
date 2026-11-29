@@ -154,6 +154,19 @@ class FaustCoreAlgebra
     // instant of that parent, y at the current instant of clk -- the last of its instants
     // that took place -- and 0 as long as clk has not started. It reads the cadence of clk.
     virtual T Up(const Clock<T>& clk, const T& y) const = 0;
+    // The exit of a framed circuit : clk is the clock of the frames, phase a signal of its
+    // parent, and the signal is worth, at each instant of that parent, the exit of the
+    // result number phase, Up(clk, ys[phase]). Its meaning is the one of its definition :
+    // one of the exits, chosen by a signal. An algebra that builds terms overrides it.
+    virtual T Braid(const Clock<T>& clk, const T& phase, const std::vector<T>& ys) const
+    {
+        T r = Up(clk, ys.back());
+        for (size_t j = ys.size() - 1; j-- > 0;) {
+            const T u = Up(clk, ys[j]);
+            r         = Select2(phase, r, u);
+        }
+        return r;
+    }
     virtual T SoundFile(const T& label) const = 0;
     virtual T SoundFileRate(const T& sf, const T& x) const = 0;
     virtual T SoundFileLength(const T& sf, const T& x) const = 0;

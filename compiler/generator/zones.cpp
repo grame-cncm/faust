@@ -88,6 +88,18 @@ static Sym exitSym()
     return s;
 }
 
+/// The exit of a region, Up(c, y), or of a framed circuit, Braid(c, phase, ys) : its clock,
+/// and the signals of the region that it brings out
+static bool isExit(Tree sig, Tree& clk, tvec& ys)
+{
+    Tree y, phase;
+    if (isSigUp(sig, clk, y)) {
+        ys = {y};
+        return true;
+    }
+    return isSigBraid(sig, clk, phase, ys);
+}
+
 Tree Zones::exitKey(Tree up)
 {
     return tree(exitSym(), up);
@@ -163,7 +175,7 @@ Zones::Zones(Tree L, const digraph<Tree>& G) : fGraph(G)
     // (an exit is enough : a region may compute nothing on its own clock, the exit of a
     // constant for instance)
     for (Tree n : fGraph.nodes()) {
-        if (isSigUp(n) || !chain(clockOf(n)).empty()) {
+        if (isSigUp(n) || isSigBraid(n) || !chain(clockOf(n)).empty()) {
             fHasRegions = true;
             break;
         }
@@ -178,8 +190,9 @@ Tree Zones::signalClock(Tree sig) const
 
 Tree Zones::clockOf(Tree node) const
 {
-    Tree up, c, y;
-    if (isExitKey(node, up) && isSigUp(up, c, y)) {
+    Tree up, c;
+    tvec ys;
+    if (isExitKey(node, up) && isExit(up, c, ys)) {
         return c;
     }
     return signalClock(node);
@@ -188,11 +201,16 @@ Tree Zones::clockOf(Tree node) const
 vector<Tree> Zones::needs(Tree node) const
 {
     vector<Tree> ds;
-    Tree         up, c, y;
-    if (isExitKey(node, up) && isSigUp(up, c, y)) {
-        ds.push_back(y);  // the assignment reads the signal of the region
-    } else if (isSigUp(node, c, y)) {
+    Tree         up, c;
+    tvec         ys;
+    if (isExitKey(node, up) && isExit(up, c, ys)) {
+        ds = ys;  // the assignment reads the signals of the region
+    } else if (isExit(node, c, ys)) {
         ds.push_back(exitKey(node));  // the exit is read once it is assigned
+        Tree bclk, phase;
+        if (isSigBraid(node, bclk, phase, ys)) {
+            ds.push_back(phase);  // and, for a framed circuit, by its phase
+        }
     } else if (fGraph.nodes().count(node) > 0) {
         for (const auto& d : fGraph.destinations(node)) {
             ds.push_back(d.first);
@@ -223,8 +241,9 @@ int Zones::rank(Tree sig, Tree clk)
     for (Tree d : needs(sig)) {
         k = max(k, rank(d, clk));
     }
-    Tree up, c, y;
-    if (isExitKey(sig, up) && isSigUp(up, c, y) && c == clk) {
+    Tree up, c;
+    tvec ys;
+    if (isExitKey(sig, up) && isExit(up, c, ys) && c == clk) {
         // the exit of the clock is assigned in the zone of that rank, and crossed by its
         // readers : the only rule that adds a detour
         fExitRanks[key] = k;

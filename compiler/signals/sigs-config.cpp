@@ -126,6 +126,7 @@ void initSignalSymbols()
     // the exit of a clock region holds a value from one instant of the region to the next :
     // at the rate of the samples whatever its operand
     g.SIGUP              = signal_signature.add("SigUp", kAudioRate);
+    g.SIGBRAID           = signal_signature.add("SigBraid", kAudioRate);
 
     initComputeSymbols();
     initClockSymbols();

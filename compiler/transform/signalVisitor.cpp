@@ -76,6 +76,18 @@ void SignalVisitor::visit(Tree sig)
         self(x);
         self(y);
         return;
+    } else if (isSigBraid(sig)) {
+        // the exit of a framed circuit reads the cadence of its clock, its phase, then the
+        // results of a frame
+        Tree bclk, phase;
+        tvec ys;
+        isSigBraid(sig, bclk, phase, ys);
+        self(clkCadence(bclk));
+        self(phase);
+        for (Tree r : ys) {
+            self(r);
+        }
+        return;
     } else if (Tree clk; isSigUp(sig, clk, x)) {
         // the exit of a region reads the cadence of its clock, then its signal
         self(clkCadence(clk));

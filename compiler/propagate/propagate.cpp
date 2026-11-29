@@ -951,9 +951,11 @@ static siglist realPropagate(Tree clk, Tree slotenv, Tree path, Tree box, const 
         // the k samples of each input, and unrolls the k results of each output over the k
         // instants that follow : a latency of k - 1. The clock of C is the current clock
         // extended by the cadence of the frames, 1 at the last instant of each frame.
-        // Its two operations are written here by their definition :
-        //  - the sample j of an input x is Delay(k, x, k-1-j), seen from the clock of C ;
-        //  - an output is, at the instant t, the exit of the result j = (t + 1) mod k.
+        // Its two operations :
+        //  - the sample j of an input x is Delay(k, x, k-1-j), seen from the clock of C : the
+        //    delay line of x is the buffer of the frame of the inputs ;
+        //  - an output is, at the instant t, the exit of the result j = (t + 1) mod k :
+        //    Braid(c, phase, results), whose results are kept in the buffer of a frame.
         int n, m, ins, outs;
         const bool sizes = isBoxInt(t1, &n) && isBoxInt(t2, &m);
         faustassert(sizes);
@@ -994,14 +996,8 @@ static siglist realPropagate(Tree clk, Tree slotenv, Tree path, Tree box, const 
         siglist ys = propagate(c, slotenv, path, t3, frame);
         siglist braided(m);
         for (int b = 0; b < m; b++) {
-            Tree res = sigUp(c, ys[b * k + k - 1]);
-            for (int j = k - 2; j >= 0; j--) {
-                Tree up = sigUp(c, ys[b * k + j]);
-                Tree jj = sigInt(j);
-                Tree is = sigEQ(phase, jj);
-                res     = sigSelect2(is, res, up);
-            }
-            braided[b] = res;
+            tvec results(ys.begin() + b * k, ys.begin() + b * k + k);
+            braided[b] = sigBraid(c, phase, results);
         }
         return braided;
 

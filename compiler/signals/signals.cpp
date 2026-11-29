@@ -188,6 +188,30 @@ SIGS_API Tree sigUp(Tree clk, Tree y)
     return A().Up(clkOf(clk), y);
 }
 
+SIGS_API Tree sigBraid(Tree clk, Tree phase, const tvec& ys)
+{
+    if (isClkRoot(clk) || ys.empty()) {
+        tlib::error("ERROR : the exit of a framed circuit has no clock, or no result\n");
+    }
+    return A().Braid(clkOf(clk), phase, ys);
+}
+
+SIGS_API bool isSigBraid(Tree s)
+{
+    return s->node() == Node(sigs::g.SIGBRAID);
+}
+
+SIGS_API bool isSigBraid(Tree s, Tree& clk, Tree& phase, tvec& ys)
+{
+    if (!isSigBraid(s)) {
+        return false;
+    }
+    clk   = s->branch(0);
+    phase = s->branch(1);
+    ys.assign(s->branches().begin() + 2, s->branches().end());
+    return true;
+}
+
 SIGS_API bool isSigUp(Tree s)
 {
     Tree clk, y;
@@ -217,6 +241,9 @@ SIGS_API Tree primPrefix(Tree t0, Tree t1)
 SIGS_API Tree sigClock(Tree t)
 {
     Tree clk, x, y;
+    if (isSigBraid(t)) {
+        return t->branch(0);
+    }
     if (isSigDelay1(t, clk, x) || isSigDelay(t, clk, x, y) || isSigPrefix(t, clk, x, y) || isSigUp(t, clk, x)) {
         return clk;
     }

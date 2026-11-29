@@ -1493,11 +1493,28 @@ string ScalarCompiler::generateExit(Tree up)
     if (v != fExitNames.end()) {
         return v->second;
     }
+    string ctype, vname, vperm;
+    Type   t = getCertifiedSigType(up);
+    if (Tree bclk, phase; isSigBraid(up)) {
+        // The exit of a framed circuit : the results of a frame are kept in an array of the
+        // object, the buffer of the frame, written in the region once per frame and read by
+        // the phase outside. It is 0 as long as no frame is complete.
+        tvec ys;
+        isSigBraid(up, bclk, phase, ys);
+        getTypedNames(t, "Frame", ctype, vname);
+        fExitNames[up] = vname;
+        fClass->addDeclCode(subst("$0 \t$1[$2];", ctype, vname, T(int(ys.size()))));
+        fClass->addClearCode(subst("for (int j = 0; j < $1; j++) { $0[j] = 0; }", vname, T(int(ys.size()))));
+        const string block = zonePath(fZones->zoneOf(Zones::exitKey(up)));
+        for (size_t j = 0; j < ys.size(); j++) {
+            const string value = CS(ys[j]);
+            fClass->addExecCode(Statement(block, subst("$0[$1] = $2;", vname, T(int(j)), value)));
+        }
+        return vname;
+    }
     Tree       clk, y;
     const bool exits = isSigUp(up, clk, y);
     faustassert(exits);
-    string ctype, vname, vperm;
-    Type   t = getCertifiedSigType(up);
     getTypedNames(t, "Up", ctype, vname);
     getTypedNames(t, "UpPerm", ctype, vperm);
     fExitNames[up]     = vname;
@@ -7159,6 +7176,14 @@ string ScalarCompiler::generateCode(Tree sig)
         return forceCacheCode(sig, CS(x));
     } else if (Tree uc, uy; isSigUp(sig, uc, uy)) {
         return generateUp(sig, uy);
+    } else if (isSigBraid(sig)) {
+        // the exit of a framed circuit : the cell of the buffer of the frame that the phase names
+        Tree bclk, phase;
+        tvec ys;
+        isSigBraid(sig, bclk, phase, ys);
+        const string frame = generateExit(sig);
+        const string index = CS(phase);
+        return generateCacheCode(sig, subst("$0[$1]", frame, index));
     } else if (isSigDelay(sig, x, y) && fZones && isZero(y) &&
                fZones->signalClock(x) != fZones->signalClock(sig)) {
         // the view of a signal from a clock (insertViews) : the signal itself, kept at the
@@ -9523,7 +9548,10 @@ void ScalarCompiler::censusAdjacentReads(Tree L)
         }
         Tree x, y, var, body;
         int  d;
-        if (isSigDelay(t, x, y) && isSigInt(y, &d) && d >= 1 && getConditionCode(t).empty()) {
+        // (Not in a program with clock regions. Two reads of neighbouring delays are served
+        // by scalars that are shifted at each sample : it pays when the reads are made at each
+        // sample, not when a region makes them once in a while, as the k reads of a frame.)
+        if (isSigDelay(t, x, y) && isSigInt(y, &d) && d >= 1 && getConditionCode(t).empty() && !fZones) {
             fAdjDelaySets[x].insert(d);
         }
         if (isSigEnable(t, x, y) || isSigControl(t, x, y)) {

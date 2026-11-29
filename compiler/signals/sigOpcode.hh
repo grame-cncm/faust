@@ -89,6 +89,8 @@ enum class SignalOpcode : std::uint8_t {
     Bpf,
     // the exit of a clock region (sigclock.hh), registered after the compound operations
     Up,
+    // the exit of a framed circuit, the results of a frame read one per instant
+    Braid,
     Count
 };
 

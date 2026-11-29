@@ -94,6 +94,13 @@ SIGS_API Tree sigUp(Tree clk, Tree y);
 SIGS_API bool isSigUp(Tree s);
 SIGS_API bool isSigUp(Tree s, Tree& clk, Tree& y);
 
+/// The exit of a framed circuit : Braid(clk, phase, ys) is the signal of the parent of clk
+/// that is worth, at each of its instants, the exit of the result number phase of the last
+/// frame, Up(clk, ys[phase]). The results are read one per instant from one array.
+SIGS_API Tree sigBraid(Tree clk, Tree phase, const tvec& ys);
+SIGS_API bool isSigBraid(Tree s);
+SIGS_API bool isSigBraid(Tree s, Tree& clk, Tree& phase, tvec& ys);
+
 /// The delays of the box primitives ' @ and prefix : written on the clock of the samples,
 /// until the propagation gives them its current clock
 SIGS_API Tree primDelay1(Tree t);

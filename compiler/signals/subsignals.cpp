@@ -45,6 +45,7 @@ int getSubSignals(Tree sig, tvec& vsigs, bool visitgen)
     double  r;
     Tree size, gen, wi, ws, tbl, ri, c, sel, x, y, z, u, v, var, le, label, ff, largs, type, name,
         file, sf;
+    tvec subsBraid;
 
     if (sigXtendedData(sig)) {
         for (int i1 = 0; i1 < sig->arity(); i1++) {
@@ -139,6 +140,17 @@ int getSubSignals(Tree sig, tvec& vsigs, bool visitgen)
         vsigs.push_back(x);
         vsigs.push_back(y);
         return 3;
+    }
+
+    else if (Tree bclk, phase; isSigBraid(sig, bclk, phase, subsBraid)) {
+        // the exit of a framed circuit reads the cadence of its clock, its phase, then the
+        // results of a frame
+        vsigs.push_back(clkCadence(bclk));
+        vsigs.push_back(phase);
+        for (Tree y : subsBraid) {
+            vsigs.push_back(y);
+        }
+        return int(subsBraid.size()) + 2;
     }
 
     else if (Tree clk; isSigUp(sig, clk, x)) {

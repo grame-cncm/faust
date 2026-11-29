@@ -166,6 +166,15 @@ class SIGS_API TreeAlgebra : public SignalDispatch<Tree> {
         }
         return tree(sigs::g.SIGUP, clkTree(clk), y);
     }
+    Tree Braid(const Clock<Tree>& clk, const Tree& phase, const std::vector<Tree>& ys) const override
+    {
+        std::vector<Tree> br;
+        br.reserve(ys.size() + 2);
+        br.push_back(clkTree(clk));
+        br.push_back(phase);
+        br.insert(br.end(), ys.begin(), ys.end());
+        return tree(sigs::g.SIGBRAID, br);
+    }
     Tree DocConstantTbl(const Tree& n, const Tree& init) const override
     {
         return tree(sigs::g.SIGDOCONSTANTTBL, n, init);
