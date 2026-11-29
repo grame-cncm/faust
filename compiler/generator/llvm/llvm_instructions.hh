@@ -649,6 +649,32 @@ class LLVMInstVisitor : public InstVisitor, public LLVMTypeHelper {
         }
     }
 
+    /*
+        The [type, pointee type] of a variable. Each container has its own visitor, and a
+        constant table is declared with the class of its generator (the tables of the program),
+        so the visitor of a class that reads it has not seen its declaration: the table is then
+        the global variable of the shared module, and an array gives both types.
+     */
+    const std::pair<LLVMType, LLVMType>& getVarTypes(const std::string&  name,
+                                                     Address::AccessType access)
+    {
+        auto it = fVarTypes.find(name);
+        if (it == fVarTypes.end() &&
+            ((access & Address::kGlobal) || (access & Address::kStaticStruct))) {
+            LLVMGVar global = fModule->getGlobalVariable(name, true);
+            if (global) {
+                if (auto* array = llvm::dyn_cast<llvm::ArrayType>(global->getValueType())) {
+                    it = fVarTypes
+                             .emplace(name, std::make_pair(global->getValueType(),
+                                                           array->getElementType()))
+                             .first;
+                }
+            }
+        }
+        faustassert(it != fVarTypes.end());
+        return it->second;
+    }
+
     LLVMValue visitIndexedAddress(IndexedAddress* indexed_address, LLVMType& res_type)
     {
         NamedAddress* named_address = dynamic_cast<NamedAddress*>(indexed_address->fAddress);
@@ -659,11 +685,11 @@ class LLVMInstVisitor : public InstVisitor, public LLVMTypeHelper {
         Address::AccessType access = named_address->fAccess;
         std::string         name   = named_address->fName;
 
-        faustassert(fVarTypes.find(name) != fVarTypes.end());
+        const std::pair<LLVMType, LLVMType>& types = getVarTypes(name, access);
 
         LLVMValue load_ptr;
-        LLVMType  type1 = fVarTypes[name].first;
-        LLVMType  type2 = fVarTypes[name].second;
+        LLVMType  type1 = types.first;
+        LLVMType  type2 = types.second;
 
         if (access & Address::kStruct) {
             load_ptr = loadArrayAsPointer(loadStructField(name), type1);
@@ -727,13 +753,13 @@ class LLVMInstVisitor : public InstVisitor, public LLVMTypeHelper {
                 fCurValue = value;
             } else {
                 std::string name = named_address->fName;
-                faustassert(fVarTypes.find(name) != fVarTypes.end());
                 // We want to see array like [256 x float] as a float*
                 fCurValue =
-                    loadArrayAsPointer(value, fVarTypes[name].first, named_address->isVolatile());
+                    loadArrayAsPointer(value, getVarTypes(name, named_address->fAccess).first,
+                                       named_address->isVolatile());
             }
         } else if (indexed_address) {
-            faustassert(fVarTypes.find(indexed_address->getName()) != fVarTypes.end());
+            // visitIndexedAddress finds the types of the variable
             LLVMType  type     = nullptr;
             LLVMValue load_ptr = visitIndexedAddress(indexed_address, type);
             fCurValue          = MakeCreateLoad1(type, load_ptr);
