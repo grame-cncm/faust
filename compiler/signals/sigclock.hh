@@ -86,3 +86,6 @@ SIGS_API Tree clkTree(const Clock<Tree>& clk);
 /// The clock of a kernel (FIR, IIR, IRM) that does not carry its clock yet : the clock of
 /// the samples. Every use is a place where the clock of the kernel will be read instead.
 SIGS_API Tree clkPending();
+
+/// true when a signal of the list L is the exit of a clock region
+SIGS_API bool hasClockRegion(Tree L);

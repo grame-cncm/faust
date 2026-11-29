@@ -45,33 +45,6 @@ static Sym zoneSym()
     return s;
 }
 
-bool hasClockRegion(Tree L)
-{
-    set<Tree>    seen;
-    vector<Tree> work{L};
-    while (!work.empty()) {
-        Tree t = work.back();
-        work.pop_back();
-        if (!seen.insert(t).second) {
-            continue;
-        }
-        if (isSigUp(t)) {
-            return true;
-        }
-        Tree var, body;
-        if (isRec(t, var, body)) {
-            if (body != nullptr) {
-                work.push_back(body);
-            }
-            continue;
-        }
-        for (int k = 0; k < t->arity(); k++) {
-            work.push_back(t->branch(k));
-        }
-    }
-    return false;
-}
-
 Tree insertViews(Tree L)
 {
     const unordered_map<Tree, Tree> clocks  = sigClocks(L, "before the code generation");
@@ -125,6 +98,33 @@ bool Zones::isExitKey(Tree node, Tree& up)
     return isTree(node, exitSym(), up);
 }
 
+void checkViews(Tree L, const string& when)
+{
+    const unordered_map<Tree, Tree> clocks = sigClocks(L, when);
+    for (const auto& [sig, clock] : clocks) {
+        Tree clk, x, d;
+        tvec v;
+        int  n;
+        Tree source = nullptr;
+        if (isSigDelay(sig, clk, x, d) && !(isSigInt(d, &n) && n == 0)) {
+            source = x;
+        } else if (isSigFIR(sig, clk, v)) {
+            source = v[0];
+        }
+        if (source != nullptr) {
+            auto c = clocks.find(source);
+            if (c != clocks.end() && c->second != clk) {
+                stringstream text;
+                text << ppsig(sig, MAX_ERROR_SIZE);
+                stringstream error;
+                error << "ERROR : " << when << ", an operation of a clock region reads the past of a signal of "
+                      << "another clock, whose view is missing : " << text.str() << endl;
+                throw faustexception(error.str());
+            }
+        }
+    }
+}
+
 bool Zones::isZone(Tree t)
 {
     Tree c, r, p;
@@ -160,8 +160,10 @@ vector<Tree> Zones::chain(Tree clk)
 Zones::Zones(Tree L, const digraph<Tree>& G) : fGraph(G)
 {
     fClocks = sigClocks(L, "in the code generation");
+    // (an exit is enough : a region may compute nothing on its own clock, the exit of a
+    // constant for instance)
     for (Tree n : fGraph.nodes()) {
-        if (!chain(clockOf(n)).empty()) {
+        if (isSigUp(n) || !chain(clockOf(n)).empty()) {
             fHasRegions = true;
             break;
         }
@@ -279,6 +281,19 @@ vector<Tree> Zones::order()
     // them both, between what stands for each of them there : itself or a zone
     auto link = [&](Tree n, Tree d) {
         Tree a = zoneOf(n), b = zoneOf(d);
+        // Two zones of one subdivision are two successive loops : the second one cannot read
+        // a signal of the first at the same sub-instant, the first loop being over. The
+        // signal would have to be computed again, or kept for each sub-instant.
+        if (a != b && !isNil(a) && !isNil(b) && zoneClock(a) == zoneClock(b)) {
+            int cadence;
+            if (isSigInt(clkCadence(zoneClock(a)), &cadence) && cadence >= 2) {
+                stringstream error;
+                error << "ERROR : a signal of an 'upsampling' is read by another loop of the same clock, "
+                         "which is not compiled yet : "
+                      << ppsig(d, MAX_ERROR_SIZE) << endl;
+                throw faustexception(error.str());
+            }
+        }
         Tree ra = n, rb = d;
         int  da = depth(a), db = depth(b);
         while (da > db) {

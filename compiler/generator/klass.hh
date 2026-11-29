@@ -255,6 +255,11 @@ class Klass {
     void addZone4(const std::string& str) { fZone4Code.push_back(str); }
 
     void addPreCode(const Statement& stmt) { fTopLoop->addPreCode(stmt); }
+    /// the number of statements of the loop over the samples
+    size_t execSize() const { return fTopLoop->fExecCode.size(); }
+    /// From the statement number 'from' to the last one, the statements that are not in the
+    /// block 'block' are put in it, at their place
+    void encloseExecCode(size_t from, const std::string& block);
     void addExecCode(const Statement& stmt);
     void addPostCode(const Statement& stmt) { fTopLoop->addPostCode(stmt); }
 

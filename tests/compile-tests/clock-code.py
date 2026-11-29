@@ -12,8 +12,10 @@ by blocks of several sizes, a state being kept from a call of compute to the nex
 The corpus of tests/impulse-tests (Make.od) checks the regions on real programs,
 wrapped in one region. The programs here are the cases it does not reach : a
 region in a region, a path that leaves a region and comes back in the same instant,
-an exit delayed outside, a signal of the outside delayed inside, a long delay ; and
-framed(n, m, C), that gives to C the samples of a frame and unrolls its results.
+an exit delayed outside, a signal of the outside delayed inside, a long delay ;
+framed(n, m, C), that gives to C the samples of a frame and unrolls its results ;
+upsampling(C)(N), a loop over the N instants of C in a sample, and downsampling(C)(N),
+with the sampling rate that each one sees.
 """
 
 import argparse
@@ -255,6 +257,89 @@ def model_region_in_frame():
     return [o[0] for o in frames(2, [ramp], body)]
 
 
+def model_up_state():
+    # ramp : upsampling(+ ~ *(0.5))(3) : the body runs three times per sample, on its input held
+    state, out = 0.0, []
+    for t in range(N):
+        for _ in range(3):
+            state = (t + 1) + 0.5 * state
+        out.append(state)
+    return out
+
+
+def model_up_view():
+    # ramp : upsampling(\(x).(x + x@2))(2) : x@2 is x two instants of the region ago, one sample
+    seen, out = [], []
+    for t in range(N):
+        for _ in range(2):
+            seen.append(t + 1)
+            u = seen[-1] + (seen[-3] if len(seen) >= 3 else 0)
+        out.append(u)
+    return out
+
+
+def model_down():
+    # ramp : downsampling(_ <: _, mem : +)(3) : the body runs at the samples 0, 3, 6...
+    seen, u, out = [], 0, []
+    for t in range(N):
+        if t % 3 == 0:
+            seen.append(t + 1)
+            u = seen[-1] + (seen[-2] if len(seen) >= 2 else 0)
+        out.append(u)
+    return out
+
+
+def model_rate_seen():
+    # upsampling(SR)(2) + downsampling(SR)(4) : twice the rate of the run, and a quarter of it
+    return [44100 * 2 + 44100 / 4] * N
+
+
+def model_region_in_up():
+    # upsampling(ondemand(ramp)(every(3)))(2) : the demand counts the instants of the upsampling
+    n, r, out = 0, 0, []
+    for t in range(N):
+        for _ in range(2):
+            if every(3, n):
+                r += 1
+            n += 1
+        out.append(r)
+    return out
+
+
+def model_up_in_region():
+    # ondemand(upsampling(ramp)(3))(every(2)) : three instants each time the region runs
+    r, out = 0, []
+    for t in range(N):
+        if every(2, t):
+            r += 3
+        out.append(r)
+    return out
+
+
+def model_down_in_up():
+    # ramp : upsampling(downsampling(+ ~ _)(2))(2) : the body runs once per sample
+    acc, out = 0, []
+    for t in range(N):
+        acc += t + 1
+        out.append(acc)
+    return out
+
+
+def model_up_detour():
+    # upsampling(ramp)(2) : (+ ~ *(0.5)) : upsampling(+ ~ _)(2) : two loops for one clock, the
+    # first one over before the filter of the parent, the second one after it
+    a = f = b = 0
+    out = []
+    for t in range(N):
+        for _ in range(2):
+            a += 1
+        f = a + 0.5 * f
+        for _ in range(2):
+            b += f
+        out.append(b)
+    return out
+
+
 PROGRAMS = [
     ("the exit keeps the last value", "process = ondemand(ramp)(every(3));", model_hold),
     ("a path that leaves the region and comes back", "h = every(2); process = ondemand(ramp)(h) : (+ ~ *(0.5)) : ondemand(+ ~ _)(h);", model_detour),
@@ -269,6 +354,14 @@ PROGRAMS = [
     ("frames of two inputs", "process = ramp, ramp*10 : framed(2, 1, (+, +));", model_frame_two_inputs),
     ("a state in the body of a frame", "process = ramp : framed(1, 1, (+ : + ~ _ <: _, _));", model_frame_state),
     ("frames in a region", "process = ramp : ondemand(framed(1, 1, par(i, 2, _)))(every(2));", model_frame_in_region),
+    ("an upsampling, a state in its body", "process = ramp : upsampling(+ ~ *(0.5))(3);", model_up_state),
+    ("an upsampling, a signal of the outside delayed inside", "process = ramp : upsampling(\\(x).(x + x@2))(2);", model_up_view),
+    ("a downsampling", "process = ramp : downsampling(_ <: _, mem : +)(3);", model_down),
+    ("the sampling rate seen", "SR = fconstant(int fSamplingFreq, <math.h>); process = upsampling(SR)(2) + downsampling(SR)(4);", model_rate_seen),
+    ("an ondemand in an upsampling", "process = upsampling(ondemand(ramp)(every(3)))(2);", model_region_in_up),
+    ("an upsampling in an ondemand", "process = ondemand(upsampling(ramp)(3))(every(2));", model_up_in_region),
+    ("a downsampling in an upsampling", "process = ramp : upsampling(downsampling(+ ~ _)(2))(2);", model_down_in_up),
+    ("two loops for one upsampling", "process = upsampling(ramp)(2) : (+ ~ *(0.5)) : upsampling(+ ~ _)(2);", model_up_detour),
     ("a region in the body of a frame", "process = ramp : framed(1, 1, \\(a0, a1).(ondemand(*(2))(a0 > 6, a1), a1));", model_region_in_frame),
 ]
 
@@ -313,6 +406,18 @@ def main():
                     print(f"    {e}")
             else:
                 print(f"PASS [{name}]: {N} samples as the model gives them")
+
+        # Two loops of one upsampling cannot read the same signal at the same sub-instant : the
+        # first loop is over when the second one starts. It is refused, not compiled wrong.
+        cwd = Path(temp) / "shared"
+        cwd.mkdir()
+        (cwd / "t.dsp").write_text(PRELUDE + "process = upsampling(ramp)(2) : (+ ~ *(0.5)) : upsampling(+(ramp))(2);")
+        r = subprocess.run([str(faust), "-lang", "ocpp", "t.dsp", "-o", "generated.cpp"], cwd=cwd, capture_output=True, text=True)
+        if r.returncode == 0 or "is read by another loop of the same clock" not in r.stderr:
+            failures += 1
+            print(f"FAIL [a signal shared by two loops of an upsampling]: expected a refusal, got {r.stderr.strip()[:200]!r}")
+        else:
+            print("PASS [a signal shared by two loops of an upsampling]: refused")
 
         # the models must fail : a region that would run at each sample is seen
         if [float(v) for v in model_hold()] == [float(t + 1) for t in range(N)]:

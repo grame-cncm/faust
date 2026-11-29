@@ -557,10 +557,10 @@ python3 tests/compile-tests/primitive-labels.py --faust build/bin/faust
 `clock-regions.py` checks the front end of `ondemand(P)`, `upsampling(P)` and
 `downsampling(P)`: a region has one input more than `P`, the rate of its clock;
 the three words are reserved; a region is printed by its keyword in the error
-messages and by `-e`, and drawn by `-svg` as a labelled frame. The propagation
-refuses `upsampling` and `downsampling` with a message that names them; an
-`ondemand` is refused by the default backend, `-lang cpp`, which does not
-compile a region.
+messages and by `-e`, and drawn by `-svg` as a labelled frame. A region is
+propagated, and refused by the default backend, `-lang cpp`, which does not
+compile a region. The first input of an `upsampling` or of a `downsampling` is
+its factor, a constant integer: a signal there is refused by the propagation.
 
 It checks `framed(n, m, C)` in the same way: `n` inputs and `m` outputs for
 a body of `k*n` inputs and `k*m` outputs, a body of other arities refused,
@@ -597,6 +597,17 @@ propagation writes it by its definition: the sample `j` of an input `x` is
 `t`, the exit of the result `(t + 1) mod k`. The programs are frames given back
 as they are, frames reversed, two inputs, a state in the body (it runs once per
 frame), frames in an `ondemand`, and an `ondemand` in the body of a frame.
+
+Eight programs check `upsampling(C)(N)` and `downsampling(C)(N)`. The region of
+an `upsampling` is the body of a loop over the `N` instants of `C` in a sample:
+its delay lines advance at the end of each iteration, its exit keeps the value of
+the last one, and an input is held. The region of a `downsampling` runs one
+sample out of `N`. The programs are a state in an upsampling, a signal of the
+outside delayed in it, a downsampling, the sampling rate that each one sees
+(`N` times the rate of the run, and the rate divided by `N`), an `ondemand` in an
+upsampling and the reverse, a downsampling in an upsampling, and two loops for
+one upsampling, with a filter of the parent between them. A signal that two such
+loops would both read is refused: the first loop is over when the second starts.
 
 ```sh
 python3 tests/compile-tests/clock-code.py --faust build/bin/faust

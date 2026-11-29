@@ -63,8 +63,42 @@ extern bool gTimingSwitch;
 // are hash-consed, so pointer identity is the canonical equality we want. The hash only distributes
 // entries in the unordered_map; correctness still comes from PropagateMemoKey::operator== comparing
 // every field and every input signal exactly.
+// The sampling rate seen where a box is propagated, as a factor of the sampling rate of the
+// run : N in an upsampling by N, 1/N in a downsampling by N. It belongs to the region, not
+// to its clock : an ondemand and a downsampling may have the same clock.
+static int gRateUp   = 1;
+static int gRateDown = 1;
+
+static int rateGcd(int a, int b)
+{
+    while (b != 0) {
+        const int r = a % b;
+        a           = b;
+        b           = r;
+    }
+    return a;
+}
+
+/// The sampling rate seen is multiplied by up/down as long as the scope lives
+struct RateScope {
+    const int fUp, fDown;
+    RateScope(int up, int down) : fUp(gRateUp), fDown(gRateDown)
+    {
+        const int u = gRateUp * up, d = gRateDown * down, g = rateGcd(u, d);
+        gRateUp   = u / g;
+        gRateDown = d / g;
+    }
+    ~RateScope()
+    {
+        gRateUp   = fUp;
+        gRateDown = fDown;
+    }
+};
+
 struct PropagateMemoKey {
     Tree    fClock;  // the current clock : the same box under two clocks gives two results
+    int     fRateUp;    // the sampling rate seen, a factor of the rate of the run
+    int     fRateDown;
     Tree    fSlotEnv;
     Tree    fPath;
     Tree    fBox;
@@ -72,8 +106,9 @@ struct PropagateMemoKey {
 
     bool operator==(const PropagateMemoKey& other) const
     {
-        return fClock == other.fClock && fSlotEnv == other.fSlotEnv && fPath == other.fPath &&
-               fBox == other.fBox && fInputs == other.fInputs;
+        return fClock == other.fClock && fRateUp == other.fRateUp && fRateDown == other.fRateDown &&
+               fSlotEnv == other.fSlotEnv && fPath == other.fPath && fBox == other.fBox &&
+               fInputs == other.fInputs;
     }
 };
 
@@ -87,6 +122,7 @@ struct PropagateMemoKeyHash {
     {
         size_t seed = 0;
         combine(seed, std::hash<Tree>{}(key.fClock));
+        combine(seed, std::hash<int>{}(key.fRateUp * 65599 + key.fRateDown));
         combine(seed, std::hash<Tree>{}(key.fSlotEnv));
         combine(seed, std::hash<Tree>{}(key.fPath));
         combine(seed, std::hash<Tree>{}(key.fBox));
@@ -360,6 +396,9 @@ static Tree outOfRegions(Tree clk, Tree init)
     if (clk == clkSamples()) {
         return init;
     }
+    // (The content keeps the sampling rate seen in the region : the rate belongs to the
+    // region, not to its clock. A program in a downsampling by N, run at N times its rate,
+    // fills its tables as it does alone.)
     Tree samples = clkSamples();
     return treeRewrite(init, [clk, samples](Tree t) -> Tree { return (t == clk) ? samples : t; });
 }
@@ -532,7 +571,21 @@ static siglist realPropagate(Tree clk, Tree slotenv, Tree path, Tree box, const 
 
     else if (isBoxFConst(box, type, name, file)) {
         faustassert(lsig.size() == 0);
-        return makeList(sigFConst(type, name, file));
+        Tree sr = sigFConst(type, name, file);
+        if ((gRateUp != 1 || gRateDown != 1) && string(tree2str(name)) == "fSamplingFreq") {
+            // the sampling rate, in an upsampling or a downsampling : the rate seen there
+            Tree seen = sr;
+            if (gRateUp != 1) {
+                Tree up = sigInt(gRateUp);
+                seen    = sigMul(seen, up);
+            }
+            if (gRateDown != 1) {
+                Tree down = sigInt(gRateDown);
+                seen      = sigDiv(seen, down);
+            }
+            return makeList(seen);
+        }
+        return makeList(sr);
     }
 
     else if (isBoxFVar(box, type, name, file)) {
@@ -825,6 +878,12 @@ static siglist realPropagate(Tree clk, Tree slotenv, Tree path, Tree box, const 
         // removed by the normal form, the conversion of a number is made here.
         faustassert(lsig.size() >= 1);
         Tree    r    = sigIntCast(lsig[0]);
+        if (int demand; isSigInt(r, &demand) && demand != 0 && demand != 1) {
+            stringstream error;
+            error << "ERROR : the demand of an 'ondemand' must be a signal in [0, 1], it is the constant "
+                  << demand << endl;
+            throw faustexception(error.str());
+        }
         siglist rest = listRange(lsig, 1, (int)lsig.size());
         Tree    c    = clkDerive(clk, r);
         if (c == clk) {
@@ -838,11 +897,54 @@ static siglist realPropagate(Tree clk, Tree slotenv, Tree path, Tree box, const 
         return outs;
 
     } else if (const char* region = isBoxClockRegion(box, t1)) {
-        // upsampling and downsampling : the front end knows them, the propagation not yet
-        stringstream error;
-        error << "ERROR : '" << region << "' is not supported yet : it is parsed, typed and drawn, "
-              << "but not compiled" << endl;
-        throw faustexception(error.str());
+        // upsampling(C)(N) and downsampling(C)(N) : the same rule of the region, N being a
+        // constant. The cadence of an upsampling is N : C has N instants in each instant of
+        // the current clock, and sees a sampling rate N times higher. The cadence of a
+        // downsampling is 1 one instant out of N, when a counter modulo N written on the
+        // current clock is 0 : C sees a sampling rate N times lower. N = 1 makes no region.
+        faustassert(lsig.size() >= 1);
+        int N;
+        if (!isSigInt(lsig[0], &N) || N < 1) {
+            stringstream error;
+            error << "ERROR : the factor of an '" << region << "' must be a constant integer, 1 or more : "
+                  << ppsig(lsig[0], MAX_ERROR_SIZE) << endl;
+            throw faustexception(error.str());
+        }
+        siglist rest = listRange(lsig, 1, (int)lsig.size());
+        if (N == 1) {
+            return propagate(clk, slotenv, path, t1, rest);
+        }
+        const bool up = string(region) == "upsampling";
+        Tree       r;
+        if (up) {
+            r = sigInt(N);
+        } else {
+            // t mod N at the instant t of the current clock : ((+(1) : %(N)) ~ _)'
+            Tree    one   = boxInt(1);
+            Tree    size  = boxInt(N);
+            Tree    add   = boxPrim2(sigAdd);
+            Tree    rem   = boxPrim2(sigRem);
+            Tree    mem   = boxPrim1(primDelay1);
+            Tree    wire  = boxWire();
+            Tree    plus1 = boxPar(wire, one);
+            Tree    modn  = boxPar(wire, size);
+            Tree    tail  = boxSeq(modn, rem);
+            Tree    count = boxSeq(add, tail);
+            Tree    step  = boxSeq(plus1, count);
+            Tree    cycle = boxRec(step, wire);
+            Tree    phase = boxSeq(cycle, mem);
+            siglist ph    = propagate(clk, slotenv, path, phase, siglist());
+            Tree    zero  = sigInt(0);
+            r             = sigEQ(ph[0], zero);
+        }
+        Tree      c = clkDerive(clk, r);
+        RateScope seen(up ? N : 1, up ? 1 : N);
+        siglist   ys = propagate(c, slotenv, path, t1, rest);
+        siglist   outs(ys.size());
+        for (size_t k = 0; k < ys.size(); k++) {
+            outs[k] = sigUp(c, ys[k]);
+        }
+        return outs;
 
     } else if (isBoxFramed(box, t1, t2, t3)) {
         // The rule of the frames. framed(n, m, C) gives to C, once per frame of k instants,
@@ -976,7 +1078,7 @@ siglist propagate(Tree clk, Tree slotenv, Tree path, Tree box, const siglist& ls
         gPropagateProfile[profileKind].inputSignals += lsig.size();
     }
 
-    PropagateMemoKey key{clk, slotenv, path, box, lsig};
+    PropagateMemoKey key{clk, gRateUp, gRateDown, slotenv, path, box, lsig};
     siglist          result;
     if (!gPropagateMemo.get(key, result)) {
         FAUST_STATS_DO(gGlobal->gStats.fPropagateCacheMisses++);

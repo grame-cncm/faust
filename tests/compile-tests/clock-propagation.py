@@ -224,11 +224,13 @@ def main():
             r = run(faust, ["-lang", "ocpp", "-o", "t.cpp"], f"process = ondemand(_')({demand});", fresh())
             if r.returncode != 0:
                 errors.append(f"{demand} : expected a proved demand, got {r.stderr.strip()[:160]!r}")
-        for demand in ("_", "int(_)", "2", 'hslider("h", 0, 0, 2, 1)', "(1-_)~_"):
+        for demand, why in (("_", "is not proved to be in [0, 1]"), ("int(_)", "is not proved to be in [0, 1]"),
+                            ('hslider("h", 0, 0, 2, 1)', "is not proved to be in [0, 1]"),
+                            ("(1-_)~_", "is not proved to be in [0, 1]"), ("2", "it is the constant 2")):
             r = run(faust, [], f"process = ondemand(_')({demand});", fresh())
             if (r.returncode == 0 or "the demand of an 'ondemand' must be a signal in [0, 1]" not in r.stderr
-                    or "is not proved to be in [0, 1]" not in r.stderr):
-                errors.append(f"{demand} : expected a refusal, got {r.stderr.strip()[:200]!r}")
+                    or why not in r.stderr):
+                errors.append(f"{demand} : expected a refusal ({why}), got {r.stderr.strip()[:200]!r}")
         # a real demand is converted : 1.0 is the cadence 1, that makes no region, and 0.5 is 0
         for demand, expected in (("1.0", "IN[0]'"), ("0.5", "Up(S.(0), Delay(S.(0), IN[0], 1))"),
                                  ('button("a")', 'Up(S.(int(float(button("a")>0.0f))), '

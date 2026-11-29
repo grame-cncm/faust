@@ -1226,7 +1226,10 @@ static void checkCadences(Tree L)
         Tree p, r, var, body;
         // (a clock derived from the root clock is a base frame, the clock of the samples :
         // its cadence, the size of a block, is not the cadence of a region)
-        if (isClkDerive(t, p, r) && !isClkRoot(p)) {
+        // (a constant cadence is the cadence of a subdivision, an upsampling, or of a region
+        // that never runs)
+        int subdivision;
+        if (isClkDerive(t, p, r) && !isClkRoot(p) && !(isSigInt(r, &subdivision) && subdivision >= 0)) {
             Tree demand = r;
             if (Tree h; isSigIntCast(r, h)) {
                 demand = h;
@@ -1282,9 +1285,9 @@ static void generateCode(Tree signals, int numInputs, int numOutputs, bool gener
         typeAnnotation(L1, true);
         checkCadences(L1);
         if (gGlobal->gOutputLang != "ocpp") {
-            throw faustexception("ERROR : a clock region ('ondemand', 'framed') is not compiled yet by this "
-                                 "backend : its signals are propagated, in normal form and typed, but "
-                                 "only the scalar code of -lang ocpp knows the clock regions\n");
+            throw faustexception("ERROR : a clock region (ondemand, upsampling, downsampling, framed) is not "
+                                 "compiled yet by this backend : its signals are propagated, in normal form "
+                                 "and typed, but only the scalar code of -lang ocpp knows the clock regions\n");
         }
     }
 

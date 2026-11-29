@@ -746,6 +746,24 @@ void Klass::printCutLoops(int n, ostream& fout, const std::list<Statement>* head
  * regime) : a temporary of the cone is declared before the loop, where the cone and the loop read
  * it, and written by the cone
  */
+void Klass::encloseExecCode(size_t from, const std::string& block)
+{
+    std::list<Statement>& code = fTopLoop->fExecCode;
+    if (from >= code.size()) {
+        return;
+    }
+    for (auto it = std::next(code.begin(), from); it != code.end(); ++it) {
+        const std::string& cond = it->condition();
+        const bool         in   = (cond == block) || (cond.compare(0, block.size() + 1, block + kBlockSeparator) == 0);
+        if (!in) {
+            const std::string inner = cond.empty() ? block : block + kBlockSeparator + cond;
+            const Statement   moved(inner, it->code());
+            auto              next = code.erase(it);
+            it                     = code.insert(next, moved);
+        }
+    }
+}
+
 void Klass::addExecCode(const Statement& stmt)
 {
     if (!fConeMode) {

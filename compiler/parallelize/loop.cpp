@@ -31,43 +31,57 @@ using namespace std;
  * @param lines list of lines to be printed
  * @param fout output stream
  */
+/// The blocks of a condition, from the outermost to the innermost (statement.hh)
+static vector<string> blocksOf(const string& condition)
+{
+    vector<string> blocks;
+    if (condition.empty()) {
+        return blocks;
+    }
+    size_t from = 0;
+    for (size_t sep = condition.find(kBlockSeparator); sep != string::npos;
+         sep        = condition.find(kBlockSeparator, from)) {
+        blocks.push_back(condition.substr(from, sep - from));
+        from = sep + 1;
+    }
+    blocks.push_back(condition.substr(from));
+    return blocks;
+}
+
 static void printlines(int n, list<Statement>& lines, ostream& fout)
 {
-    list<Statement>::iterator s;
-    string                    ccond = "";
-    for (s = lines.begin(); s != lines.end(); s++) {
-        if (s->hasCondition(ccond)) {
-            tab(n, fout);
-            fout << s->code();
-        } else if (ccond == "") {
-            // debut d'une condition
-            ccond = s->condition();
-            tab(n, fout);
-            fout << "if (" << ccond << ") {";
-            n++;
-            tab(n, fout);
-            fout << s->code();
-        } else {
-            // fin précédente condition
+    // the blocks that are open : a statement closes those its condition does not have,
+    // then opens those that are new
+    vector<string> open;
+    auto           close = [&](size_t keep) {
+        while (open.size() > keep) {
+            open.pop_back();
             n--;
             tab(n, fout);
             fout << "}";
-            // nouvelle condition courante
-            ccond = s->condition();
-            if (ccond != "") {
-                tab(n, fout);
-                fout << "if (" << ccond << ") {";
-                n++;
-            }
-            tab(n, fout);
-            fout << s->code();
         }
-    }
-    if (ccond != "") {
-        n--;
+    };
+    for (Statement& s : lines) {
+        const vector<string> blocks = blocksOf(s.condition());
+        size_t               common = 0;
+        while (common < open.size() && common < blocks.size() && open[common] == blocks[common]) {
+            common++;
+        }
+        close(common);
+        for (size_t k = common; k < blocks.size(); k++) {
+            tab(n, fout);
+            if (blocks[k].compare(0, 4, "for ") == 0) {
+                fout << blocks[k] << " {";
+            } else {
+                fout << "if (" << blocks[k] << ") {";
+            }
+            open.push_back(blocks[k]);
+            n++;
+        }
         tab(n, fout);
-        fout << "}";
+        fout << s.code();
     }
+    close(0);
 }
 
 /**

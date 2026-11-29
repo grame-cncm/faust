@@ -11,6 +11,8 @@
  ************************************************************************/
 
 #include "computeForm.hh"
+#include "sigclockrules.hh"
+#include "zones.hh"
 
 #include <cstdint>
 #include <cstdlib>
@@ -809,6 +811,17 @@ Tree scaleInPower(Tree L, std::unordered_map<Tree, Tree>* image)
 
 }  // namespace
 
+/// Under FAUST_OPT=FAUST_CLOCK_STAGES the clock rules are checked after each pass of the
+/// computation form, on a program that has a clock region : the first pass that does not keep
+/// an operation on the clock of its region is named.
+static void clockStage(Tree L, const char* pass)
+{
+    static const bool on = global::isOpt("FAUST_CLOCK_STAGES");
+    if (on && hasClockRegion(L)) {
+        checkViews(L, std::string("after the pass ") + pass + " of the computation form");
+    }
+}
+
 ComputeForm::ComputeForm(Tree L, bool lower, LaneOrder order, bool families) : fSource(L)
 {
     fProgram = translate(L);
@@ -838,6 +851,7 @@ void ComputeForm::lowerCompounds()
     std::unordered_map<Tree, Tree> memo;
     startTiming("lowerComposites");
     fProgram = lowerComposites(fProgram, &memo);
+    clockStage(fProgram, "lowerComposites");
     composeImage(fImage, memo);
     endTiming("lowerComposites");
     if (gGlobal->gIntNarrowing) {
@@ -846,6 +860,7 @@ void ComputeForm::lowerCompounds()
         memo.clear();
         startTiming("narrowIntegers");
         fProgram = narrowIntegers(fProgram, &memo);
+        clockStage(fProgram, "narrowIntegers");
         composeImage(fImage, memo);
         endTiming("narrowIntegers");
     }
@@ -858,6 +873,7 @@ void ComputeForm::cutSlowPrefixes()
     std::unordered_map<Tree, Tree> memo;
     startTiming("slowPrefixes");
     fProgram = slowPrefixes(fProgram, &memo);
+    clockStage(fProgram, "slowPrefixes");
     composeImage(fImage, memo);
     endTiming("slowPrefixes");
 }
@@ -883,6 +899,7 @@ void ComputeForm::lower(LaneOrder order, bool families)
         const TreeSet nodes = familyFrozenSet(fProgram, families);
         if (!nodes.empty()) {
             fProgram = freezeFamilies(fProgram, nodes, frozen, memo);
+            clockStage(fProgram, "freezeFamilies");
             composeImage(fImage, memo);
         }
         endTiming("families");
@@ -901,6 +918,7 @@ void ComputeForm::lower(LaneOrder order, bool families)
             // reads flat rows (sumLanes.hh)
             startTiming("gatherSums");
             fProgram = gatherSums(fProgram, &memo);
+            clockStage(fProgram, "gatherSums");
             composeImage(fImage, memo);
             endTiming("gatherSums");
         }
@@ -909,10 +927,12 @@ void ComputeForm::lower(LaneOrder order, bool families)
         // is no longer read twice (-noshs)
         startTiming("shareSums");
         fProgram = shareSums(fProgram, &memo);
+        clockStage(fProgram, "shareSums");
         composeImage(fImage, memo);
         endTiming("shareSums");
         startTiming("factorSums");
         fProgram = factorSums(fProgram, &memo);
+        clockStage(fProgram, "factorSums");
         composeImage(fImage, memo);
         endTiming("factorSums");
     }
@@ -921,6 +941,7 @@ void ComputeForm::lower(LaneOrder order, bool families)
         // (-noxw)
         startTiming("exactWeights");
         fProgram = exactWeights(fProgram, &memo);
+        clockStage(fProgram, "exactWeights");
         composeImage(fImage, memo);
         endTiming("exactWeights");
     }
@@ -928,6 +949,7 @@ void ComputeForm::lower(LaneOrder order, bool families)
         // x / d written x * (1 / d), d slower than the division or shared (-norcp)
         startTiming("reciprocals");
         fProgram = reciprocals(fProgram, &memo);
+        clockStage(fProgram, "reciprocals");
         composeImage(fImage, memo);
         endTiming("reciprocals");
     }
@@ -935,12 +957,14 @@ void ComputeForm::lower(LaneOrder order, bool families)
         // the long sums in partial sums, interleaved or contiguous (-nosl)
         startTiming("sumLanes");
         fProgram = sumLanes(fProgram, order, &memo);
+        clockStage(fProgram, "sumLanes");
         composeImage(fImage, memo);
         endTiming("sumLanes");
     }
     if (!frozen.empty()) {
         memo.clear();
         fProgram = thawFamilies(fProgram, frozen, memo);
+        clockStage(fProgram, "thawFamilies");
         composeImage(fImage, memo);
     }
     // after every rewrite of the chains, the families thawed : the compound operations

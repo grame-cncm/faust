@@ -22,6 +22,7 @@
 #pragma once
 
 #include <map>
+#include <string>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -57,9 +58,6 @@
  * alone, and the order of a zone takes the place of its node in the order of the zone that
  * contains it : the signals of a zone come out in one piece.
  */
-/// true when a signal of the list L is the exit of a region
-bool hasClockRegion(Tree L);
-
 /**
  * The signals of L, where the view of a signal from a clock is written where a delay line
  * needs it.
@@ -73,6 +71,10 @@ bool hasClockRegion(Tree L);
  * clock rules are checked on it.
  */
 Tree insertViews(Tree L);
+
+/// Checks that insertViews has nothing left to do on the signals of L : no operation of a
+/// clock reads the past of a signal of another clock. 'when' names the stage, for the message.
+void checkViews(Tree L, const std::string& when);
 
 class Zones {
    public:

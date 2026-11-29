@@ -72,8 +72,7 @@ make -f Make.od mode=twin skip="bs prefix"   # one leg, without some programs
 `make -f Make.od mode=<mode> clocks` only compiles the wrappers, with the clock rules
 checked after each pass of the normal form (`FAUST_OPT=FAUST_CLOCK_STAGES`): a pass
 that does not keep an operation on the clock of its region is named. Nothing is run.
-The modes `twin`, `one` and `half` are compiled; for `down`, `up` and `updown`, whose
-regions the propagation refuses, there is nothing to check yet. `half`, whose cadence is a
+The six modes are compiled. `half`, whose cadence is a
 recursion, is the demanding leg: a recursion is renamed by each rewriting, so that a
 transformation that leaves one clock as it found it is caught at once.
 

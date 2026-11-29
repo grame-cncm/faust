@@ -24,7 +24,14 @@
 
 #include <string>
 
-// Implements a code statement with an optional condition
+// Implements a code statement with an optional condition.
+//
+// The condition may be a path of blocks, from the outermost to the innermost, separated by
+// kBlockSeparator : the statement is printed in these blocks, nested. A block is a test,
+// printed 'if (test) {', or the header of a loop, that starts with "for " and is printed as
+// it is. Two statements that follow each other share the blocks their paths have in common.
+
+const char kBlockSeparator = '\x1f';
 
 class Statement {
    private:

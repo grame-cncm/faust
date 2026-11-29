@@ -165,10 +165,13 @@ section per gate. Do not stop at the first gate that passes.
 - **Clock regions in the code.** Only the scalar code of `-lang ocpp`
   compiles a region. A computation is guarded by its clock
   (`getConditionCode`), and so is every statement that advances a state at
-  the end of the sample: a rotation, a count of instants. A delay line
-  belongs to the clock that reads the past (`insertViews`). The regions
-  are checked on the corpus by `make -f Make.od mode=twin` and
-  `mode=half` in `tests/impulse-tests`, and by `clock-code.py`.
+  the end of the sample: a rotation, a count of instants (`addStatePost`:
+  in the loop of an `upsampling` it ends each iteration). A delay line
+  belongs to the clock that reads the past (`insertViews`); a pass that
+  loses a view is named by `FAUST_OPT=FAUST_CLOCK_STAGES`, as a pass that
+  breaks a clock is. The regions are checked on the corpus by
+  `make -f Make.od mode=<twin|one|half|down|up|updown>` in
+  `tests/impulse-tests`, and by `clock-code.py`.
 - Comments describe the code and its reasons, never who wrote it or who
   found the bug.
 - Do not commit generated files, test outputs or local scratch files.

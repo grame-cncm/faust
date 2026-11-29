@@ -8,6 +8,9 @@
 
 #include "sigclock.hh"
 
+#include <set>
+#include <vector>
+
 #include "signals.hh"
 #include "sigs-state.hh"
 #include "sigtype.hh"
@@ -143,4 +146,31 @@ SIGS_API Tree clkTree(const Clock<Tree>& clk)
 SIGS_API Tree clkPending()
 {
     return clkSamples();
+}
+
+SIGS_API bool hasClockRegion(Tree L)
+{
+    std::set<Tree>    seen;
+    std::vector<Tree> work{L};
+    while (!work.empty()) {
+        Tree t = work.back();
+        work.pop_back();
+        if (!seen.insert(t).second) {
+            continue;
+        }
+        if (isSigUp(t)) {
+            return true;
+        }
+        Tree var, body;
+        if (isRec(t, var, body)) {
+            if (body != nullptr) {
+                work.push_back(body);
+            }
+            continue;
+        }
+        for (int k = 0; k < t->arity(); k++) {
+            work.push_back(t->branch(k));
+        }
+    }
+    return false;
 }

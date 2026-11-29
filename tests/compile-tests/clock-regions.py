@@ -29,10 +29,13 @@ import tempfile
 REGIONS = ("ondemand", "upsampling", "downsampling")
 NOT_YET = "is not supported yet"
 # ondemand is propagated, and refused by the code generation ; the others by the propagation
-# ondemand and framed are propagated, and refused by the default backend, -lang cpp ;
-# upsampling and downsampling are refused by the propagation
+# The regions are propagated, and refused by the default backend, -lang cpp. The first input
+# of an ondemand is its demand, a signal ; the one of an upsampling or of a downsampling is
+# its factor, a constant integer : a signal is refused there by the propagation.
 NOT_BACKEND = "is not compiled yet by this backend"
-REFUSAL = {"ondemand": NOT_BACKEND, "upsampling": "'upsampling' " + NOT_YET, "downsampling": "'downsampling' " + NOT_YET}
+REFUSAL = {"ondemand": NOT_BACKEND,
+           "upsampling": "the factor of an 'upsampling' must be a constant integer",
+           "downsampling": "the factor of an 'downsampling' must be a constant integer"}
 LABEL = re.compile(r'<text [^>]*>([^<]*)</text>')
 
 
@@ -78,6 +81,10 @@ def main():
             good = run(faust, [], f"process = ((_ > 0),_,_) : {region}(+) : _;", fresh(f"{region}-good"))
             bad = run(faust, [], f"process = (_,_) : {region}(+);", fresh(f"{region}-bad"))
             errors = []
+            constant = run(faust, [], f"process = (_,_) : {region}(+)(3) : _;", fresh(f"{region}-constant"))
+            if region != "ondemand" and (constant.returncode == 0 or NOT_BACKEND not in constant.stderr):
+                errors.append(f"a constant first input : expected the refusal of the default backend, got "
+                              f"{constant.stderr.strip()[:120]!r}")
             if good.returncode == 0 or REFUSAL[region] not in good.stderr:
                 errors.append(f"3 inputs, 1 output : expected the refusal of the region, got "
                               f"{good.stderr.strip()[:120]!r}")

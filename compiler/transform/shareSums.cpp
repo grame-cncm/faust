@@ -23,6 +23,8 @@
 #include "global.hh"
 #include "rewrite.hh"
 #include "shareSums.hh"
+#include "sigclock.hh"
+#include "sigclockrules.hh"
 #include "decisionCone.hh"
 #include "typedAttributes.hh"
 #include "sigtype.hh"
@@ -103,6 +105,7 @@ struct AtomDef {
 
 class Planner {
    public:
+    bool fRegions = false;  ///< the program has a clock region
     std::vector<AtomDef>                           fAtoms;
     std::unordered_map<AtomKey, int, AtomKeyHash>  fIndex;
     std::vector<Row>                               fRows;
@@ -789,9 +792,17 @@ Tree Planner::buildAtom(int a, std::unordered_map<Tree, Tree>& memo)
         Tree g;
         if (def.orig.delay > 0 || isProj(def.orig.base, &i, g)) {
             Tree d = sigInt(def.orig.delay);
-            // (a projection read at the current tick without a tap has no clock of its own)
-            Tree clk = (def.orig.clock != nullptr) ? def.orig.clock : clkPending();
-            t        = sigDelay(clk, t, d);
+            // The clock of the tap, as the rewriting leaves it : the cadence it carries is a
+            // signal, rewritten as the others. A projection read at the current tick without
+            // a tap has no clock of its own : it is read on its own clock.
+            Tree clk = def.orig.clock;
+            if (clk == nullptr) {
+                clk = fRegions ? sigClockOf(def.orig.base) : clkSamples();
+            }
+            if (auto c = memo.find(clk); c != memo.end()) {
+                clk = c->second;
+            }
+            t = sigDelay(clk, t, d);
         }
     } else if (def.kind == AtomDef::kProduct) {
         Tree c = coefficientTree(def, false);
@@ -1194,6 +1205,7 @@ Tree liftNegations(Tree L, std::unordered_map<Tree, Tree>& memo)
 Tree shareSums(Tree L, std::unordered_map<Tree, Tree>* image)
 {
     Planner p(L);
+    p.fRegions = hasClockRegion(L);
     p.collect(L);
     p.plan();
     bool any = false;
