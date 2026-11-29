@@ -95,6 +95,15 @@ Tree SignalIdentity::transformation(Tree sig)
         Tree clk = selfClock(sigClock(sig));
         Tree x2  = self(x);
         return sigPrefix(clk, x2, self(y));
+    } else if (isSigUnbraid(sig)) {
+        // the entry of a framed circuit : its clock, its phase, its input
+        Tree uclk, uphase, ux;
+        int  uj, uk;
+        isSigUnbraid(sig, uclk, uphase, ux, uj, uk);
+        Tree clk2   = selfClock(uclk);
+        Tree phase2 = self(uphase);
+        Tree x2     = self(ux);
+        return sigUnbraid(clk2, phase2, x2, uj, uk);
     } else if (isSigBraid(sig)) {
         // the exit of a framed circuit : its clock, its phase, the results of a frame
         Tree bclk, phase;

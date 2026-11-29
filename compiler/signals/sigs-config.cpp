@@ -127,6 +127,7 @@ void initSignalSymbols()
     // at the rate of the samples whatever its operand
     g.SIGUP              = signal_signature.add("SigUp", kAudioRate);
     g.SIGBRAID           = signal_signature.add("SigBraid", kAudioRate);
+    g.SIGUNBRAID         = signal_signature.add("SigUnbraid", kAudioRate);
 
     initComputeSymbols();
     initClockSymbols();

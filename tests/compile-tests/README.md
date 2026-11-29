@@ -591,10 +591,13 @@ C++ compiler (`--cxx`, `g++` by default).
 
 Six programs check `framed(n, m, C)`: `C` receives, once per frame of `k`
 instants, the `k` samples of each input, and its `k` results per output are
-unrolled over the `k` instants that follow, a latency of `k - 1`. The
-propagation writes it by its definition: the sample `j` of an input `x` is
-`x@(k-1-j)` seen from the clock of the frames, and an output is, at the instant
-`t`, the exit of the result `(t + 1) mod k`. The programs are frames given back
+unrolled over the `k` instants that follow, a latency of `k - 1`. Its two
+operations are `Unbraid`, the sample `j` of the frame of an input (the input
+delayed by `k-1-j` instants and seen from the clock of the frames), and
+`Braid`, the exit of the result `(t + 1) mod k` at the instant `t`. In the code
+each one has a buffer of the frame, an array of the object: a sample of an
+input is written at each instant, the frame is processed once per frame, and a
+result is read at each instant. The programs are frames given back
 as they are, frames reversed, two inputs, a state in the body (it runs once per
 frame), frames in an `ondemand`, and an `ondemand` in the body of a frame.
 

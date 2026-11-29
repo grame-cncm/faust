@@ -100,6 +100,37 @@ static bool isExit(Tree sig, Tree& clk, tvec& ys)
     return isSigBraid(sig, clk, phase, ys);
 }
 
+// The entry key of the entries of an input of a framed circuit : ENTRY(clock, phase, input)
+static Sym entrySym()
+{
+    static Sym s = symbol("ENTRY");
+    return s;
+}
+
+Tree Zones::entryKey(Tree unbraid)
+{
+    Tree clk, phase, x;
+    int  j, k;
+    const bool entry = isSigUnbraid(unbraid, clk, phase, x, j, k);
+    faustassert(entry);
+    Tree size = tree(k);
+    return tree(entrySym(), clk, phase, x, size);
+}
+
+bool Zones::isEntryKey(Tree node, Tree& clk, Tree& phase, Tree& x)
+{
+    Tree size;
+    return isTree(node, entrySym(), clk, phase, x, size);
+}
+
+int Zones::entrySize(Tree key)
+{
+    Tree clk, phase, x, size;
+    const bool entry = isTree(key, entrySym(), clk, phase, x, size);
+    faustassert(entry);
+    return tree2int(size);
+}
+
 Tree Zones::exitKey(Tree up)
 {
     return tree(exitSym(), up);
@@ -190,10 +221,13 @@ Tree Zones::signalClock(Tree sig) const
 
 Tree Zones::clockOf(Tree node) const
 {
-    Tree up, c;
+    Tree up, c, phase, x;
     tvec ys;
     if (isExitKey(node, up) && isExit(up, c, ys)) {
         return c;
+    }
+    if (isEntryKey(node, c, phase, x)) {
+        return clkParent(c);  // a sample is written at each instant of the parent of the frames
     }
     return signalClock(node);
 }
@@ -203,7 +237,13 @@ vector<Tree> Zones::needs(Tree node) const
     vector<Tree> ds;
     Tree         up, c;
     tvec         ys;
-    if (isExitKey(node, up) && isExit(up, c, ys)) {
+    Tree eclk, ephase, ex;
+    if (isEntryKey(node, eclk, ephase, ex)) {
+        ds.push_back(ex);  // the writing of a sample reads the input and the phase
+        ds.push_back(ephase);
+    } else if (isSigUnbraid(node)) {
+        ds.push_back(entryKey(node));  // a sample is read once the frame is written
+    } else if (isExitKey(node, up) && isExit(up, c, ys)) {
         ds = ys;  // the assignment reads the signals of the region
     } else if (isExit(node, c, ys)) {
         ds.push_back(exitKey(node));  // the exit is read once it is assigned

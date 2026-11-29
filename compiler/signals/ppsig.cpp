@@ -290,6 +290,18 @@ ostream& ppsig::print(ostream& fout) const
 
     // the exit of a region, and an operation written on another clock than the clock of the
     // samples, show their clock
+    else if (isSigUnbraid(fSig)) {
+        Tree uclk, uphase, ux;
+        int  uj, uk;
+        isSigUnbraid(fSig, uclk, uphase, ux, uj, uk);
+        auto text = [&](Tree t) {
+            stringstream ss;
+            ss << ppsig(t, fEnv, 0, fMaxSize, fNames);
+            return ss.str();
+        };
+        fout << "Unbraid(" << clockText(uclk, text) << ", " << text(ux) << ", " << uj << ", " << uk << ")";
+    }
+
     else if (Tree bclk, phase; isSigBraid(fSig)) {
         tvec braided;
         isSigBraid(fSig, bclk, phase, braided);

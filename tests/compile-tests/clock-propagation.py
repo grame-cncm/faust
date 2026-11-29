@@ -215,6 +215,17 @@ def main():
                 errors.append(f"{program} : expected ({expected}), got {got!r} {out.stderr.strip()[:120]}")
         verdict("cadence simplified to 1", errors, "the exit of the region disappears with its clock")
 
+        # framed(n, m, C) : the entries of a frame, Unbraid, and its exit, Braid, on the clock of
+        # the frames, whose cadence is read on a phase that the rule writes
+        out = run(faust, ["-norm"], "process = framed(1, 1, (_,_));", fresh())
+        got, _ = equation(out.stdout, "process")
+        phase  = next((l.split("//")[0].strip() for l in out.stdout.splitlines() if l.startswith("R0 = ")), "")
+        expected = "(Braid(S.(R0==0), R0; Unbraid(S.(R0==0), IN[0], 0, 2),Unbraid(S.(R0==0), IN[0], 1, 2)))"
+        errors = []
+        if got != expected or phase != "R0 = (1+R0')%2;":
+            errors.append(f"expected {expected} with R0 = (1+R0')%2;, got {got!r} with {phase!r}")
+        verdict("frames", errors, "the entries and the exit of a frame are on the clock of the frames")
+
         # (clk) : the demand of an ondemand is a signal in [0, 1], an integer or a real signal
         # that the rule of the region converts to an integer. The proof is read on the type
         # of the demand in the normal form, and the compilation fails when it fails.

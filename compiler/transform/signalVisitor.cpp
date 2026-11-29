@@ -76,6 +76,11 @@ void SignalVisitor::visit(Tree sig)
         self(x);
         self(y);
         return;
+    } else if (isSigUnbraid(sig)) {
+        // the entry of a framed circuit reads its phase and its input
+        self(sig->branch(1));
+        self(sig->branch(2));
+        return;
     } else if (isSigBraid(sig)) {
         // the exit of a framed circuit reads the cadence of its clock, its phase, then the
         // results of a frame

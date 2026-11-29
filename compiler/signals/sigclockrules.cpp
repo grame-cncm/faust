@@ -167,6 +167,15 @@ class ClockRules {
             }
             return clkRoot();
         }
+        if (isSigUnbraid(sig)) {  // (mem), the input and the phase being read by the parent
+            Tree phase;
+            int  j, k;
+            isSigUnbraid(sig, clk, phase, x, j, k);
+            wellFormed(clk, sig);
+            visible(clkParent(clk), x, sig);
+            visible(clkParent(clk), phase, sig);
+            return clk;
+        }
         if (isSigBraid(sig)) {  // (up), for each result of a frame ; the phase is read by the parent
             Tree phase;
             tvec ys;

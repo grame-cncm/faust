@@ -450,6 +450,9 @@ V SignalDispatch<V>::combine(Tree sig, const std::vector<V>& c,
 
             case sigs::SignalOpcode::Up:  // branch 0 is the clock
                 return this->Up(clockOf(sig->branch(0), ev), c[1]);
+            case sigs::SignalOpcode::Unbraid:  // the clock, the phase, the input, j and k
+                return this->Unbraid(clockOf(sig->branch(0), ev), c[1], c[2], tree2int(sig->branch(3)),
+                                     tree2int(sig->branch(4)));
             case sigs::SignalOpcode::Braid: {  // the clock, the phase, the results of a frame
                 std::vector<V> ys(c.begin() + 2, c.end());
                 return this->Braid(clockOf(sig->branch(0), ev), c[1], ys);

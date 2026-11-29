@@ -188,6 +188,32 @@ SIGS_API Tree sigUp(Tree clk, Tree y)
     return A().Up(clkOf(clk), y);
 }
 
+SIGS_API Tree sigUnbraid(Tree clk, Tree phase, Tree x, int j, int k)
+{
+    if (isClkRoot(clk) || j < 0 || j >= k) {
+        tlib::error("ERROR : the entry of a framed circuit has no clock, or no sample of that number\n");
+    }
+    return A().Unbraid(clkOf(clk), phase, x, j, k);
+}
+
+SIGS_API bool isSigUnbraid(Tree s)
+{
+    return s->node() == Node(sigs::g.SIGUNBRAID);
+}
+
+SIGS_API bool isSigUnbraid(Tree s, Tree& clk, Tree& phase, Tree& x, int& j, int& k)
+{
+    if (!isSigUnbraid(s)) {
+        return false;
+    }
+    clk   = s->branch(0);
+    phase = s->branch(1);
+    x     = s->branch(2);
+    j     = tree2int(s->branch(3));
+    k     = tree2int(s->branch(4));
+    return true;
+}
+
 SIGS_API Tree sigBraid(Tree clk, Tree phase, const tvec& ys)
 {
     if (isClkRoot(clk) || ys.empty()) {
@@ -241,7 +267,7 @@ SIGS_API Tree primPrefix(Tree t0, Tree t1)
 SIGS_API Tree sigClock(Tree t)
 {
     Tree clk, x, y;
-    if (isSigBraid(t)) {
+    if (isSigBraid(t) || isSigUnbraid(t)) {
         return t->branch(0);
     }
     if (isSigDelay1(t, clk, x) || isSigDelay(t, clk, x, y) || isSigPrefix(t, clk, x, y) || isSigUp(t, clk, x)) {

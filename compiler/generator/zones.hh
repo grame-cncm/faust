@@ -102,6 +102,15 @@ class Zones {
     /// piece, at the place of its node in the zone that contains it
     std::vector<Tree> order();
 
+    /// The entry key of the entry of a framed circuit, Unbraid(c, phase, x, j, k) : the
+    /// writing of a sample of x in the buffer of the frame, at each instant of the parent
+    /// of c. The k entries of one input have one entry key.
+    static Tree entryKey(Tree unbraid);
+    /// true for an entry key, whose clock of the frames, phase and input are then given
+    static bool isEntryKey(Tree node, Tree& clk, Tree& phase, Tree& x);
+    /// the number of samples of the frames of an entry key
+    static int entrySize(Tree key);
+
     /// The exit key of the exit of a region, Up(c, y) : the assignment of its variable
     static Tree exitKey(Tree up);
     /// true for an exit key, whose exit is then given

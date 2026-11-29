@@ -1529,6 +1529,33 @@ string ScalarCompiler::generateExit(Tree up)
 }
 
 /**
+ * The entries of an input of a framed circuit : the samples of a frame are kept in an array
+ * of the object, the buffer of the frame of the input. A sample is written at each instant of
+ * the parent of the frames, at the cell that the phase names ; the region reads the cells.
+ */
+string ScalarCompiler::generateEntry(Tree key)
+{
+    auto v = fExitNames.find(key);
+    if (v != fExitNames.end()) {
+        return v->second;
+    }
+    Tree       clk, phase, x;
+    const bool entry = Zones::isEntryKey(key, clk, phase, x);
+    faustassert(entry);
+    const int k = Zones::entrySize(key);
+    string    ctype, vname;
+    getTypedNames(getCertifiedSigType(x), "InFrame", ctype, vname);
+    fExitNames[key] = vname;
+    fClass->addDeclCode(subst("$0 \t$1[$2];", ctype, vname, T(k)));
+    fClass->addClearCode(subst("for (int j = 0; j < $1; j++) { $0[j] = 0; }", vname, T(k)));
+    const string block = zonePath(fZones->zoneOf(key));
+    const string value = CS(x);
+    const string index = CS(phase);
+    fClass->addExecCode(Statement(block, subst("$0[$1] = $2;", vname, index, value)));
+    return vname;
+}
+
+/**
  * The exit of a region, as a signal of the parent clock : its variable, and a delay line of
  * the parent clock when the exit is delayed there.
  */
@@ -6953,6 +6980,11 @@ void ScalarCompiler::compileMultiSignalAux(Tree L)
                 gGlobal->gSTEP++;
                 continue;
             }
+            if (Tree eclk, ephase, ex; Zones::isEntryKey(s, eclk, ephase, ex)) {
+                generateEntry(s);  // a sample of a frame is written at each instant of the parent
+                gGlobal->gSTEP++;
+                continue;
+            }
             CS(s);
             gGlobal->gSTEP++;
         }
@@ -7176,6 +7208,14 @@ string ScalarCompiler::generateCode(Tree sig)
         return forceCacheCode(sig, CS(x));
     } else if (Tree uc, uy; isSigUp(sig, uc, uy)) {
         return generateUp(sig, uy);
+    } else if (isSigUnbraid(sig)) {
+        // The entry of a framed circuit : a cell of the buffer of the frame of the input. The
+        // sample j of the frame was written when the phase was (j + 1) mod k.
+        Tree uclk, uphase, ux;
+        int  uj, uk;
+        isSigUnbraid(sig, uclk, uphase, ux, uj, uk);
+        const string frame = generateEntry(Zones::entryKey(sig));
+        return generateCacheCode(sig, subst("$0[$1]", frame, T((uj + 1) % uk)));
     } else if (isSigBraid(sig)) {
         // the exit of a framed circuit : the cell of the buffer of the frame that the phase names
         Tree bclk, phase;

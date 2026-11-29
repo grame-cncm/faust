@@ -297,6 +297,7 @@ class ScalarCompiler : public Compiler {
     std::string iotaOf(Tree line) { return iotaName(getConditionCode(line)); }
     std::string generateUp(Tree sig, Tree y);
     std::string generateExit(Tree up);
+    std::string generateEntry(Tree key);
     std::string guardedValue(Tree sig, const std::string& exp);
 
     // code generation

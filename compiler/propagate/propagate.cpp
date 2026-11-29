@@ -952,8 +952,9 @@ static siglist realPropagate(Tree clk, Tree slotenv, Tree path, Tree box, const 
         // instants that follow : a latency of k - 1. The clock of C is the current clock
         // extended by the cadence of the frames, 1 at the last instant of each frame.
         // Its two operations :
-        //  - the sample j of an input x is Delay(k, x, k-1-j), seen from the clock of C : the
-        //    delay line of x is the buffer of the frame of the inputs ;
+        //  - the sample j of an input x is Unbraid(c, phase, x, j, k), that is worth x delayed
+        //    by k-1-j instants and seen from the clock of C : the samples of a frame are kept
+        //    in the buffer of the frame of the input ;
         //  - an output is, at the instant t, the exit of the result j = (t + 1) mod k :
         //    Braid(c, phase, results), whose results are kept in the buffer of a frame.
         int n, m, ins, outs;
@@ -984,13 +985,7 @@ static siglist realPropagate(Tree clk, Tree slotenv, Tree path, Tree box, const 
         siglist frame;
         for (Tree x : lsig) {
             for (int j = 0; j < k; j++) {
-                const int d = k - 1 - j;
-                if (d == 0) {
-                    frame.push_back(x);
-                } else {
-                    Tree amount = sigInt(d);
-                    frame.push_back(sigDelay(clk, x, amount));
-                }
+                frame.push_back(sigUnbraid(c, phase, x, j, k));
             }
         }
         siglist ys = propagate(c, slotenv, path, t3, frame);

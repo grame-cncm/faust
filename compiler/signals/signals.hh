@@ -98,6 +98,14 @@ SIGS_API bool isSigUp(Tree s, Tree& clk, Tree& y);
 /// that is worth, at each of its instants, the exit of the result number phase of the last
 /// frame, Up(clk, ys[phase]). The results are read one per instant from one array.
 SIGS_API Tree sigBraid(Tree clk, Tree phase, const tvec& ys);
+
+/// The entry of a framed circuit : Unbraid(clk, phase, x, j, k) is the signal of clk that is
+/// worth, at each of its instants, the sample number j of the frame of k samples of x that
+/// ends there. The samples of a frame are written, one per instant of the parent, in one
+/// array, at the cell that the phase names.
+SIGS_API Tree sigUnbraid(Tree clk, Tree phase, Tree x, int j, int k);
+SIGS_API bool isSigUnbraid(Tree s);
+SIGS_API bool isSigUnbraid(Tree s, Tree& clk, Tree& phase, Tree& x, int& j, int& k);
 SIGS_API bool isSigBraid(Tree s);
 SIGS_API bool isSigBraid(Tree s, Tree& clk, Tree& phase, tvec& ys);
 

@@ -166,6 +166,13 @@ class SIGS_API TreeAlgebra : public SignalDispatch<Tree> {
         }
         return tree(sigs::g.SIGUP, clkTree(clk), y);
     }
+    Tree Unbraid(const Clock<Tree>& clk, const Tree& phase, const Tree& x, int j, int k) const override
+    {
+        Tree c  = clkTree(clk);
+        Tree jj = tree(j);
+        Tree kk = tree(k);
+        return tree(sigs::g.SIGUNBRAID, c, phase, x, jj, kk);
+    }
     Tree Braid(const Clock<Tree>& clk, const Tree& phase, const std::vector<Tree>& ys) const override
     {
         std::vector<Tree> br;
