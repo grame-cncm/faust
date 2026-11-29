@@ -320,14 +320,23 @@ class Probe {
     // A render that keeps the window's samples.
     RenderStats collect(const RenderSpec& spec, Samples& samples);
     // One compute call over 'frames' samples of the given inputs.
-    Channels computeRaw(const Channels& inputs, size_t frames);
+    Channels        computeRaw(const Channels& inputs, size_t frames);
+    // The same into buffers the probe keeps: valid until its next compute call. A host
+    // calling it on every block allocates nothing once the buffers have grown.
+    const Channels& computeInto(const Channels& inputs, size_t frames);
 
    private:
+    // The buffers of computeInto at the width of the program.
+    template <typename REAL>
+    struct Buffers {
+        std::vector<std::vector<REAL>> ins, outs;
+    };
+
     // The two loops, at the buffer type of the program: float or double.
     template <typename REAL>
-    RenderStats renderAt(const RenderSpec& spec, const FrameCallback& onFrame);
+    RenderStats     renderAt(const RenderSpec& spec, const FrameCallback& onFrame);
     template <typename REAL>
-    Channels computeAt(const Channels& inputs, size_t frames);
+    const Channels& computeAt(const Channels& inputs, size_t frames, Buffers<REAL>& buffers);
     // A control's zone, at the width of the program.
     void     setZone(void* zone, double value);
     double   getZone(void* zone) const;
@@ -339,6 +348,10 @@ class Probe {
     size_t                                  fInputs     = 0;
     size_t                                  fOutputs    = 0;
     int                                     fSampleRate = 0;
+    Buffers<float>                          fFloatBuffers;   // of computeInto
+    Buffers<double>                         fDoubleBuffers;  // of computeInto
+    std::vector<void*>                      fInputPointers, fOutputPointers;  // as FAUSTFLOAT*
+    Channels                                fComputed;  // what computeInto returns
 };
 
 // Seconds since a time point of the caller.
