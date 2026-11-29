@@ -78,6 +78,7 @@ help:
 	@echo " 'cpp4'   : check double outputs with the cpp backend in scalar and -ec, -os/-vec, -fpga-mem and -mem2"
 	@echo " 'ocpp'   : check double outputs with the ocpp backend in scalar and vec modes"
 	@echo " 'ocpp-float': check float outputs with the ocpp backend in scalar and vec modes"
+	@echo " 'ocpp-lazy': check double outputs with the ocpp backend under -lazyselect, -gatequiv and -selectn"
 	@echo " 'c'      : check float and double outputs with the c backend in scalar, vec, openmp and sched modes"
 	@echo " 'c1'     : check double outputs with the cpp backend in scalar and -ec, -os and -mem0/-mem1"
 	@echo " 'c2'     : check double outputs with the cpp backend in -ec, -os/-vec -fpga-mem and -mem2"
@@ -258,6 +259,12 @@ $(eval $(call LEG, ocpp/double/mcd0             , ocpp, impulsearch.cpp     , -I
 $(eval $(call LEG, ocpp/double/vec/lv0          , ocpp, impulsearch.cpp     , -I dsp -double -vec -lv 0))
 $(eval $(call LEG, ocpp/double/vec/lv1          , ocpp, impulsearch.cpp     , -I dsp -double -vec -lv 1))
 $(eval $(call LEG, ocpp/double/ftz2             , ocpp, impulsearch.cpp     , -I dsp -double -ftz 2))
+# the lazy selections (experimental) : not in the ocpp family yet -- select2 and grain3 still
+# fail there (the state update of a recursion inside a select branch is guarded by the branch) ;
+# make ocpp-lazy runs them
+$(eval $(call LEG, ocpp/double/lazyselect       , ocpp, impulsearch.cpp     , -I dsp -double -lazyselect))
+$(eval $(call LEG, ocpp/double/gatequiv         , ocpp, impulsearch.cpp     , -I dsp -double -gatequiv -lazyselect))
+$(eval $(call LEG, ocpp/double/selectn          , ocpp, impulsearch.cpp     , -I dsp -double -selectn))
 
 # me
 $(eval $(call LEG, me/double                    , cpp , impulsearch3.cpp    , -I dsp -double))
@@ -418,6 +425,11 @@ ocpp: leg/ocpp/double \
 	leg/ocpp/double/vec/lv0 \
 	leg/ocpp/double/vec/lv1 \
 	leg/ocpp/double/ftz2
+
+.PHONY: ocpp-lazy
+ocpp-lazy: leg/ocpp/double/lazyselect \
+	leg/ocpp/double/gatequiv \
+	leg/ocpp/double/selectn
 
 $(eval $(call LEG, ocpp/float, ocpp, impulsearch.cpp, -I dsp -single))
 $(eval $(call LEG, ocpp/float/mcd0, ocpp, impulsearch.cpp, -I dsp -single -mcd 0))
