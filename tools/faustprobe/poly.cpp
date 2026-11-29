@@ -376,24 +376,28 @@ Channels PolyProbe::computeLegato(size_t voice, size_t frames, const Channels& i
 }
 
 // mydsp_poly::compute: the host's inputs go to every playing voice.
-Channels PolyProbe::computeWithInputs(const Channels& inputs, size_t frames)
+const Channels& PolyProbe::computeWithInputs(const Channels& inputs, size_t frames)
 {
     // the width of a voice: the effect may change it
-    Channels mixed(fBusOutputs, std::vector<double>(frames, 0.0));
+    fMixed.resize(fBusOutputs);
+    for (std::vector<double>& channel : fMixed) {
+        channel.assign(frames, 0.0);
+    }
     for (size_t i = 0; i < fVoices.size(); i++) {
         int curNote = fStates[i].curNote;
         if (curNote == kFreeVoice) {
             continue;
         }
-        Channels output = curNote == kLegatoVoice ? computeLegato(i, frames, inputs)
-                                                  : fVoices[i].probe->computeRaw(inputs, frames);
-        double level    = mixCheckVoice(output, mixed);
+        // a voice's output is mixed where its probe keeps it, without a copy
+        double level = curNote == kLegatoVoice
+                           ? mixCheckVoice(computeLegato(i, frames, inputs), fMixed)
+                           : mixCheckVoice(fVoices[i].probe->computeInto(inputs, frames), fMixed);
         fStates[i].level = level;
         if (fStates[i].curNote == kReleaseVoice && level < fStopLevel) {
             fStates[i].curNote = kFreeVoice;
         }
     }
-    return fEffect != nullptr ? fEffect->computeRaw(mixed, frames) : mixed;
+    return fEffect != nullptr ? fEffect->computeInto(fMixed, frames) : fMixed;
 }
 
 // See engine.cpp, Probe::renderAt: the same loop over a whole instrument.
@@ -405,6 +409,7 @@ RenderStats PolyProbe::render(const PolyRenderSpec& spec, const FrameCallback& o
     BlockTimer       timer(sampleRate);
 
     std::vector<double> frame(fOutputs, 0.0);
+    Channels            inputs(fInputs);  // resized per block: no allocation once grown
     size_t              written = 0;
     while (written < spec.frames) {
         // The note timing is what a release measurement reads: rounding it to
@@ -422,16 +427,16 @@ RenderStats PolyProbe::render(const PolyRenderSpec& spec, const FrameCallback& o
                     break;
             }
         }
-        size_t   n = nextBlock(spec.schedule, block, spec.frames, written);
-        Channels inputs(fInputs, std::vector<double>(n));
+        size_t n = nextBlock(spec.schedule, block, spec.frames, written);
         for (size_t ch = 0; ch < fInputs; ch++) {
+            inputs[ch].resize(n);
             for (size_t j = 0; j < n; j++) {
                 inputs[ch][j] = spec.input.sample(ch, written + j, sampleRate);
             }
         }
         // the voices, their mix and the effect: what a host's callback runs
         uint64_t started = spec.time ? nowNanos() : 0;
-        Channels output  = computeWithInputs(inputs, n);
+        const Channels& output = computeWithInputs(inputs, n);
         if (spec.time) {
             timer.record(written, n, secondsSince(started));
         }

@@ -1028,32 +1028,52 @@ RenderStats Probe::collect(const RenderSpec& spec, Samples& samples)
     });
 }
 
-// One compute call, its buffers converted from and to doubles.
+// One compute call, its buffers converted from and to doubles. The buffers only grow:
+// a host block after the first allocates nothing.
 template <typename REAL>
-Channels Probe::computeAt(const Channels& inputs, size_t frames)
+const Channels& Probe::computeAt(const Channels& inputs, size_t frames, Buffers<REAL>& buffers)
 {
-    std::vector<std::vector<REAL>> ins(fInputs, std::vector<REAL>(frames));
-    std::vector<std::vector<REAL>> outs(fOutputs, std::vector<REAL>(frames));
-    std::vector<FAUSTFLOAT*>       inputPointers, outputPointers;
+    buffers.ins.resize(fInputs);
+    buffers.outs.resize(fOutputs);
+    fInputPointers.resize(fInputs);
+    fOutputPointers.resize(fOutputs);
     for (size_t ch = 0; ch < fInputs; ch++) {
-        for (size_t i = 0; i < frames; i++) {
-            ins[ch][i] = static_cast<REAL>(inputs[ch][i]);
+        std::vector<REAL>& in = buffers.ins[ch];
+        if (in.size() < frames) {
+            in.resize(frames);
         }
-        inputPointers.push_back(reinterpret_cast<FAUSTFLOAT*>(ins[ch].data()));
+        for (size_t i = 0; i < frames; i++) {
+            in[i] = static_cast<REAL>(inputs[ch][i]);
+        }
+        fInputPointers[ch] = in.data();
     }
-    for (auto& channel : outs) {
-        outputPointers.push_back(reinterpret_cast<FAUSTFLOAT*>(channel.data()));
+    for (size_t ch = 0; ch < fOutputs; ch++) {
+        std::vector<REAL>& out = buffers.outs[ch];
+        if (out.size() < frames) {
+            out.resize(frames);
+        }
+        // zeroed as a fresh buffer was: what the program does not write reads 0
+        std::fill(out.begin(), out.begin() + frames, REAL(0));
+        fOutputPointers[ch] = out.data();
     }
-    fDsp->compute(static_cast<int>(frames), inputPointers.data(), outputPointers.data());
-    Channels result;
-    for (const auto& channel : outs) {
-        result.push_back(std::vector<double>(channel.begin(), channel.end()));
+    fDsp->compute(static_cast<int>(frames), reinterpret_cast<FAUSTFLOAT**>(fInputPointers.data()),
+                  reinterpret_cast<FAUSTFLOAT**>(fOutputPointers.data()));
+    fComputed.resize(fOutputs);
+    for (size_t ch = 0; ch < fOutputs; ch++) {
+        fComputed[ch].assign(buffers.outs[ch].begin(), buffers.outs[ch].begin() + frames);
     }
-    return result;
+    return fComputed;
 }
 
 // See render(): the width decides the buffers.
+const Channels& Probe::computeInto(const Channels& inputs, size_t frames)
+{
+    return isDouble() ? computeAt<double>(inputs, frames, fDoubleBuffers)
+                      : computeAt<float>(inputs, frames, fFloatBuffers);
+}
+
+// See engine.h.
 Channels Probe::computeRaw(const Channels& inputs, size_t frames)
 {
-    return isDouble() ? computeAt<double>(inputs, frames) : computeAt<float>(inputs, frames);
+    return computeInto(inputs, frames);
 }

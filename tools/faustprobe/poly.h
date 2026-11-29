@@ -108,8 +108,8 @@ class PolyProbe {
     // mydsp_poly::keyOn and keyOff.
     void     keyOn(int pitch, int velocity);
     void     keyOff(int pitch);
-    // One host block: the voices, their mix, the effect.
-    Channels computeWithInputs(const Channels& inputs, size_t frames);
+    // One host block: the voices, their mix, the effect. Valid until the next block.
+    const Channels& computeWithInputs(const Channels& inputs, size_t frames);
     // One block of a stolen voice.
     Channels computeLegato(size_t voice, size_t frames, const Channels& inputs);
     // The zone writes of a note.
@@ -127,6 +127,7 @@ class PolyProbe {
     size_t                  fOutputs    = 0;  // of the instrument
     std::vector<std::string> fWarnings;
     int                     fSampleRate;
+    Channels                fMixed;  // the voices' mix, kept from block to block
 };
 
 #endif
