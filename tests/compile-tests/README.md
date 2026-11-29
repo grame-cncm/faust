@@ -564,7 +564,9 @@ compile a region.
 
 It checks `framed(n, m, C)` in the same way: `n` inputs and `m` outputs for
 a body of `k*n` inputs and `k*m` outputs, a body of other arities refused,
-`framed(n, m, C)` being `C` itself when `k` is 1, and the reserved word.
+`framed(n, m, C)` being `C` itself when `k` is 1, and the reserved word. A
+framed circuit is propagated, and refused as an `ondemand` is by the default
+backend.
 
 ```sh
 python3 tests/compile-tests/clock-regions.py --faust build/bin/faust
@@ -586,6 +588,15 @@ clock that reads the past), a long delay, a recursion through the boundary, the
 same circuit under two clocks, a button as a demand. The samples are computed by
 blocks of several sizes, the state being kept from a call to the next. Needs a
 C++ compiler (`--cxx`, `g++` by default).
+
+Six programs check `framed(n, m, C)`: `C` receives, once per frame of `k`
+instants, the `k` samples of each input, and its `k` results per output are
+unrolled over the `k` instants that follow, a latency of `k - 1`. The
+propagation writes it by its definition: the sample `j` of an input `x` is
+`x@(k-1-j)` seen from the clock of the frames, and an output is, at the instant
+`t`, the exit of the result `(t + 1) mod k`. The programs are frames given back
+as they are, frames reversed, two inputs, a state in the body (it runs once per
+frame), frames in an `ondemand`, and an `ondemand` in the body of a frame.
 
 ```sh
 python3 tests/compile-tests/clock-code.py --faust build/bin/faust

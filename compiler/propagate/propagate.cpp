@@ -845,10 +845,63 @@ static siglist realPropagate(Tree clk, Tree slotenv, Tree path, Tree box, const 
         throw faustexception(error.str());
 
     } else if (isBoxFramed(box, t1, t2, t3)) {
-        stringstream error;
-        error << "ERROR : 'framed' is not supported yet : a framed circuit is parsed, "
-              << "typed and drawn, but not compiled" << endl;
-        throw faustexception(error.str());
+        // The rule of the frames. framed(n, m, C) gives to C, once per frame of k instants,
+        // the k samples of each input, and unrolls the k results of each output over the k
+        // instants that follow : a latency of k - 1. The clock of C is the current clock
+        // extended by the cadence of the frames, 1 at the last instant of each frame.
+        // Its two operations are written here by their definition :
+        //  - the sample j of an input x is Delay(k, x, k-1-j), seen from the clock of C ;
+        //  - an output is, at the instant t, the exit of the result j = (t + 1) mod k.
+        int n, m, ins, outs;
+        const bool sizes = isBoxInt(t1, &n) && isBoxInt(t2, &m);
+        faustassert(sizes);
+        getBoxType(t3, &ins, &outs);
+        const int k = ins / n;
+        faustassert(k >= 2 && (int)lsig.size() == n && outs == k * m);
+
+        // the phase, (t + 1) mod k at the instant t of the current clock : (+(1) : %(k)) ~ _
+        Tree    one    = boxInt(1);
+        Tree    size   = boxInt(k);
+        Tree    add    = boxPrim2(sigAdd);
+        Tree    rem    = boxPrim2(sigRem);
+        Tree    wire   = boxWire();
+        Tree    plus1  = boxPar(wire, one);
+        Tree    modk   = boxPar(wire, size);
+        Tree    tail   = boxSeq(modk, rem);
+        Tree    count  = boxSeq(add, tail);
+        Tree    step   = boxSeq(plus1, count);
+        Tree    cycle  = boxRec(step, wire);
+        siglist ph     = propagate(clk, slotenv, path, cycle, siglist());
+        Tree    phase  = ph[0];
+        Tree    zero   = sigInt(0);
+        Tree    r      = sigEQ(phase, zero);
+        Tree    c      = clkDerive(clk, r);
+
+        siglist frame;
+        for (Tree x : lsig) {
+            for (int j = 0; j < k; j++) {
+                const int d = k - 1 - j;
+                if (d == 0) {
+                    frame.push_back(x);
+                } else {
+                    Tree amount = sigInt(d);
+                    frame.push_back(sigDelay(clk, x, amount));
+                }
+            }
+        }
+        siglist ys = propagate(c, slotenv, path, t3, frame);
+        siglist braided(m);
+        for (int b = 0; b < m; b++) {
+            Tree res = sigUp(c, ys[b * k + k - 1]);
+            for (int j = k - 2; j >= 0; j--) {
+                Tree up = sigUp(c, ys[b * k + j]);
+                Tree jj = sigInt(j);
+                Tree is = sigEQ(phase, jj);
+                res     = sigSelect2(is, res, up);
+            }
+            braided[b] = res;
+        }
+        return braided;
 
     } else if (isBoxRoute(box, t1, t2, t3)) {
         int         ins, outs;

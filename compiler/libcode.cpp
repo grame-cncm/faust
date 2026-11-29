@@ -1282,9 +1282,9 @@ static void generateCode(Tree signals, int numInputs, int numOutputs, bool gener
         typeAnnotation(L1, true);
         checkCadences(L1);
         if (gGlobal->gOutputLang != "ocpp") {
-            throw faustexception("ERROR : 'ondemand' is not compiled yet by this backend : its signals are "
-                                 "propagated, in normal form and typed, but only the scalar code of "
-                                 "-lang ocpp knows the clock regions\n");
+            throw faustexception("ERROR : a clock region ('ondemand', 'framed') is not compiled yet by this "
+                                 "backend : its signals are propagated, in normal form and typed, but "
+                                 "only the scalar code of -lang ocpp knows the clock regions\n");
         }
     }
 

@@ -29,7 +29,10 @@ import tempfile
 REGIONS = ("ondemand", "upsampling", "downsampling")
 NOT_YET = "is not supported yet"
 # ondemand is propagated, and refused by the code generation ; the others by the propagation
-REFUSAL = {"ondemand": "is not compiled yet", "upsampling": NOT_YET, "downsampling": NOT_YET}
+# ondemand and framed are propagated, and refused by the default backend, -lang cpp ;
+# upsampling and downsampling are refused by the propagation
+NOT_BACKEND = "is not compiled yet by this backend"
+REFUSAL = {"ondemand": NOT_BACKEND, "upsampling": "'upsampling' " + NOT_YET, "downsampling": "'downsampling' " + NOT_YET}
 LABEL = re.compile(r'<text [^>]*>([^<]*)</text>')
 
 
@@ -75,7 +78,7 @@ def main():
             good = run(faust, [], f"process = ((_ > 0),_,_) : {region}(+) : _;", fresh(f"{region}-good"))
             bad = run(faust, [], f"process = (_,_) : {region}(+);", fresh(f"{region}-bad"))
             errors = []
-            if good.returncode == 0 or f"'{region}' {REFUSAL[region]}" not in good.stderr:
+            if good.returncode == 0 or REFUSAL[region] not in good.stderr:
                 errors.append(f"3 inputs, 1 output : expected the refusal of the region, got "
                               f"{good.stderr.strip()[:120]!r}")
             if "outputs [2] of A must be equal to the number of inputs [3] of B" not in bad.stderr:
@@ -97,8 +100,8 @@ def main():
                   fresh("framed-two"))
         errors = []
         for name, r in (("1 input, 1 output", good), ("2 inputs, 1 output", two)):
-            if r.returncode == 0 or f"'framed' {NOT_YET}" not in r.stderr:
-                errors.append(f"{name} : expected the refusal of the propagation, got {r.stderr.strip()[:120]!r}")
+            if r.returncode == 0 or NOT_BACKEND not in r.stderr:
+                errors.append(f"{name} : expected the refusal of the default backend, got {r.stderr.strip()[:120]!r}")
         if "outputs [2] of A must be equal to the number of inputs [1] of B" not in bad.stderr:
             errors.append(f"2 signals into the framed circuit : expected 1 input, got {bad.stderr.strip()[:160]!r}")
         if "B = framed(1,1," not in bad.stderr:

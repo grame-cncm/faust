@@ -66,7 +66,7 @@ INTERVALS = [
     ("process = ondemand(-3);", "[-3, 0]"),
 ]
 
-NOT_COMPILED = "'ondemand' is not compiled yet"
+NOT_COMPILED = "is not compiled yet by this backend"
 
 
 def run(faust, options, program, cwd, env=None):
@@ -164,7 +164,7 @@ def main():
             if r.returncode == 0 or NOT_COMPILED not in r.stderr:
                 errors.append(f"{' '.join(options)} : expected the refusal of the backend, got {r.stderr.strip()[:120]!r}")
         r = run(faust, ["-lang", "ocpp", "-vec"], program, fresh())
-        if r.returncode == 0 or "'ondemand' is compiled in scalar mode only" not in r.stderr:
+        if r.returncode == 0 or "is compiled in scalar mode only" not in r.stderr:
             errors.append(f"-lang ocpp -vec : expected the refusal of the vector mode, got {r.stderr.strip()[:120]!r}")
         verdict("code generation", errors, "a region is compiled by -lang ocpp in scalar mode, refused elsewhere")
 

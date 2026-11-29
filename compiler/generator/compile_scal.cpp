@@ -6338,8 +6338,8 @@ void ScalarCompiler::compileMultiSignalAux(Tree L)
     buildZones(L);
     if (fZones && (gGlobal->gLoopSplit || gGlobal->gVectorSwitch || gGlobal->gSchedulerSwitch ||
                    gGlobal->gOpenMPSwitch)) {
-        throw faustexception("ERROR : 'ondemand' is compiled in scalar mode only : the vector modes do not "
-                             "know the clock regions yet\n");
+        throw faustexception("ERROR : a clock region ('ondemand', 'framed') is compiled in scalar mode only : "
+                             "the vector modes do not know the clock regions yet\n");
     }
     censusAdjacentReads(L);
     censusProjectionReads(fFamRoot != nullptr ? fFamRoot : L);
