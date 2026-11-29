@@ -510,12 +510,36 @@ struct LoopVariableRenamer : public BasicCloneVisitor {
     }
 };
 
+/*
+ Give fresh names to the stack variables a block declares, and to their accesses. A variable
+ the block reads without declaring it keeps its name.
+ */
+struct StackVariableRenamer : public BasicCloneVisitor {
+    std::map<std::string, std::string> fStackMap;
+
+    virtual StatementInst* visit(DeclareVarInst* inst)
+    {
+        if (dynamic_cast<NamedAddress*>(inst->fAddress) && (inst->getAccess() & Address::kStack)) {
+            std::string name = inst->getName();
+            fStackMap[name]  = gGlobal->getFreshID(name + "_in");
+        }
+        return BasicCloneVisitor::visit(inst);
+    }
+
+    virtual Address* visit(NamedAddress* address)
+    {
+        auto it = fStackMap.find(address->getName());
+        if ((address->fAccess & Address::kStack) && it != fStackMap.end()) {
+            return IB::genNamedAddress(it->second, address->fAccess);
+        } else {
+            return BasicCloneVisitor::visit(address);
+        }
+    }
+};
+
 // ===============
 // Inlining tools
 // ===============
-
-// TODO: stack variables should be renamed since inlining the same function several times will
-// create variables name clash
 
 struct FunctionInliner {
     std::map<std::string, std::string> fVarTable;
@@ -538,6 +562,11 @@ struct FunctionCallInliner : public BasicCloneVisitor {
             FunctionInliner inliner;
             BlockInst*      inlined = inliner.ReplaceParametersByArgs(
                 fFunction->fCode, fFunction->fType->fArgsTypes, fun_call->fArgs, fun_call->fMethod);
+            // Each copy of the function declares its stack variables under names of its own:
+            // the 'fill' of a generator that fills two tables is inlined twice in one block, and
+            // a backend without scopes (the interpreter, whose variables are all fields) would
+            // see the same variable declared twice
+            inlined = StackVariableRenamer().getCode(inlined);
 
             // Get return value and remove it from the block
             ValueInst* res = inlined->getReturnValue();
