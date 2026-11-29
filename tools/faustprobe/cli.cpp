@@ -28,7 +28,7 @@ Program:
                                instead of FILE's process (repeatable: the outputs
                                side by side). FILE may be a .lib
   -I, --import-dir DIR         Add a Faust library import directory (repeatable)
-  --opt-level N                LLVM optimisation level, -1 is the highest [default: 0]
+  --opt-level N                LLVM optimisation level, -1 is the highest [default: -1]
 
 Render:
   --sr HZ                      Sample rate [default: 44100]
