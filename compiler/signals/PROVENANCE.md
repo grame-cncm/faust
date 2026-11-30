@@ -17,7 +17,9 @@ copy was taken from, and changes with every copy.
 This prototype of the clock calculus changes the copy in place ; the changes are to be
 brought back to the library when the calculus is settled.
 
-- `sigclock.hh` and `sigclock.cpp` are new : the clocks as trees, with their own signature.
+- `sigclock.hh` and `sigclock.cpp` are new : the clocks as trees, with their own signature. A
+  derived clock carries its occurrence, the place it is the clock of ; `Clock<T>`
+  (`FaustAlgebra/Clock.hh`) carries the occurrences beside the cadences, uninterpreted.
 - `sigclockrules.hh` and `sigclockrules.cpp` are new : the clock rules, that verify the
   clocks of a list of signals (`checkClockRules`).
 - `Up`, the exit of a clock region, and `Braid` and `Unbraid`, the exit and the entry of a

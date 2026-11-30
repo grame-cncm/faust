@@ -41,24 +41,37 @@
  */
 template <typename T>
 class Clock {
-    std::vector<T> fCadences;  ///< from this clock up to the root clock, excluded
+    std::vector<T>   fCadences;     ///< from this clock up to the root clock, excluded
+    std::vector<int> fOccurrences;  ///< the occurrence of each of these clocks, 0 for none
 
    public:
     /// The root clock
     Clock() = default;
 
-    /// The clock whose cadences, from itself up to the root clock, are given
-    explicit Clock(std::vector<T> cadences) : fCadences(std::move(cadences)) {}
+    /// The clock whose cadences, from itself up to the root clock, are given, with their
+    /// occurrences (none when they are not given). The occurrence of a clock names the place
+    /// that it is the clock of, the application of a region to its inputs : two regions of
+    /// the same parent and of the same cadence have the same instants, and two clocks. It is
+    /// not interpreted : every algebra carries it as it is.
+    explicit Clock(std::vector<T> cadences, std::vector<int> occurrences = {})
+        : fCadences(std::move(cadences)), fOccurrences(std::move(occurrences))
+    {
+        fOccurrences.resize(fCadences.size(), 0);
+    }
 
-    /// The clock of parent p and of cadence r. A cadence that is the constant 1 gives p
-    /// itself : this law is applied where the cadences are known, on the trees, not here.
-    static Clock derive(const Clock& p, const T& r)
+    /// The clock of parent p, of cadence r and of occurrence o. A cadence that is the constant
+    /// 1 gives p itself : this law is applied where the cadences are known, on the trees.
+    static Clock derive(const Clock& p, const T& r, int o = 0)
     {
         std::vector<T> cadences;
         cadences.reserve(p.fCadences.size() + 1);
         cadences.push_back(r);
         cadences.insert(cadences.end(), p.fCadences.begin(), p.fCadences.end());
-        return Clock(std::move(cadences));
+        std::vector<int> occurrences;
+        occurrences.reserve(p.fOccurrences.size() + 1);
+        occurrences.push_back(o);
+        occurrences.insert(occurrences.end(), p.fOccurrences.begin(), p.fOccurrences.end());
+        return Clock(std::move(cadences), std::move(occurrences));
     }
 
     bool isRoot() const { return fCadences.empty(); }
@@ -75,9 +88,13 @@ class Clock {
         if (isRoot()) {
             return *this;
         }
-        return Clock(std::vector<T>(fCadences.begin() + 1, fCadences.end()));
+        return Clock(std::vector<T>(fCadences.begin() + 1, fCadences.end()),
+                     std::vector<int>(fOccurrences.begin() + 1, fOccurrences.end()));
     }
 
     /// The cadences, from this clock up to the root clock, excluded
     const std::vector<T>& cadences() const { return fCadences; }
+
+    /// The occurrences, in the order of the cadences
+    const std::vector<int>& occurrences() const { return fOccurrences; }
 };

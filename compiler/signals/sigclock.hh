@@ -47,9 +47,15 @@ void initClockSymbols();
 SIGS_API Tree clkRoot();
 SIGS_API bool isClkRoot(Tree c);
 
-/// The clock of parent p and of cadence r ; p itself when r is the constant 1
-SIGS_API Tree clkDerive(Tree p, Tree r);
+/// The clock of parent p, of cadence r and of occurrence o ; p itself when r is the constant
+/// 1. The occurrence names the place that the clock is the clock of, the application of a
+/// region to its inputs : two regions of the same parent and of the same cadence have the
+/// same instants, and two clocks. 0 for a clock that names no place (the clock of the
+/// samples, a clock built for a law).
+SIGS_API Tree clkDerive(Tree p, Tree r, int occurrence = 0);
 SIGS_API bool isClkDerive(Tree c, Tree& p, Tree& r);
+/// The occurrence of a clock, 0 for the root clock and for a clock without occurrence
+SIGS_API int clkOccurrence(Tree c);
 
 /// A clock : the root clock or a derived one
 SIGS_API bool isClock(Tree c);

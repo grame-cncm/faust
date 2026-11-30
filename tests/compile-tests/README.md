@@ -609,11 +609,12 @@ sample out of `N`. The programs are a state in an upsampling, a signal of the
 outside delayed in it, a downsampling, the sampling rate that each one sees
 (`N` times the rate of the run, and the rate divided by `N`), an `ondemand` in an
 upsampling and the reverse, a downsampling in an upsampling, and two loops for
-one upsampling, with a filter of the parent between them, and a signal that two
-such loops both read: the two regions having the same clock, the same expression
-written in both is one signal, whose value at each sub-instant is kept in an
-array by its loop and read there by the other. The past of such a signal, read
-by the other loop, is refused: its delay line advances in its own loop.
+two upsamplings of the same factor with a filter of the parent between them.
+The clock of a region is the clock of its occurrence: two regions of the same
+cadence have the same instants and two clocks, and each one computes its own
+signals, the same expression written in both included. Two programs check
+it: a ramp written in both regions, and the past of that ramp read in the second
+one; their values are those of the semantics, that one ramp would give.
 
 ```sh
 python3 tests/compile-tests/clock-code.py --faust build/bin/faust
@@ -629,7 +630,10 @@ that makes no region (`ondemand(C)(1)` is compiled as `C`, the same code), and
 the content of a table computed outside the region. It reads the normal form
 (`-norm`), where an operation written on another clock than the clock of the
 samples `S` shows its clock, and compares it with the trees of the reference
-interpreter of the clock calculus. The scalar code of `-lang ocpp` compiles a
+interpreter of the clock calculus. The clock of a region shows its occurrence,
+`S.(h)#1`: the application of the region to its inputs, numbered in the order of
+the propagation. Two regions of one cadence have two clocks; one region applied
+twice to the same inputs is one computation. The scalar code of `-lang ocpp` compiles a
 region; the other backends, and the vector modes, refuse it with a message that
 names `ondemand`.
 

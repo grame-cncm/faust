@@ -100,7 +100,6 @@ class ScalarCompiler : public Compiler {
     std::set<std::string>              fGuardsDeclared;    // the guards that are declared
     std::set<std::string>              fGuardsEmitted;     // the guards that are computed : block and guard
     std::map<Tree, std::string, treeorder> fLoopHeaders;   // the zone of a subdivision -> the header of its loop
-    std::map<std::pair<Tree, Tree>, std::string> fLoopVars; // (clock, zone that contains it) -> the variable of its loops
     std::vector<std::string>           fOpenLoops;         // the loops whose statements are being emitted
     std::map<std::string, size_t>      fLoopStart;         // a loop -> its first statement
     std::map<std::string, std::vector<Statement>> fLoopPost;  // a loop -> what ends each of its iterations
@@ -299,9 +298,6 @@ class ScalarCompiler : public Compiler {
     std::string generateUp(Tree sig, Tree y);
     std::string generateExit(Tree up);
     std::string generateEntry(Tree key);
-    std::string generateCarry(Tree sig, const std::string& code);
-    std::string loopVariable(Tree zone);
-    void        checkLineReader(Tree reader, Tree line);
     std::string guardedValue(Tree sig, const std::string& exp);
 
     // code generation

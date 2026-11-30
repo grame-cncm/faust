@@ -28,36 +28,38 @@ import subprocess
 import sys
 import tempfile
 
-# program -> its process in normal form. The demand of each region is a comparison, an
+# program -> its process in normal form. Each clock of a region shows its occurrence, #n :
+# the application of a region to its inputs, numbered in the order of the propagation. The
+# demand of each region is a comparison, an
 # integer in [0, 1] that the rule of the region leaves as it is : a demand that is a real
 # signal is converted, and the conversion of an audio input is long to read.
 NORMAL_FORMS = [
     # the exit of a region ; an input is seen from the region without any operation
-    ("process = ondemand(_)(_ > 0);", "Up(S.(IN[0]>0.0f), IN[1])"),
+    ("process = ondemand(_)(_ > 0);", "Up(S.(IN[0]>0.0f)#1, IN[1])"),
     # a delay written in the region counts on the clock of the region
-    ("process = ondemand(_')(_ > 0);", "Up(S.(IN[0]>0.0f), Delay(S.(IN[0]>0.0f), IN[1], 1))"),
-    ("process = ondemand(@(2))(_ > 0);", "Up(S.(IN[0]>0.0f), Delay(S.(IN[0]>0.0f), IN[1], 2))"),
+    ("process = ondemand(_')(_ > 0);", "Up(S.(IN[0]>0.0f)#1, Delay(S.(IN[0]>0.0f)#1, IN[1], 1))"),
+    ("process = ondemand(@(2))(_ > 0);", "Up(S.(IN[0]>0.0f)#1, Delay(S.(IN[0]>0.0f)#1, IN[1], 2))"),
     # a recursion written in the region closes its loop on the clock of the region
-    ("process = ondemand(+(1)~_)(_ > 0);", "Up(S.(IN[0]>0.0f), IIR[S.(IN[0]>0.0f)](1; 1))"),
-    ("process = ondemand(+ ~ *(0.5))(_ > 0);", "Up(S.(IN[0]>0.0f), IIR[S.(IN[0]>0.0f)](IN[1]; 0.5f))"),
+    ("process = ondemand(+(1)~_)(_ > 0);", "Up(S.(IN[0]>0.0f)#1, IIR[S.(IN[0]>0.0f)#1](1; 1))"),
+    ("process = ondemand(+ ~ *(0.5))(_ > 0);", "Up(S.(IN[0]>0.0f)#1, IIR[S.(IN[0]>0.0f)#1](IN[1]; 0.5f))"),
     # the taps of a FIR are gathered on the clock of their delays
-    ("process = ondemand(_ <: @(1), @(2) :> _)(_ > 0);", "Up(S.(IN[0]>0.0f), FIR[S.(IN[0]>0.0f)](IN[1]; 0.0f, 1.0f, 1.0f))"),
+    ("process = ondemand(_ <: @(1), @(2) :> _)(_ > 0);", "Up(S.(IN[0]>0.0f)#1, FIR[S.(IN[0]>0.0f)#1](IN[1]; 0.0f, 1.0f, 1.0f))"),
     # the same circuit under two clocks : two computations
-    ("ramp = +(1)~_; process = ramp, ondemand(ramp)(_ > 0);", "IIR(1; 1), Up(S.(IN[0]>0.0f), IIR[S.(IN[0]>0.0f)](1; 1))"),
+    ("ramp = +(1)~_; process = ramp, ondemand(ramp)(_ > 0);", "IIR(1; 1), Up(S.(IN[0]>0.0f)#1, IIR[S.(IN[0]>0.0f)#1](1; 1))"),
     # a region in a region : the clock of the inner one derives from the clock of the outer one
-    ("process = ondemand(ondemand(_)(_ > 0))(_ > 0);", "Up(S.(IN[0]>0.0f), Up(S.(IN[0]>0.0f).(IN[1]>0.0f), IN[2]))"),
+    ("process = ondemand(ondemand(_)(_ > 0))(_ > 0);", "Up(S.(IN[0]>0.0f)#1, Up(S.(IN[0]>0.0f)#1.(IN[1]>0.0f)#2, IN[2]))"),
     # a constant comes out of a region as 0, then itself
-    ("process = ondemand(1)(_ > 0);", "Up(S.(IN[0]>0.0f), 1)"),
+    ("process = ondemand(1)(_ > 0);", "Up(S.(IN[0]>0.0f)#1, 1)"),
     # the cadence 1 is neutral : no region, no exit
     ("process = ondemand(_)(1);", "IN[0]"),
     ("process = ondemand(_')(1);", "IN[0]'"),
     # the content of a table read in a region is computed outside the region : the
     # recursion of its generator is not on the clock of the region
-    ("process = ondemand(rdtable(8, +(1)~_, 3))(_ > 0);", "Up(S.(IN[0]>0.0f), sigRDTbl(WRTbl2p(8, sigGen(IIR(1; 1))), 3))"),
+    ("process = ondemand(rdtable(8, +(1)~_, 3))(_ > 0);", "Up(S.(IN[0]>0.0f)#1, sigRDTbl(WRTbl2p(8, sigGen(IIR(1; 1))), 3))"),
 ]
 
 # program -> the definition of its recursive group : a recursion through the boundary
-THROUGH = ("process(h) = y letrec { 'y = ondemand(+(1))(h > 0, y); };", "R0 = Up(S.(IN[0]>0.0f), 1+R0');")
+THROUGH = ("process(h) = y letrec { 'y = ondemand(+(1))(h > 0, y); };", "R0 = Up(S.(IN[0]>0.0f)#1, 1+R0');")
 
 # program -> the interval of its output : what a region brings out is united with 0
 INTERVALS = [
@@ -208,7 +210,7 @@ def main():
         errors = []
         for program, expected in (("process = ondemand(_')(_ <: ==);", "IN[1]'"),
                                   ("process = ondemand(ondemand(_')(_ <: ==))(_ > 0);",
-                                   "Up(S.(IN[0]>0.0f), Delay(S.(IN[0]>0.0f), IN[2], 1))")):
+                                   "Up(S.(IN[0]>0.0f)#1, Delay(S.(IN[0]>0.0f)#1, IN[2], 1))")):
             out = run(faust, ["-norm"], program, fresh())
             got, _ = equation(out.stdout, "process")
             if got != f"({expected})":
@@ -220,11 +222,25 @@ def main():
         out = run(faust, ["-norm"], "process = framed(1, 1, (_,_));", fresh())
         got, _ = equation(out.stdout, "process")
         phase  = next((l.split("//")[0].strip() for l in out.stdout.splitlines() if l.startswith("R0 = ")), "")
-        expected = "(Braid(S.(R0==0), R0; Unbraid(S.(R0==0), IN[0], 0, 2),Unbraid(S.(R0==0), IN[0], 1, 2)))"
+        expected = "(Braid(S.(R0==0)#1, R0; Unbraid(S.(R0==0)#1, IN[0], 0, 2),Unbraid(S.(R0==0)#1, IN[0], 1, 2)))"
         errors = []
         if got != expected or phase != "R0 = (1+R0')%2;":
             errors.append(f"expected {expected} with R0 = (1+R0')%2;, got {got!r} with {phase!r}")
         verdict("frames", errors, "the entries and the exit of a frame are on the clock of the frames")
+
+        # Two regions of the same cadence have the same instants and two clocks : the clock of
+        # a region names its place, the application of the region to its inputs. The same
+        # region applied twice to the same inputs is one computation, as any expression.
+        errors = []
+        for program, expected in (("process = _ > 0 <: ondemand(+(1)~_), ondemand(+(2)~_);",
+                                   "Up(S.(IN[0]>0.0f)#1, IIR[S.(IN[0]>0.0f)#1](1; 1)), Up(S.(IN[0]>0.0f)#2, IIR[S.(IN[0]>0.0f)#2](2; 1))"),
+                                  ("D = ondemand(+(1)~_); process = _ > 0 <: D, D;",
+                                   "E0, E0")):  # one signal, printed once
+            out = run(faust, ["-norm"], program, fresh())
+            got, _ = equation(out.stdout, "process")
+            if got != f"({expected})":
+                errors.append(f"{program} : expected ({expected}), got {got!r}")
+        verdict("occurrences", errors, "two regions of one cadence have two clocks, one region applied twice has one")
 
         # (clk) : the demand of an ondemand is a signal in [0, 1], an integer or a real signal
         # that the rule of the region converts to an integer. The proof is read on the type
@@ -243,9 +259,9 @@ def main():
                     or why not in r.stderr):
                 errors.append(f"{demand} : expected a refusal ({why}), got {r.stderr.strip()[:200]!r}")
         # a real demand is converted : 1.0 is the cadence 1, that makes no region, and 0.5 is 0
-        for demand, expected in (("1.0", "IN[0]'"), ("0.5", "Up(S.(0), Delay(S.(0), IN[0], 1))"),
-                                 ('button("a")', 'Up(S.(int(float(button("a")>0.0f))), '
-                                                 'Delay(S.(int(float(button("a")>0.0f))), IN[0], 1))')):
+        for demand, expected in (("1.0", "IN[0]'"), ("0.5", "Up(S.(0)#1, Delay(S.(0)#1, IN[0], 1))"),
+                                 ('button("a")', 'Up(S.(int(float(button("a")>0.0f)))#1, '
+                                                 'Delay(S.(int(float(button("a")>0.0f)))#1, IN[0], 1))')):
             out = run(faust, ["-norm"], f"process = ondemand(_')({demand});", fresh())
             got, _ = equation(out.stdout, "process")
             if got != f"({expected})":

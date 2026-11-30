@@ -54,7 +54,8 @@ Tree SignalIdentity::selfClock(Tree clk)
     Tree p, r;
     if (isClkDerive(clk, p, r)) {
         Tree p2 = selfClock(p);
-        return clkDerive(p2, self(r));
+        Tree r2 = self(r);
+        return clkDerive(p2, r2, clkOccurrence(clk));
     }
     return clk;
 }

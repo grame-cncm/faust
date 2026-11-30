@@ -40,13 +40,13 @@
  * The zones are nested as the clocks are : a zone of the clock p.h is in a zone of p. The
  * zone of the clock of the samples is the body of the loop over the samples.
  *
- * A clock has one zone, unless a computation must, in one instant, leave the zone, go
- * through a computation of the parent and come back : a detour. The rank of a signal in a
- * clock c is the number of detours needed to compute it, the largest number of exits
- * Up(c, .) crossed by a path of immediate dependencies that leads to it. It is defined for
- * every signal, of the clock c or not : the detour is carried by the signals of the parent.
- * The zone of a signal is given by its clock and by its ranks, in that clock and in each
- * of its ancestors.
+ * The clock of a region is the clock of its occurrence, the region applied to its inputs
+ * (sigclock.hh) : two regions of the same cadence have two clocks. A path of immediate
+ * dependencies cannot leave a clock and come back to it in the same instant, the inputs of
+ * the region would depend on its own exit : a clock has one zone. The rank of a signal in a
+ * clock c, the largest number of exits Up(c, .) crossed by a path that leads to it, is
+ * computed as a check : it is 0 for every signal of c, and a rank is an internal error.
+ * The zone of a signal is its clock, nested in the zones of the ancestors of its clock.
  *
  * The exit Up(c, y) of a region is a signal of the parent of c : its readers find it in a
  * variable, and it may have a delay line of its own, on the clock of the parent. The
@@ -124,12 +124,7 @@ class Zones {
     static bool isZone(Tree t);
     static Tree zoneClock(Tree zone);
     static Tree zoneParent(Tree zone);
-    static int  zoneRank(Tree zone);
 
-    /// true for a signal of the loop of a subdivision that another loop of the same clock
-    /// reads, at the same sub-instant : its value at each sub-instant is kept (known once
-    /// order() is computed)
-    bool carried(Tree sig) const { return fCarried.count(sig) > 0; }
 
    private:
     const digraph<Tree>&                    fGraph;
@@ -137,7 +132,6 @@ class Zones {
     std::map<std::pair<Tree, Tree>, int>    fRanks;         ///< (node, clock) -> rank, -1 while it is computed
     std::map<std::pair<Tree, Tree>, int>    fExitRanks;     ///< (exit key, its clock) -> the rank where it is assigned
     std::unordered_map<Tree, Tree>          fZones;         ///< the zone of each signal
-    std::set<Tree>                          fCarried;       ///< the signals read by a later loop of their clock
     bool                                    fHasRegions = false;
 
     /// What a node needs in the instant where it is executed : its immediate dependencies,

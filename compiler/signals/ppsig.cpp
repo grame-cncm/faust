@@ -173,7 +173,10 @@ static string clockText(Tree clk, const std::function<string(Tree)>& text)
         return "S";
     }
     if (isClkDerive(clk, p, r)) {
-        return clockText(p, text) + ".(" + text(r) + ")";
+        // the occurrence, when the clock has one, names the place : two regions of the same
+        // cadence have two clocks
+        const int o = clkOccurrence(clk);
+        return clockText(p, text) + ".(" + text(r) + ")" + (o != 0 ? "#" + std::to_string(o) : "");
     }
     return "ROOT";
 }

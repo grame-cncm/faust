@@ -788,7 +788,7 @@ class AffineOps : public Base {
         for (const AffItv& r : clk.cadences()) {
             cadences.push_back(hull(r));
         }
-        return Clock<interval>(std::move(cadences));
+        return Clock<interval>(std::move(cadences), clk.occurrences());
     }
 
     AffItv Mem(const Clock<AffItv>&, const AffItv& x) const override

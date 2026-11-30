@@ -70,7 +70,7 @@ class SIGS_API TransformAlgebra : public SignalDispatch<XSig> {
         for (const XSig& r : clk.cadences()) {
             cadences.push_back(r.out);
         }
-        return Clock<Tree>(std::move(cadences));
+        return Clock<Tree>(std::move(cadences), clk.occurrences());
     }
 
     //--- transform-level applications (carry their original node) ---------------------

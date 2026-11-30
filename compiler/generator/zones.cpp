@@ -181,13 +181,6 @@ Tree Zones::zoneClock(Tree zone)
     return c;
 }
 
-int Zones::zoneRank(Tree zone)
-{
-    Tree c, r, p;
-    faustassert(isTree(zone, zoneSym(), c, r, p));
-    return tree2int(r);
-}
-
 Tree Zones::zoneParent(Tree zone)
 {
     Tree c, r, p;
@@ -313,6 +306,18 @@ Tree Zones::zoneOf(Tree sig)
         if (e != fExitRanks.end()) {
             k = e->second;
         }
+        if (k != 0) {
+            // The clock of a region is the clock of its occurrence, the region applied to its
+            // inputs : a path cannot leave it and come back in the same instant, the inputs of
+            // the region would depend on its own exit. A rank is a defect of the compiler.
+            stringstream text;
+            text << ppsig(sig, MAX_ERROR_SIZE);
+            stringstream error;
+            error << "ERROR : internal, a path leaves a clock region and comes back to it in the same "
+                     "instant : "
+                  << text.str() << endl;
+            throw faustexception(error.str());
+        }
         Tree rk = tree(k);
         zone    = tree(zoneSym(), a, rk, zone);
     }
@@ -347,25 +352,6 @@ vector<Tree> Zones::order()
     // them both, between what stands for each of them there : itself or a zone
     auto link = [&](Tree n, Tree d) {
         Tree a = zoneOf(n), b = zoneOf(d);
-        // Two zones of one subdivision are two successive loops : the second one cannot read
-        // a signal of the first where it was computed, the first loop being over. The signal
-        // is carried : its value at each sub-instant is kept, for the loops that follow.
-        if (a != b && !isNil(a) && !isNil(b) && zoneClock(a) == zoneClock(b)) {
-            int cadence;
-            if (isSigInt(clkCadence(zoneClock(a)), &cadence) && cadence >= 2) {
-                Tree up, eclk, ephase, ex;
-                if (zoneParent(a) == zoneParent(b) && !isExitKey(d, up) && !isEntryKey(d, eclk, ephase, ex)) {
-                    fCarried.insert(d);
-                } else {
-                    // (the two loops are not in the same instant of an outer subdivision)
-                    stringstream error;
-                    error << "ERROR : a signal of an 'upsampling' is read by another loop of the same clock, "
-                             "in another zone of an outer region, which is not compiled yet : "
-                          << ppsig(d, MAX_ERROR_SIZE) << endl;
-                    throw faustexception(error.str());
-                }
-            }
-        }
         Tree ra = n, rb = d;
         int  da = depth(a), db = depth(b);
         while (da > db) {

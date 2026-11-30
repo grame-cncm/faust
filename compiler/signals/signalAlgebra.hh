@@ -139,13 +139,15 @@ class SignalDispatch : public FaustAlgebra<V> {
     /// evaluator gives the value of each cadence, from the clock up to the root clock.
     static Clock<V> clockOf(Tree clk, FixPointEvaluator<V>& ev)
     {
-        std::vector<V> cadences;
-        Tree           p, r;
+        std::vector<V>   cadences;
+        std::vector<int> occurrences;
+        Tree             p, r;
         while (isClkDerive(clk, p, r)) {
             cadences.push_back(ev.eval(r));
+            occurrences.push_back(clkOccurrence(clk));
             clk = p;
         }
-        return Clock<V>(std::move(cadences));
+        return Clock<V>(std::move(cadences), std::move(occurrences));
     }
 
     //----------------------------------------------------------------------------------

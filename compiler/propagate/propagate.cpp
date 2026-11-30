@@ -172,9 +172,20 @@ static PropagateMemo gPropagateMemo;
 // global::~global), never between two calls of boxPropagateSig : the evaluator calls it to
 // fold a pattern argument to a number, and an argument that grows by one node at every
 // level of a recursion would otherwise be propagated again in full at every level.
+// The occurrences of the regions of the compilation : a region applied to its inputs,
+// propagated once (the memo gives the same signals, and the same clock, to the same
+// application), is numbered in the order of the propagation, which is deterministic.
+static int gOccurrences = 0;
+
+static int newOccurrence()
+{
+    return ++gOccurrences;
+}
+
 void clearPropagateMemo()
 {
     gPropagateMemo.clear();
+    gOccurrences = 0;
 }
 
 // Why: -time showed the whole propagation phase, but not whether time was spent in useful
@@ -885,7 +896,7 @@ static siglist realPropagate(Tree clk, Tree slotenv, Tree path, Tree box, const 
             throw faustexception(error.str());
         }
         siglist rest = listRange(lsig, 1, (int)lsig.size());
-        Tree    c    = clkDerive(clk, r);
+        Tree    c    = clkDerive(clk, r, newOccurrence());
         if (c == clk) {
             return propagate(clk, slotenv, path, t1, rest);
         }
@@ -937,7 +948,7 @@ static siglist realPropagate(Tree clk, Tree slotenv, Tree path, Tree box, const 
             Tree    zero  = sigInt(0);
             r             = sigEQ(ph[0], zero);
         }
-        Tree      c = clkDerive(clk, r);
+        Tree      c = clkDerive(clk, r, newOccurrence());
         RateScope seen(up ? N : 1, up ? 1 : N);
         siglist   ys = propagate(c, slotenv, path, t1, rest);
         siglist   outs(ys.size());
@@ -980,7 +991,7 @@ static siglist realPropagate(Tree clk, Tree slotenv, Tree path, Tree box, const 
         Tree    phase  = ph[0];
         Tree    zero   = sigInt(0);
         Tree    r      = sigEQ(phase, zero);
-        Tree    c      = clkDerive(clk, r);
+        Tree    c      = clkDerive(clk, r, newOccurrence());
 
         siglist frame;
         for (Tree x : lsig) {

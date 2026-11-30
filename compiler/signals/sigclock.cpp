@@ -41,18 +41,26 @@ SIGS_API bool isClkRoot(Tree c)
     return isTree(c, sigs::g.CLKROOT);
 }
 
-SIGS_API Tree clkDerive(Tree p, Tree r)
+SIGS_API Tree clkDerive(Tree p, Tree r, int occurrence)
 {
     int i;
     if (isSigInt(r, &i) && i == 1) {
         return p;  // the cadence 1 is neutral
     }
-    return tree(sigs::g.CLKDERIVE, p, r);
+    Tree o = tree(occurrence);
+    return tree(sigs::g.CLKDERIVE, p, r, o);
 }
 
 SIGS_API bool isClkDerive(Tree c, Tree& p, Tree& r)
 {
-    return isTree(c, sigs::g.CLKDERIVE, p, r);
+    Tree o;
+    return isTree(c, sigs::g.CLKDERIVE, p, r, o);
+}
+
+SIGS_API int clkOccurrence(Tree c)
+{
+    Tree p, r, o;
+    return isTree(c, sigs::g.CLKDERIVE, p, r, o) ? tree2int(o) : 0;
 }
 
 SIGS_API bool isClock(Tree c)
@@ -125,20 +133,23 @@ SIGS_API Tree clkSamples()
 SIGS_API Clock<Tree> clkOf(Tree c)
 {
     std::vector<Tree> cadences;
+    std::vector<int>  occurrences;
     Tree              p, r;
     while (isClkDerive(c, p, r)) {
         cadences.push_back(r);
+        occurrences.push_back(clkOccurrence(c));
         c = p;
     }
-    return Clock<Tree>(std::move(cadences));
+    return Clock<Tree>(std::move(cadences), std::move(occurrences));
 }
 
 SIGS_API Tree clkTree(const Clock<Tree>& clk)
 {
     Tree                     c = clkRoot();
     const std::vector<Tree>& r = clk.cadences();
+    const std::vector<int>&  o = clk.occurrences();
     for (size_t i = r.size(); i-- > 0;) {
-        c = clkDerive(c, r[i]);
+        c = clkDerive(c, r[i], o[i]);
     }
     return c;
 }
