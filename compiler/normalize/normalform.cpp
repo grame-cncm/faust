@@ -705,6 +705,16 @@ static Tree simplifyToNormalFormAux(Tree LS)
         endTiming("L4 typeAnnotation");
     }
 
+    // The groups were made minimal at the birth of the symbolic form, before the
+    // simplifications : a member they disconnect (the unselected branch of a constant
+    // select2 inside a recursion, issue #1447) stays in its group, read only by itself
+    // or by other dead members. The members nobody reads are collected here, once no
+    // simplification follows, so that the intervals below and every backend see only
+    // the live ones ; the survivors keep their order.
+    startTiming("Dead members of the recursive groups");
+    L4 = gcRecGroups(L4);
+    endTiming("Dead members of the recursive groups");
+
     // The passes above read the few intervals they need through sigInterval, computed
     // on demand ; the normal form leaves with all its intervals, for every consumer
     startTiming("L4 typeAnnotation with intervals");

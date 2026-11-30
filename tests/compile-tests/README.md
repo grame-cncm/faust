@@ -15,7 +15,7 @@ Type `make help` for details on the available targets.
 
 Each script below checks one defect once fixed. `make check-scripts
 FAUST=<binary>` runs those that need only faust and a C/C++ compiler
-(`directed-rounding`, `display-contexts`, `display-tail-sharing`, `division-by-zero`, `exe-path`,
+(`dead-recursion-members`, `directed-rounding`, `display-contexts`, `display-tail-sharing`, `division-by-zero`, `exe-path`,
 `filter-gain`, `hoist-negation`,
 `multiplicative-algebra`,
 `infinite-coefficients`, `integer-pow`, `defined-integer-operations`, `power-nature`,
@@ -221,6 +221,20 @@ in the sample loop, with the cpp, c and ocpp backends:
 
 ```sh
 python3 tests/compile-tests/hoist-negation.py --faust build/bin/faust
+```
+
+### Dead members of a recursive group
+
+`dead-recursion-members.py` compiles a recursion whose body chooses, by a
+constant, between a one-pole high-pass and a cascade of two one-pole
+low-passes (issue #1447), written three ways : `select2(0, ...)`,
+`select2(m == 1, ...)` with `m = 0`, and a sum weighted by `m == 0` and
+`m == 1`. The unselected low-passes are read by nobody once the choice is
+simplified ; with the cpp, c and rust backends, the loop of `compute` must
+update one state, the one of the high-pass:
+
+```sh
+python3 tests/compile-tests/dead-recursion-members.py --faust build/bin/faust
 ```
 
 ### Shared nodes in a bargraph's block-rate tail

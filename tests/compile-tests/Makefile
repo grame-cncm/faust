@@ -117,7 +117,7 @@ json-compare:
 # a C/C++ compiler ; check-scripts-all runs every one (they also need Java, Julia, Cargo,
 # Node or the Xilinx ap_fixed.h header : SCRIPT_ARGS passes their paths). One verdict per
 # script ; the target fails when one script fails.
-SCRIPTS_CORE := defined-integer-operations directed-rounding display-contexts display-tail-sharing division-by-zero \
+SCRIPTS_CORE := dead-recursion-members defined-integer-operations directed-rounding display-contexts display-tail-sharing division-by-zero \
                 empty-letrec exe-path family-term-loop filter-gain gathered-sums late-taps \
                 hoist-negation infinite-coefficients inline-math-pairs integer-pow multiplicative-algebra power-nature \
                 minmax-ieee minmax-zeros primitive-labels real-power-ocpp smoother-error-form svg-inner-process \
