@@ -442,13 +442,17 @@ def main():
 
     failures = 0
     with tempfile.TemporaryDirectory(prefix="faust-clock-code-") as temp:
-        for k, (name, program, model) in enumerate(PROGRAMS):
+        # each program in the scalar mode, and in the vector mode, that compiles the regions
+        # by the scalar emission for now (its loops are cut in chunks of 32 samples)
+        runs = [(name, program, model, mode) for mode in ("", "-vec") for (name, program, model) in PROGRAMS]
+        for k, (name, program, model, mode) in enumerate(runs):
+            name = f"{name}{', ' + mode if mode else ''}"
             cwd = Path(temp) / f"t{k}"
             cwd.mkdir()
             (cwd / "t.dsp").write_text(PRELUDE + program)
             (cwd / "main.cpp").write_text(HARNESS)
             errors = []
-            r = subprocess.run([str(faust), "-lang", "ocpp", "-double", "t.dsp", "-o", "generated.cpp"],
+            r = subprocess.run([str(faust), "-lang", "ocpp", "-double", *([mode] if mode else []), "t.dsp", "-o", "generated.cpp"],
                                cwd=cwd, capture_output=True, text=True)
             if r.returncode != 0:
                 errors.append(f"not compiled : {r.stderr.strip()[:200]}")

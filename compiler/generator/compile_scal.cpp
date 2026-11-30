@@ -6513,10 +6513,9 @@ void ScalarCompiler::compileMultiSignalAux(Tree L)
     fExitNames.clear();
     fGuardEmission = false;
     buildZones(L);
-    if (fZones && (gGlobal->gLoopSplit || gGlobal->gVectorSwitch || gGlobal->gSchedulerSwitch ||
-                   gGlobal->gOpenMPSwitch)) {
-        throw faustexception("ERROR : a clock region (ondemand, upsampling, downsampling, framed) is compiled "
-                             "in scalar mode only : the vector modes do not know the clock regions yet\n");
+    if (fZones && (gGlobal->gSchedulerSwitch || gGlobal->gOpenMPSwitch)) {
+        throw faustexception("ERROR : a clock region (ondemand, upsampling, downsampling, framed) is not compiled "
+                             "yet by the scheduler and OpenMP modes\n");
     }
     censusAdjacentReads(L);
     censusProjectionReads(fFamRoot != nullptr ? fFamRoot : L);
@@ -6913,7 +6912,13 @@ void ScalarCompiler::compileMultiSignalAux(Tree L)
         planCut(Lg, S.elements());
     }
     bool loopSplitDone = false;
-    if (gGlobal->optionApplies(global::ScopedOption::kLoopSplit)) {
+    const bool loopSplit = gGlobal->optionApplies(global::ScopedOption::kLoopSplit);
+    if (loopSplit && fZones) {
+        // The loop-split emission does not know the clock regions yet : a program that has
+        // one is compiled by the classic emission, whose zones are blocks nested in the loop
+        // over the samples, as -ls does for what it does not cover.
+        std::cerr << "NOTE : -vec compiles the clock regions by the scalar emission" << std::endl;
+    } else if (loopSplit) {
         try {
             LoopSplitEmitter(this, fOccMarkup, fSharingKey)
                 .emit(L, S.elements(), fClass->outputs());

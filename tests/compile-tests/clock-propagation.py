@@ -17,8 +17,8 @@ A cadence that the normal form simplifies to 1 makes no region. The demand of an
 ondemand must be proved to be in [0, 1], on its type in the normal form ; a real
 demand, a button, is converted to an integer by the rule of the region.
 
-The scalar code of -lang ocpp compiles a region ; the other backends and the vector
-modes refuse it, with a message that names ondemand. clock-code.py runs the code.
+The scalar code of -lang ocpp compiles a region, by the scalar emission under -vec ;
+the other backends and the OpenMP mode refuse it, with a message that names ondemand. clock-code.py runs the code.
 """
 
 import argparse
@@ -165,10 +165,15 @@ def main():
             r = run(faust, options, program, fresh())
             if r.returncode == 0 or NOT_COMPILED not in r.stderr:
                 errors.append(f"{' '.join(options)} : expected the refusal of the backend, got {r.stderr.strip()[:120]!r}")
-        r = run(faust, ["-lang", "ocpp", "-vec"], program, fresh())
-        if r.returncode == 0 or "is compiled in scalar mode only" not in r.stderr:
-            errors.append(f"-lang ocpp -vec : expected the refusal of the vector mode, got {r.stderr.strip()[:120]!r}")
-        verdict("code generation", errors, "a region is compiled by -lang ocpp in scalar mode, refused elsewhere")
+        cwd = fresh()
+        r = run(faust, ["-lang", "ocpp", "-vec", "-o", "t.cpp"], program, cwd)
+        if r.returncode != 0 or "compiles the clock regions by the scalar emission" not in r.stderr:
+            errors.append(f"-lang ocpp -vec : expected the scalar emission of the region, got {r.stderr.strip()[:120]!r}")
+        for options in (["-lang", "ocpp", "-omp"],):  # (-sch is refused by -lang ocpp anyway)
+            r = run(faust, options, program, fresh())
+            if r.returncode == 0 or "is not compiled yet by the scheduler and OpenMP modes" not in r.stderr:
+                errors.append(f"{' '.join(options)} : expected the refusal, got {r.stderr.strip()[:120]!r}")
+        verdict("code generation", errors, "a region is compiled by -lang ocpp, by the scalar emission under -vec, refused elsewhere")
 
         # The clock rules are checked after the propagation and after the normal form. A
         # program cannot violate them (the propagation builds the clocks) : two deliberate

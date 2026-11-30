@@ -163,7 +163,8 @@ section per gate. Do not stop at the first gate that passes.
   the normal form and names the first pass that breaks them
   (`make -f Make.od mode=half clocks` in `tests/impulse-tests`).
 - **Clock regions in the code.** Only the scalar code of `-lang ocpp`
-  compiles a region. A computation is guarded by its clock
+  compiles a region; under `-vec` a program with a region goes through that
+  scalar emission, the loop-split emitter (`-ls`) not knowing the regions yet. A computation is guarded by its clock
   (`getConditionCode`), and so is every statement that advances a state at
   the end of the sample: a rotation, a count of instants (`addStatePost`:
   in the loop of an `upsampling` it ends each iteration). A delay line

@@ -638,8 +638,10 @@ interpreter of the clock calculus. The clock of a region shows its occurrence,
 `S.(h)#1`: the application of the region to its inputs, numbered in the order of
 the propagation. Two regions of one cadence have two clocks; one region applied
 twice to the same inputs is one computation. The scalar code of `-lang ocpp` compiles a
-region; the other backends, and the vector modes, refuse it with a message that
-names `ondemand`.
+region, by its scalar emission under `-vec` (the loop-split emitter does not
+know the regions yet); the other backends and the OpenMP mode refuse it with a
+message that names the regions. `clock-code.py` runs every program twice, in the
+scalar mode and under `-vec`.
 
 The compiler checks the clock rules twice, after the propagation and after the
 normal form. A program cannot violate them, since the propagation builds the
