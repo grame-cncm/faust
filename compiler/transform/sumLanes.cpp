@@ -23,6 +23,7 @@
 #include "typedAttributes.hh"
 #include "sigtype.hh"
 #include "sumLanes.hh"
+#include "property.hh"
 
 namespace {
 
@@ -536,8 +537,8 @@ Tree layOut(const tvec& ts, size_t s, LaneOrder order)
 
 Tree gatheredKey()
 {
-    static Tree key = tree(symbol("GATHEREDSUM"));
-    return key;
+    static const PropertyKey key("GATHEREDSUM", false);
+    return key();
 }
 
 /// the gathering of the sums (3f.1, 3f.3), then, given an order, their layout : without
@@ -714,20 +715,20 @@ Tree gatherAndLay(Tree L, const LaneOrder* order, std::unordered_map<Tree, Tree>
 
 static Tree lateTapsKey()
 {
-    static Tree key = tree(symbol("LATETAPSLAST"));
-    return key;
+    static const PropertyKey key("LATETAPSLAST", false);
+    return key();
 }
 
 static Tree fusedFirKey()
 {
-    static Tree key = tree(symbol("FUSEDFIRINPUT"));
-    return key;
+    static const PropertyKey key("FUSEDFIRINPUT", false);
+    return key();
 }
 
 static Tree fusedIntoKey()
 {
-    static Tree key = tree(symbol("FIRFUSEDINTOIIR"));
-    return key;
+    static const PropertyKey key("FIRFUSEDINTOIIR", false);
+    return key();
 }
 
 void markLateTaps(Tree L)

@@ -27,6 +27,7 @@
 #include "irm_weight.hh"
 #include "mixForm.hh"
 #include "ppsig.hh"
+#include "property.hh"
 #include "sigtransform.hh"
 #include "exactWeights.hh"
 #include "factorSums.hh"
@@ -325,8 +326,8 @@ bool settles(Tree t, std::unordered_map<Tree, bool>& memo)
 
 static Tree settlingCallKey()
 {
-    static Tree key = tree(symbol("SETTLINGCALL"));
-    return key;
+    static const PropertyKey key("SETTLINGCALL", false);
+    return key();
 }
 
 bool isSettlingCall(Tree t)
@@ -382,8 +383,8 @@ void ComputeForm::markSettlingCalls(Tree L)
 
 static Tree pairedCallKey()
 {
-    static Tree key = tree(symbol("PAIREDCALL"));
-    return key;
+    static const PropertyKey key("PAIREDCALL", false);
+    return key();
 }
 
 bool isPairedCall(Tree t)

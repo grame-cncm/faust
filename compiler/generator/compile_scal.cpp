@@ -472,10 +472,16 @@ static Tree gatequivNormalize(Tree L)
     };
 
     // the INTERNAL gate node -- introduced in phase 1, eliminated in
-    // phase 3, never escapes the pass (asserted)
-    static Sym GQGATE = symbol("GateQuivInternal");
-    auto       gate   = [](Tree c, Tree y) { return tree(GQGATE, c, y); };
-    auto       isGate = [](Tree t, Tree& c, Tree& y) { return isTree(t, GQGATE, c, y); };
+    // phase 3, never escapes the pass (asserted). Its symbol is made again in each tlib
+    // session : a symbol dies with cleanup(), and libfaust compiles several times per process.
+    static Sym         GQGATE    = nullptr;
+    static std::size_t gqSession = 0;
+    if (GQGATE == nullptr || gqSession != CTree::session()) {
+        GQGATE    = symbol("GateQuivInternal");
+        gqSession = CTree::session();
+    }
+    auto gate   = [](Tree c, Tree y) { return tree(GQGATE, c, y); };
+    auto isGate = [](Tree t, Tree& c, Tree& y) { return isTree(t, GQGATE, c, y); };
 
     auto stripCasts = [](Tree c) {
         Tree x;
