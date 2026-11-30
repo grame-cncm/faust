@@ -28,6 +28,7 @@
 #include <map>
 #include <memory>
 #include <queue>
+#include <tuple>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -1329,6 +1330,10 @@ static Tree calcsubstituteReady(Tree t, int level, Tree id)
 //     (the recursion of the rebuild IS the topological order) ;
 //   - a singleton component without self-reference is not recursive at all :
 //     its definition dissolves into a plain expression, the letrec disappears ;
+//   - a reference through a boundary (the exit of a clock region, given by the
+//     caller) does not join two components : a recursion inside a region and a
+//     recursion outside it that read each other stay two letrecs, each one
+//     reading the other ; a singleton on such a cycle keeps its letrec ;
 //   - definitions inside a component are ordered by serial (treeorder : the
 //     creation order, the same on every build since the constructors are sequenced) ;
 //   - dead definitions (never projected) are dropped ;
@@ -1369,7 +1374,8 @@ static bool defReachesSelf(Tree def, Tree self)
     return false;
 }
 
-Tree normalizeRecGroups(Tree root, bool canonical, bool (*delayedBranch)(Tree, int))
+Tree normalizeRecGroups(Tree root, bool canonical, bool (*delayedBranch)(Tree, int),
+                        bool (*boundary)(Tree))
 {
     // ---- discovery : live projections and their dependency edges. Each
     // definition is walked once with a PER-WALK seen set : a subtree shared
@@ -1377,6 +1383,9 @@ Tree normalizeRecGroups(Tree root, bool canonical, bool (*delayedBranch)(Tree, i
     // BOTH (a global set would drop the second edge and under-connect the
     // graph).
     digraph<Tree>            g;
+    // every reference, the ones through a boundary included : a definition that reaches
+    // itself only through a boundary is still recursive
+    digraph<Tree>            gAll;
     std::vector<Tree>        defQueue;
     std::unordered_set<Tree> known;
     // from -> the projections its definition reads through no delayed branch :
@@ -1401,12 +1410,14 @@ Tree normalizeRecGroups(Tree root, bool canonical, bool (*delayedBranch)(Tree, i
         // projection can be reached both ways through sharing, hence the
         // per-context bit : the instantaneous sighting must not be shadowed
         // by an earlier delayed one.
-        std::unordered_map<Tree, char>     seen;  // bit 1 : instant, bit 2 : delayed
-        std::vector<std::pair<Tree, bool>> st{{t0, false}};
+        // A reference reached through a boundary (the exit of a clock region) is sticky :
+        // everything under the boundary is on the other side.
+        std::unordered_map<Tree, char>           seen;  // bits 1, 2 : instant, delayed ; x4 beyond a boundary
+        std::vector<std::tuple<Tree, bool, bool>> st{{t0, false, false}};
         while (!st.empty()) {
-            auto [t, delayed] = st.back();
+            auto [t, delayed, beyond] = st.back();
             st.pop_back();
-            char bit = delayed ? 2 : 1;
+            char bit = char((delayed ? 2 : 1) << (beyond ? 2 : 0));
             if (seen[t] & bit) {
                 continue;
             }
@@ -1415,9 +1426,13 @@ Tree normalizeRecGroups(Tree root, bool canonical, bool (*delayedBranch)(Tree, i
             Tree grp;
             if (isProj(t, i, grp)) {
                 g.add(t);
+                gAll.add(t);
                 if (from) {
-                    g.add(from, t, 0);
-                    if (!delayed) {
+                    gAll.add(from, t, 0);
+                    if (!beyond) {
+                        g.add(from, t, 0);
+                    }
+                    if (!delayed && !beyond) {
                         instRefs[from].insert(t);
                     }
                 }
@@ -1426,8 +1441,9 @@ Tree normalizeRecGroups(Tree root, bool canonical, bool (*delayedBranch)(Tree, i
                 }
                 continue;  // a projection is a leaf : its definition has its own turn
             }
+            const bool cross = beyond || (boundary && boundary(t));
             for (int k = 0; k < t->arity(); k++) {
-                st.push_back({t->branch(k), delayedBranch && delayedBranch(t, k)});
+                st.push_back({t->branch(k), delayedBranch && delayedBranch(t, k), cross});
             }
         }
     };
@@ -1435,6 +1451,18 @@ Tree normalizeRecGroups(Tree root, bool canonical, bool (*delayedBranch)(Tree, i
     discover(root, nullptr);
     for (std::size_t i = 0; i < defQueue.size(); i++) {
         discover(projDef(defQueue[i]), defQueue[i]);
+    }
+
+    // the components of the full graph : a singleton component of g that is on a cycle
+    // through a boundary is a recursion, whose letrec stays
+    std::unordered_map<Tree, std::size_t> allSize;
+    if (boundary) {
+        Tarjan<Tree> tarjanAll(gAll);
+        for (const auto& comp : tarjanAll.partition()) {
+            for (Tree m : comp) {
+                allSize[m] = comp.size();
+            }
+        }
     }
 
     // ---- the real structure : Tarjan on the projection graph
@@ -1511,7 +1539,8 @@ Tree normalizeRecGroups(Tree root, bool canonical, bool (*delayedBranch)(Tree, i
             if (!built[c]) {
                 built[c] = 1;
                 const std::vector<Tree>& ms = members[c];
-                if (ms.size() == 1 && !defReachesSelf(projDef(ms[0]), ms[0])) {
+                const bool alone = !boundary || allSize.at(ms[0]) == 1;
+                if (ms.size() == 1 && alone && !defReachesSelf(projDef(ms[0]), ms[0])) {
                     // not recursive at all : the definition dissolves into a
                     // plain expression, the letrec disappears
                     memo[ms[0]] = build(projDef(ms[0]));

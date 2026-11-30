@@ -67,6 +67,14 @@ using namespace std;
 //   3. gcRecGroups : the now-unreferenced members disappear -- and whatever
 //      they alone kept alive with them -- projections renumbered.
 //----------------------------------------------------------------------------------------
+/// The boundaries of normalizeRecGroups : the exits of the clock regions. A recursion inside
+/// a region and a recursion outside it that read each other are on two clocks ; merged into
+/// one group, the rule (proj) would give the outer projections the clock of the region.
+static bool isRegionExit(Tree t)
+{
+    return isSigUp(t) || isSigBraid(t);
+}
+
 static Tree dissolveDelayedAliases(Tree L)
 {
     // ---- 1a. collect the raw aliases, keyed by their (hash-consed)
@@ -482,7 +490,7 @@ static Tree normalizeFixpoint(Tree L)
             // simplifications of THIS iteration may have disentangled groups ;
             // the regroup of this iteration exposes new simplifications to the
             // next one -- the AC judge stops at their joint fixpoint.
-            L = normalizeRecGroups(L, false);
+            L = normalizeRecGroups(L, false, nullptr, isRegionExit);
             clockStage(L, "normalizeRecGroups");
         }
         // the eta rule: harvest the definitions the simplifications made invariant
@@ -559,7 +567,7 @@ static Tree simplifyToNormalFormAux(Tree LS)
             return k == 2;
         }
         return false;
-    });
+    }, isRegionExit);
     endTiming("normalizeRecGroups");
     clockStage(L1, "normalizeRecGroups");
 /*

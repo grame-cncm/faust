@@ -159,6 +159,21 @@ def model_through():
     return out
 
 
+def model_nested_recursions(runs, inner=lambda s: s):
+    # ramp : (+ : region(+ ~ *(0.5))) ~ *(0.1) : a recursion outside the region, another
+    # inside it, that read each other ; runs(t) is the number of instants of the region in
+    # the sample t (2 for an upsampling by 2, 0 or 1 for an ondemand or a downsampling)
+    s = v = 0.0
+    out = []
+    for t in range(N):
+        x = (t + 1) + 0.1 * v  # the outer recursion reads the exit at the previous sample
+        for _ in range(runs(t)):
+            s = x + 0.5 * inner(s)  # the inner recursion advances at each instant of the region
+            v = s
+        out.append(v)
+    return out
+
+
 def model_two_clocks():
     # ondemand(ramp)(every(2)) + ondemand(ramp)(every(3)) : the same circuit under two clocks
     a = b = 0
@@ -409,6 +424,15 @@ PROGRAMS = [
     ("a signal of the outside delayed inside", "process = ramp : ondemand(\\(x).(x + x@2))(every(3));", model_view),
     ("a long delay in a region", "process = ramp : ondemand(@(100))(every(2));", model_ring),
     ("a recursion through the boundary", "process = y letrec { 'y = ondemand(+(1))(every(3), y); };", model_through),
+    ("two recursions that read each other through an upsampling", "process = ramp : (+ : upsampling(+ ~ *(0.5))(2)) ~ *(0.1);",
+     lambda: model_nested_recursions(lambda t: 2)),
+    ("two recursions that read each other through an upsampling, the inner one not linear",
+     "process = ramp : (+ : upsampling(+ ~ (sin : *(0.5)))(2)) ~ *(0.1);",
+     lambda: model_nested_recursions(lambda t: 2, math.sin)),
+    ("two recursions that read each other through an ondemand", "process = ramp : (+ : ondemand(+ ~ *(0.5))(every(2))) ~ *(0.1);",
+     lambda: model_nested_recursions(lambda t: 1 if every(2, t) else 0)),
+    ("two recursions that read each other through a downsampling", "process = ramp : (+ : downsampling(+ ~ *(0.5))(2)) ~ *(0.1);",
+     lambda: model_nested_recursions(lambda t: 1 if t % 2 == 0 else 0)),
     ("the same circuit under two clocks", "process = ondemand(ramp)(every(2)) + ondemand(ramp)(every(3));", model_two_clocks),
     ("a button as a demand", 'process = ondemand(ramp)(button("go"));', model_button),
     ("frames, given back as they are", "process = ramp : framed(1, 1, par(i, 4, _));", model_frame_identity),

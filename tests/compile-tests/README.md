@@ -585,7 +585,12 @@ region in a region, a path that leaves a region and comes back in the same
 instant (two zones for one clock, a filter of the parent between them), an exit
 delayed outside, a signal of the outside delayed inside (the line belongs to the
 clock that reads the past), a long delay, a recursion through the boundary, the
-same circuit under two clocks, a button as a demand. The samples are computed by
+same circuit under two clocks, a button as a demand. Four programs put a
+recursion outside a region and another inside it, that read each other, through
+an `upsampling` (the inner one linear, then not), an `ondemand` and a
+`downsampling`: the normal form keeps them in two groups, one per clock, since
+`normalizeRecGroups` does not join two recursions through the exit of a region.
+The samples are computed by
 blocks of several sizes, the state being kept from a call to the next. Needs a
 C++ compiler (`--cxx`, `g++` by default).
 

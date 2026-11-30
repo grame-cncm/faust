@@ -601,8 +601,13 @@ TLIB_API Tree canonicalizeRecNames(Tree root);
 /// canonical=false the final round trip is skipped -- for callers already inside
 /// a canonicalization loop whose own round trip will unify (fresh variable names
 /// are then left as is).
+/// A boundary is a node whose references do not join two groups : two recursions that
+/// read each other only through boundaries stay two groups, each one reading the other.
+/// The exits of the clock regions are the boundaries of the signals : a recursion inside
+/// a region and a recursion outside it that read each other are on two clocks.
 TLIB_API Tree normalizeRecGroups(Tree root, bool canonical = true,
-                                 bool (*delayedBranch)(Tree parent, int branch) = nullptr);
+                                 bool (*delayedBranch)(Tree parent, int branch) = nullptr,
+                                 bool (*boundary)(Tree node) = nullptr);
 
 /// Garbage collection of the MEMBERS of the recursive groups of a term
 /// (spec GC-MEMBRES). A member is alive iff its projection is reachable from
