@@ -614,7 +614,11 @@ The clock of a region is the clock of its occurrence: two regions of the same
 cadence have the same instants and two clocks, and each one computes its own
 signals, the same expression written in both included. Two programs check
 it: a ramp written in both regions, and the past of that ramp read in the second
-one; their values are those of the semantics, that one ramp would give.
+one; their values are those of the semantics, that one ramp would give. Two
+more check the sampling rate seen by the generator of a table, the rate of the
+region where the table is written: a lowpass in an upsampling whose coefficient
+is read in a table has the samples of its model at the rate of the region, and
+the same samples as when its coefficient is computed.
 
 ```sh
 python3 tests/compile-tests/clock-code.py --faust build/bin/faust

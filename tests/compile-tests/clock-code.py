@@ -373,6 +373,35 @@ def model_up_past():
     return out
 
 
+import math
+
+TABULATED = """
+coef(k) = exp(-2*3.141592653589793*100*(k+1)/fconstant(int fSamplingFreq, <math.h>));
+coefTable(i) = rdtable(16, coef((+(1)~_) - 1), i);
+lowpass(c) = *(1-c) : + ~ *(c);
+impulse = 1 - 1';
+"""
+
+
+def model_tabulated():
+    # impulse : upsampling(lowpass(coefTable(9)))(2) : the coefficient of a lowpass of cutoff
+    # 1000 Hz, read in a table filled by its generator. A table gives the first instants of
+    # a signal ; its generator sees the sampling rate of the region where it is written, 88200
+    # Hz here, as the filter does : the tabulation does not change the program.
+    c = math.exp(-2 * math.pi * 1000 / 88200)
+    y, out = 0.0, []
+    for t in range(N):
+        x = 1.0 if t == 0 else 0.0  # the input of the region is held over its two instants
+        for _ in range(2):
+            y = (1 - c) * x + c * y
+        out.append(y)
+    return out
+
+
+def model_zero():
+    return [0.0] * N
+
+
 PROGRAMS = [
     ("the exit keeps the last value", "process = ondemand(ramp)(every(3));", model_hold),
     ("a path that leaves the region and comes back", "h = every(2); process = ondemand(ramp)(h) : (+ ~ *(0.5)) : ondemand(+ ~ _)(h);", model_detour),
@@ -397,6 +426,8 @@ PROGRAMS = [
     ("two loops for one upsampling", "process = upsampling(ramp)(2) : (+ ~ *(0.5)) : upsampling(+ ~ _)(2);", model_up_detour),
     ("a signal read by two loops of an upsampling", "process = upsampling(ramp)(2) : (+ ~ *(0.5)) : upsampling(+(ramp) : + ~ _)(2);", model_up_carried),
     ("the past of a signal of two upsamplings", "process = upsampling(ramp)(2) : (+ ~ *(0.5)) : upsampling(\\(f).(ramp@(1 + (f > 100))))(2);", model_up_past),
+    ("a coefficient read in a table, in an upsampling", TABULATED + "process = impulse : upsampling(lowpass(coefTable(9)))(2);", model_tabulated),
+    ("a coefficient tabulated or computed, the same filter", TABULATED + "process = impulse <: upsampling(lowpass(coefTable(9)))(2) - upsampling(lowpass(coef(9)))(2);", model_zero),
     ("a region in the body of a frame", "process = ramp : framed(1, 1, \\(a0, a1).(ondemand(*(2))(a0 > 6, a1), a1));", model_region_in_frame),
 ]
 
