@@ -29,12 +29,15 @@
  * floor and ceil bit for bit. The signals keep floor and ceil, so that the analysis bounds
  * them as such (x - floor(x) is a fractional part in [0, 1[) ; the approximation is emitted
  * only when the certified interval of x lies inside the int32 range, the exact function
- * otherwise. Single and double precision only.
+ * otherwise. Single and double precision only. The helper is a function declared in the
+ * container : the interpreter and Cmajor backends do not compile declared functions, and keep
+ * the exact floor and ceil, as faustpower falls back to pow there.
  */
 inline bool approxRoundApplies(::Type x)
 {
     if (!gGlobal->gMathApprox || x->nature() != kReal) return false;
     if (gGlobal->gFloatSize != 1 && gGlobal->gFloatSize != 2) return false;
+    if (gGlobal->gOutputLang == "interp" || gGlobal->gOutputLang == "cmajor") return false;
     const itv::interval i = x->getInterval();
     return i.isValid() && !i.isEmpty() && !i.moves() && i.lo() > -2147483648.0 && i.hi() < 2147483647.0;
 }
