@@ -153,9 +153,9 @@ class proxy_dsp : public ::dsp {
  *
  * - Triggering: the ramp setup occurs at the beginning of each compute() (both variants). If no
  *   control has changed since the previous compute, no new ramp is created and processing runs at
- *   full block size. When a ramp is active, processing uses blocks of `smoothingStep` samples
- *   (default 1, max step is clamped to the current audio block size in `compute`) until the ramp ends,
- *   then resumes block processing for the remaining frames.
+ *   full block size. When a ramp is active, control values are updated every `smoothingStep`
+ *   samples, even when an audio block ends within a step. Once the ramp ends, processing resumes
+ *   in blocks for the remaining frames.
  *
  * - State/ownership: the class owns its JSONUIDecoder; the wrapped dsp is owned by decorator_dsp.
  *   clone() deep-clones both the decoder JSON and the wrapped dsp and preserves the smoothing
@@ -271,7 +271,8 @@ class smoothing_dsp : public decorator_dsp {
         double fSmoothingSec;    // Smoothing duration in seconds (construction-time parameter)
         int fSmoothingSamples;   // Smoothing duration in samples (derived from samplerate)
         int fSmoothingStep;      // Number of samples between smoothing updates
-        int fRemaining;          // Remaining samples in current smoothing ramp
+        int fRemaining;          // Ramp samples not yet assigned to a smoothing step
+        int fStepRemaining;      // Samples left at the current control value
         using zone_param = JSONUIDecoderReal<FAUSTFLOAT>::ZoneParam;
 
         struct ControlData {
@@ -366,6 +367,7 @@ class smoothing_dsp : public decorator_dsp {
                 *fControls[i].fDspZone = value;
             }
             fRemaining = 0;
+            fStepRemaining = 0;
         }
         
         // Detect controller changes and configure ramp data for the selected smoothing strategy.
@@ -399,6 +401,9 @@ class smoothing_dsp : public decorator_dsp {
             if (!changed) {
                 return;
             }
+
+            // A new target starts a new step at the next sample.
+            fStepRemaining = 0;
     
             // - If smoothing duration is zero, applies new targets instantly.
             if (fSmoothingSamples <= 0) {
@@ -438,6 +443,7 @@ class smoothing_dsp : public decorator_dsp {
             fSmoothingStep = std::max<int>(1, smoothing_step);
             fSmoothingSamples = 0;
             fRemaining = 0;
+            fStepRemaining = 0;
             resetSmoothingState();
         }
     
@@ -464,15 +470,14 @@ class smoothing_dsp : public decorator_dsp {
          * Wrap an existing dsp and smooth its input controls.
          *
          * smoothing_sec : duration in seconds for non-toggle controls; <= 0 disables smoothing (controls jump).
-         * smoothing_step: number of samples between smoothing updates (minimum 1). Use values > 1 to reduce control update cost
-         *                 when audio blocks are large; max step is clamped to the current audio block size in compute().
+         * smoothing_step: number of samples between smoothing updates (minimum 1). Use values > 1 to reduce control update cost.
          *
          * The constructor rebuilds the JSON UI from `dsp` so callers do not need to provide one explicitly.
          */
         // Build from a concrete dsp, selecting smoothing duration (seconds).
         smoothing_dsp(::dsp* dsp, double smoothing_sec = 0, int smoothing_step = 1)
         : decorator_dsp(dsp), fDecoder(nullptr), fSmoothingSec(smoothing_sec), fSmoothingSamples(0),
-          fSmoothingStep(std::max<int>(1, smoothing_step)), fRemaining(0),
+          fSmoothingStep(std::max<int>(1, smoothing_step)), fRemaining(0), fStepRemaining(0),
           fSmoother()
         {
             // Build JSON description from the wrapped dsp and initialize smoothing
@@ -489,13 +494,12 @@ class smoothing_dsp : public decorator_dsp {
          * hosted elsewhere). The smoothing parameters behave the same as the other constructor.
          *
          * smoothing_sec : duration in seconds for non-toggle controls; <= 0 disables smoothing (controls jump).
-         * smoothing_step: number of samples between smoothing updates (minimum 1). Use values > 1 to reduce control update cost
-         *                 when audio blocks are large; max step is clamped to the current audio block size in compute().
+         * smoothing_step: number of samples between smoothing updates (minimum 1). Use values > 1 to reduce control update cost.
          */
         // Build from explicit JSON and a concrete dsp, with smoothing settings.
         smoothing_dsp(const std::string& json, ::dsp* dsp, double smoothing_sec = 0, int smoothing_step = 1)
         : decorator_dsp(dsp), fDecoder(nullptr), fSmoothingSec(smoothing_sec), fSmoothingSamples(0),
-          fSmoothingStep(std::max<int>(1, smoothing_step)), fRemaining(0),
+          fSmoothingStep(std::max<int>(1, smoothing_step)), fRemaining(0), fStepRemaining(0),
           fSmoother()
         {
             init(json, dsp, smoothing_sec, smoothing_step);
@@ -541,6 +545,7 @@ class smoothing_dsp : public decorator_dsp {
         {
             decorator_dsp::instanceClear();
             fRemaining = 0;
+            fStepRemaining = 0;
         }
     
         // Clone decoder JSON, wrapped dsp, and smoothing strategy
@@ -560,26 +565,29 @@ class smoothing_dsp : public decorator_dsp {
             
             setupSmoothing();
             
-            if (fRemaining <= 0) {
+            if (fRemaining <= 0 && fStepRemaining <= 0) {
                 // No smoothing needed, so regular compute
                 decorator_dsp::compute(count, inputs, outputs);
             } else {
                 
                 // Smoothing
                 int offset = 0;
-                while (offset < count && fRemaining > 0) {
-                    // Update controls for this smoothing step and advance the ramp
-                    int stepSize = std::min<int>({fSmoothingStep, fRemaining, count - offset});
-                    fSmoother.step(fControls, stepSize);
-                    fRemaining -= stepSize;
-                    if (fRemaining == 0) {
-                        // Ensure exact target values when ramp ends
-                        fSmoother.finish(fControls);
+                while (offset < count && (fRemaining > 0 || fStepRemaining > 0)) {
+                    if (fStepRemaining == 0) {
+                        // Keep the control value for the whole step, even across compute calls.
+                        fStepRemaining = std::min(fSmoothingStep, fRemaining);
+                        fSmoother.step(fControls, fStepRemaining);
+                        fRemaining -= fStepRemaining;
+                        if (fRemaining == 0) {
+                            // Ensure exact target values when the ramp ends.
+                            fSmoother.finish(fControls);
+                        }
                     }
-                    // Compute this block with updated controls
+                    int stepSize = std::min(fStepRemaining, count - offset);
                     setIO(fInputPtrs, fOutputPtrs, inputs, outputs, offset);
                     decorator_dsp::compute(stepSize, fInputPtrs.data(), fOutputPtrs.data());
                     offset += stepSize;
+                    fStepRemaining -= stepSize;
                 }
                 
                 // No active ramp: process remaining frames in one call
