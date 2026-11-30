@@ -43,6 +43,81 @@
 
 namespace {
 
+/// e = k * phase(x, p) with k an integer literal >= 2, x and p integers, p >= 1, and every
+/// |k * r|, r = x % p, below the bound B where the program's reals and the int32 are exact
+static bool integerPhaseDecision(Tree e, int& k, Tree& x, Tree& p)
+{
+    Tree a, b;
+    tvec f;
+    if (isSigProd(e, f) && f.size() == 2) {
+        a = f[0];
+        b = f[1];
+    } else if (!isSigMul(e, a, b)) {
+        return false;
+    }
+    if (!isSigPhase(b, x, p)) {
+        std::swap(a, b);
+        if (!isSigPhase(b, x, p)) return false;
+    }
+    int    ki;
+    double kr;
+    if (isSigInt(a, &ki)) {
+        k = ki;
+    } else if (isSigReal(a, &kr) && kr == std::floor(kr) && std::fabs(kr) <= 1048576.0) {
+        k = int(kr);
+    } else {
+        return false;
+    }
+    if (std::abs(k) < 2 || (gGlobal->gFloatSize != 1 && gGlobal->gFloatSize != 2)) return false;
+    const Type tx = getCertifiedSigType(x);
+    const Type tp = getCertifiedSigType(p);
+    if (tx->nature() != kInt || tp->nature() != kInt) return false;
+    const itv::interval ix = tx->getInterval();
+    const itv::interval ip = tp->getInterval();
+    if (!ix.isValid() || ix.moves() || !ip.isValid() || ip.moves() || ip.lo() < 1) return false;
+    const double B = std::min((gGlobal->gFloatSize == 1) ? 16777216.0 : 9007199254740992.0, 2147483647.0);
+    return std::fabs(double(k)) * (ip.hi() - 1) <= B;
+}
+
+/// a node built by the exact quotient, typed : the nature, the interval, the rate of the operands
+static Tree typedNode(Tree t, int nature, const itv::interval& i, const tvec& operands)
+{
+    int v = 0, c = 0, vec = 0;
+    for (Tree o : operands) {
+        Type to = getCertifiedSigType(o);
+        v |= to->variability();
+        c |= to->computability();
+        vec |= to->vectorability();
+    }
+    setSigType(t, makeSimpleType(nature, v, c, vec, kNum, i));
+    return t;
+}
+
+/**
+ * int(k * phase(x, p)), the integer decision on a phase (integerPhaseDecision), computed
+ * exactly. Its value is the integer quotient of k * r by p, r = x % p, truncated toward 0. A
+ * phase computed first, n * fl(1/p) or a division rounded, then times k, can fall just below
+ * an integer where k * r is a multiple of p, and the conversion then truncates to the integer
+ * before (int(5 * ba.period(5*P) / (5*P)) at 48 kHz, x * fl(1/x) below 1 for x = 49). With
+ * m = k * r - (k * r) % p, a multiple of p within the exact range, the real m / p is that
+ * quotient exactly, and so is its conversion. The integer operations are exact ; the division,
+ * in the cone of the decision, is never written with a reciprocal (reciprocals.hh).
+ */
+static Tree exactPhaseQuotient(int k, Tree x, Tree p, Tree xo, Tree po)
+{
+    const itv::interval ip = getCertifiedSigType(po)->getInterval();
+    const double        n  = std::fabs(double(k)) * (ip.hi() - 1);
+    Tree r  = typedNode(sigBinOp(kRem, x, p), kInt, itv::interval(-(ip.hi() - 1), ip.hi() - 1), {xo, po});
+    Tree kv = sigInt(k);
+    Tree kr = typedNode(sigBinOp(kMul, kv, r), kInt, itv::interval(-n, n), {xo, po});
+    Tree rr = typedNode(sigBinOp(kRem, kr, p), kInt, itv::interval(-(ip.hi() - 1), ip.hi() - 1), {xo, po});
+    Tree m  = typedNode(sigBinOp(kSub, kr, rr), kInt, itv::interval(-n, n), {xo, po});
+    Tree fm = typedNode(sigFloatCast(m), kReal, itv::interval(-n, n), {xo, po});
+    Tree fp = typedNode(sigFloatCast(p), kReal, ip, {po});
+    Tree q  = typedNode(sigBinOp(kDiv, fm, fp), kReal, itv::interval(-std::abs(k), std::abs(k)), {xo, po});
+    return sigIntCast(q);
+}
+
 /// The translation : the operations whose code the certification decides, with their
 /// decision ; every other one rebuilt as it is
 class Translation : public TransformAlgebra {
@@ -98,7 +173,10 @@ class Translation : public TransformAlgebra {
 
     XSig combine(Tree sig, const std::vector<XSig>& c, FixPointEvaluator<XSig>& ev) const override
     {
-        Tree x, p, w, a, b;
+        Tree x, p, w, a, b, e;
+        if (int k; isSigIntCast(sig, e) && integerPhaseDecision(e, k, x, p)) {
+            return o(exactPhaseQuotient(k, ev.eval(x).out, ev.eval(p).out, x, p));
+        }
         if (isSigPhase(sig, x, p)) {
             return o(cfPhase(c[0].out, c[1].out, phaseByReciprocal(p)));
         }

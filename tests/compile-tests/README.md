@@ -17,7 +17,7 @@ Each script below checks one defect once fixed. `make check-scripts
 FAUST=<binary>` runs those that need only faust and a C/C++ compiler
 (`dead-recursion-members`, `directed-rounding`, `display-contexts`, `display-tail-sharing`, `division-by-zero`, `exe-path`,
 `filter-gain`, `hoist-negation`,
-`multiplicative-algebra`,
+`multiplicative-algebra`, `phase-decisions`,
 `infinite-coefficients`, `integer-pow`, `defined-integer-operations`, `power-nature`,
 `svg-inner-process`, `svg-root-name`) ;
 `make check-scripts-all` runs every one, the others needing Java, Julia,
@@ -221,6 +221,19 @@ in the sample loop, with the cpp, c and ocpp backends:
 
 ```sh
 python3 tests/compile-tests/hoist-negation.py --faust build/bin/faust
+```
+
+### Integer decisions on a phase
+
+`phase-decisions.py` compiles `int(k * ba.period(N) / N)` for literal periods N, and the
+voice selector of the formant model, `int(k * ba.period(k*P) / (k*P))` with `P = int(SR/10)`,
+at ten sampling rates. Over a whole period of each output, with the cpp and ocpp backends in
+single and double precision, the value must equal the exact integer quotient computed in
+64-bit integers by the runner. The literal periods 49 and 98 are a known defect, printed and
+not counted: the normal form writes the division by N as a product by fl(1/N):
+
+```sh
+python3 tests/compile-tests/phase-decisions.py --faust build/bin/faust
 ```
 
 ### Dead members of a recursive group

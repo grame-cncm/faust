@@ -120,7 +120,7 @@ json-compare:
 SCRIPTS_CORE := dead-recursion-members defined-integer-operations directed-rounding display-contexts display-tail-sharing division-by-zero \
                 empty-letrec exe-path family-term-loop filter-gain gathered-sums late-taps \
                 hoist-negation infinite-coefficients inline-math-pairs integer-pow multiplicative-algebra power-nature \
-                minmax-ieee minmax-zeros primitive-labels real-power-ocpp smoother-error-form svg-inner-process \
+                minmax-ieee minmax-zeros phase-decisions primitive-labels real-power-ocpp smoother-error-form svg-inner-process \
                 svg-root-name tables-read-by-generators
 SCRIPTS_ALL  := $(SCRIPTS_CORE) fixed-point-tables integer-pow-backends java-math \
                 julia-float-to-int math-domain nonfinite-constants signal-renderer-pow
