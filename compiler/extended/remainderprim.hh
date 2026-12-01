@@ -48,15 +48,10 @@ class RemainderPrim : public xtendedCodegen {
         } else if (isNum(args[0], n) && isNum(args[1], m)) {
             return tree(remainder(double(n), double(m)));
         } else {
-            if (gGlobal->gMathApprox) {
-                // res = x - (y * T(int(0.5f + x / y)));
-                Tree half  = sigReal(0.5);
-                Tree ratio = sigDiv(args[0], args[1]);
-                Tree n     = sigFloatCast(sigIntCast(sigAdd(half, ratio)));
-                return sigSub(args[0], sigBinOp(kMul, args[1], n));
-            } else {
-                return tree(symbol(), args[0], args[1]);
-            }
+            // remainder stays a node under -mapp too : the normal form and the analysis read
+            // it as remainder, and the computing form writes its approximation outside the cone
+            // of the decisions only (computeForm.cpp, approxRemainder)
+            return tree(symbol(), args[0], args[1]);
         }
     }
 

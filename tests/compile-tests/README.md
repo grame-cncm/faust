@@ -17,7 +17,7 @@ Each script below checks one defect once fixed. `make check-scripts
 FAUST=<binary>` runs those that need only faust and a C/C++ compiler
 (`dead-recursion-members`, `directed-rounding`, `display-contexts`, `display-tail-sharing`, `division-by-zero`, `exe-path`,
 `filter-gain`, `hoist-negation`,
-`multiplicative-algebra`, `phase-decisions`,
+`mapp-remainders`, `multiplicative-algebra`, `phase-decisions`,
 `infinite-coefficients`, `integer-pow`, `defined-integer-operations`, `power-nature`,
 `svg-inner-process`, `svg-root-name`) ;
 `make check-scripts-all` runs every one, the others needing Java, Julia,
@@ -234,6 +234,21 @@ not counted: the normal form writes the division by N as a product by fl(1/N):
 
 ```sh
 python3 tests/compile-tests/phase-decisions.py --faust build/bin/faust
+```
+
+### fmod and remainder under -mapp
+
+`mapp-remainders.py` compiles table reads at an index computed by `%` on reals
+(the read index of `table2`, `(x + 2) % 7` with `x = +(0.1) ~ _`), and `int()` of
+`fmod` and of `remainder`, with and without `-mapp` : with the cpp and ocpp
+backends, single and double precision, the outputs must be the same bit for bit
+over 3000 samples, since in the cone of the decisions fmod and remainder stay the
+exact functions. It then checks the code under `-mapp` : an fmod or a remainder
+that reaches no decision is written without a call, and the same one under
+`int()`, or by a divisor that may be 0, keeps its exact function:
+
+```sh
+python3 tests/compile-tests/mapp-remainders.py --faust build/bin/faust
 ```
 
 ### Dead members of a recursive group

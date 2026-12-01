@@ -118,6 +118,59 @@ static Tree exactPhaseQuotient(int k, Tree x, Tree p, Tree xo, Tree po)
     return sigIntCast(q);
 }
 
+/**
+ * fmod and remainder under -mapp : the bound Q of |x / y|, when the approximation applies. It
+ * applies to a real result, in single and double precision, when the certified intervals of x
+ * and y are fixed, y keeps away from 0 and Q stays below 2^30, so that the conversion of the
+ * quotient to an integer is exact. The cone of the decisions is checked by the caller.
+ */
+static bool approxRemainderBound(Tree sig, Tree x, Tree y, double& Q)
+{
+    if (!gGlobal->gMathApprox || (gGlobal->gFloatSize != 1 && gGlobal->gFloatSize != 2)) return false;
+    if (getCertifiedSigType(sig)->nature() != kReal) return false;
+    const itv::interval ix = getCertifiedSigType(x)->getInterval();
+    const itv::interval iy = getCertifiedSigType(y)->getInterval();
+    if (!ix.isValid() || ix.moves() || !iy.isValid() || iy.moves()) return false;
+    if (iy.lo() <= 0 && iy.hi() >= 0) return false;
+    const double X = std::max(std::fabs(ix.lo()), std::fabs(ix.hi()));
+    const double Y = std::min(std::fabs(iy.lo()), std::fabs(iy.hi()));
+    Q              = X / Y;
+    return Q < 1073741824.0;
+}
+
+/**
+ * The approximation of fmod (round = false) or remainder (round = true) that -mapp writes :
+ *
+ *     fmod(x, y)      = x - y * T(int(x / y))
+ *     remainder(x, y) = x - y * T(int(x / y + (x / y < 0 ? -0.5 : 0.5)))
+ *
+ * The conversion truncates toward 0 : the quotient of fmod, and the nearest integer for
+ * remainder, ties away from 0 (remainder rounds them to even). The quotient is a division
+ * rounded once, and the conversion moves the result by a whole y when that rounding crosses an
+ * integer : an approximation, written only outside the cone of the decisions, where a value an
+ * ulp off is an error of an ulp. In the cone, fmod and remainder stay the exact functions.
+ */
+static Tree approxRemainder(bool round, double Q, Tree x, Tree y, Tree xo, Tree yo)
+{
+    const itv::interval ix = getCertifiedSigType(xo)->getInterval();
+    const itv::interval iy = getCertifiedSigType(yo)->getInterval();
+    const double        Y  = std::max(std::fabs(iy.lo()), std::fabs(iy.hi()));
+    const double        N  = std::ceil(Q) + 1;
+    Tree                q  = typedNode(sigBinOp(kDiv, x, y), kReal, itv::interval(-Q, Q), {xo, yo});
+    if (round) {
+        Tree zero  = sigReal(0.0);
+        Tree up    = sigReal(0.5);
+        Tree down  = sigReal(-0.5);
+        Tree neg   = typedNode(sigBinOp(kLT, q, zero), kInt, itv::interval(0, 1), {xo, yo});
+        Tree half  = typedNode(sigSelect2(neg, up, down), kReal, itv::interval(-0.5, 0.5), {xo, yo});
+        q          = typedNode(sigBinOp(kAdd, q, half), kReal, itv::interval(-Q - 0.5, Q + 0.5), {xo, yo});
+    }
+    Tree n  = typedNode(sigIntCast(q), kInt, itv::interval(-N, N), {xo, yo});
+    Tree fn = typedNode(sigFloatCast(n), kReal, itv::interval(-N, N), {xo, yo});
+    Tree yn = typedNode(sigBinOp(kMul, y, fn), kReal, itv::interval(-Y * N, Y * N), {xo, yo});
+    return typedNode(sigBinOp(kSub, x, yn), kReal, itv::interval(ix.lo() - Y * N, ix.hi() + Y * N), {xo, yo});
+}
+
 /// The translation : the operations whose code the certification decides, with their
 /// decision ; every other one rebuilt as it is
 class Translation : public TransformAlgebra {
@@ -193,9 +246,15 @@ class Translation : public TransformAlgebra {
     }
 
     /// floor and ceil : their approximated primitive under -mapp, where the certified x lies
-    /// in the int32 range (approxRound.hh)
+    /// in the int32 range (approxRound.hh) ; fmod and remainder : their approximation under
+    /// -mapp, outside the cone of the decisions (approxRemainder)
     XSig xtdApp(Tree orig, xtended* prim, const std::vector<XSig>& c) const override
     {
+        if (double Q; (prim == gGlobal->gFmodPrim || prim == gGlobal->gRemainderPrim) &&
+                      approxRemainderBound(orig, orig->branch(0), orig->branch(1), Q) && !reachesDecision(orig)) {
+            return o(approxRemainder(prim == gGlobal->gRemainderPrim, Q, c[0].out, c[1].out, orig->branch(0),
+                                     orig->branch(1)));
+        }
         xtended* approx = (prim == gGlobal->gFloorPrim) ? gGlobal->gFloorApproxPrim
                           : (prim == gGlobal->gCeilPrim) ? gGlobal->gCeilApproxPrim
                                                          : nullptr;

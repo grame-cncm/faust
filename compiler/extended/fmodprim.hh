@@ -47,13 +47,10 @@ class FmodPrim : public xtendedCodegen {
         } else if (isNum(args[0], n) && isNum(args[1], m)) {
             return tree(fmod(double(n), double(m)));
         } else {
-            if (gGlobal->gMathApprox) {
-                // res = x - (y * T(int(x / y)))
-                return sigSub(args[0],
-                              sigMul(args[1], sigFloatCast(sigIntCast(sigDiv(args[0], args[1])))));
-            } else {
-                return tree(symbol(), args[0], args[1]);
-            }
+            // fmod stays a node under -mapp too : the normal form and the analysis read it as
+            // fmod, and the computing form writes its approximation outside the cone of the
+            // decisions only (computeForm.cpp, approxRemainder)
+            return tree(symbol(), args[0], args[1]);
         }
     }
 
