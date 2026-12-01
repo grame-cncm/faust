@@ -16,7 +16,7 @@ Type `make help` for details on the available targets.
 Each script below checks one defect once fixed. `make check-scripts
 FAUST=<binary>` runs those that need only faust and a C/C++ compiler
 (`dead-recursion-members`, `directed-rounding`, `display-contexts`, `display-tail-sharing`, `division-by-zero`, `exe-path`,
-`filter-gain`, `hoist-negation`,
+`family-writable`, `filter-gain`, `hoist-negation`,
 `mapp-remainders`, `multiplicative-algebra`, `phase-decisions`,
 `infinite-coefficients`, `integer-pow`, `defined-integer-operations`, `power-nature`,
 `svg-inner-process`, `svg-root-name`) ;
@@ -420,6 +420,27 @@ in faust-migration.
 
 ```sh
 python3 tests/compile-tests/family-term-loop.py --faust build/bin/faust
+```
+
+### The loop of every planned family is written
+
+A family is planned on the shapes of its members, and its private nodes then
+leave the scalar code. `family-writable.py` compiles, in ocpp, single and
+double precision, sums of four or eight members of two kinds. The first is a
+section of a near-field compensation filter, y = x - c1·A - c2·B, with A and B
+integrators of the past of y and of A. The normal form writes it as one
+recursive group whose last definition reads the two others at the current
+sample, and the loop writes those two first. The sum must be computed in the
+loop of its family, and its outputs, over 4096 samples with every slider set
+and a noise at the inputs, must be those of `-nofam` within 1e-5 of the peak
+in single precision and 1e-12 in double. The second kind feeds its members
+with a sum of the inputs, a noise or a filter: the writing refuses these
+families (an input read where the loop expects a slot, the history of a node
+that is not a state), so they are tried when the families are planned and
+dismantled before the schedule. These programs must compile.
+
+```sh
+python3 tests/compile-tests/family-writable.py --faust build/bin/faust
 ```
 
 ### Smoothers of a control written by their error

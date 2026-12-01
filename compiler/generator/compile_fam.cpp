@@ -63,6 +63,7 @@ struct ScalarCompiler::FamCtx {
     std::vector<std::string>                         body;
     std::map<Tree, int, treeorder>                   groupState;  // 1 computing, 2 done
     std::map<Tree, std::map<int, std::string>, treeorder> projVal;
+    std::map<Tree, std::map<int, int>, treeorder>    defState;  // 1 computing, 2 done
     std::map<std::string, int>                       need;        // state -> deepest past sample read
     std::map<std::string, std::string>               stateValue;  // state -> its value of the sample
     std::map<Tree, int, treeorder>                   sid;
@@ -82,6 +83,9 @@ struct ScalarCompiler::FamCtx {
     std::string                                      cellValue;
     // the calls of the body that are written without a call of the libm
     int                                              inlineCalls = 0;
+    // a trial when the families are planned (famWritable) : the same refusals as the writing,
+    // without generating the code of a node read from outside or of a call
+    bool                                             dry = false;
 
     std::string local() { return subst("fFam$0L$1", T(id), T(locals++)); }
     // the type of a local of the body
@@ -168,6 +172,58 @@ void ScalarCompiler::planFamilies()
         fFamPrivate.insert(p.priv.begin(), p.priv.end());
         fFamilies.push_back(f);
     }
+    for (Family& f : fFamilies) {
+        std::string why;
+        if (!f.dismantled && !famWritable(f, why)) {
+            if (famTrace()) {
+                std::cerr << "fam dismantled : family of " << f.plan.members.size()
+                          << ", its loop cannot be written : " << why << std::endl;
+            }
+            dismantleFamily(f);
+        }
+    }
+}
+
+/// the loop of a family written as a trial, its code thrown away : a family planned by the
+/// shapes of its members can still hold what the writing refuses, and is then dismantled
+/// before the schedule, its members kept as scalar code. A family accumulated in the loop
+/// of an automaton is tried with the automaton
+bool ScalarCompiler::famWritable(const Family& f, std::string& why)
+{
+    const FamilyPlan& plan = f.plan;
+    if (plan.automaton >= 0) {
+        return true;
+    }
+    FamCtx g;
+    famSetup(g, f);
+    g.dry = true;
+    if (plan.group != nullptr) {
+        g.states    = "S";
+        g.neighbour = plan.neighbour;
+    }
+    famExpr(g, plan.tmpl);
+    for (const auto& kv : g.need) {
+        if (!g.stateValue.count(kv.first)) {
+            g.fail("a state read but never computed");
+        }
+    }
+    for (int k : f.fused) {
+        const Family& ff = fFamilies[k];
+        for (bool inLoop : {true, false}) {
+            FamCtx u;
+            famSetup(u, ff);
+            u.dry       = true;
+            u.idx       = "m";
+            u.cellSlot  = ff.plan.cellSlot;
+            u.cellValue = inLoop ? "v" : "S[cell]";
+            famExpr(u, ff.plan.tmpl);
+            if (u.failed) {
+                g.fail(u.reason);
+            }
+        }
+    }
+    why = g.reason;
+    return !g.failed;
 }
 
 /// the audio nodes a family reads from outside : its commons and audio slots ; for an
@@ -227,6 +283,9 @@ void ScalarCompiler::famScheduleEdges(digraph<Tree>& G)
         return false;
     };
     for (Family& f : fFamilies) {
+        if (f.dismantled) {
+            continue;
+        }
         if (f.plan.group != nullptr) {
             // the automaton is emitted at the first read of its current generation : every
             // projection of the group depends on every definition (none reads the group at
@@ -429,7 +488,7 @@ std::string ScalarCompiler::famExpr(FamCtx& g, Tree t)
     };
     if (auto it = g.slotIndex.find(t); it != g.slotIndex.end()) {
         if (g.uniform[it->second]) {
-            return g.val[t] = CS(t);
+            return g.val[t] = g.dry ? std::string("o") : CS(t);
         }
         if (it->second < int(g.plan->cellOffset.size()) && g.plan->cellOffset[it->second] != INT_MIN) {
             // an integer that is the index of the member's cell, up to a constant : exact
@@ -439,7 +498,7 @@ std::string ScalarCompiler::famExpr(FamCtx& g, Tree t)
         return g.val[t] = g.at(subst("fFam$0T$1", T(g.id), T(it->second)), g.idx);
     }
     if (g.plan->commons.count(t)) {
-        return g.val[t] = CS(t);  // what the family reads from outside is the tree's node
+        return g.val[t] = g.dry ? std::string("o") : CS(t);  // what the family reads from outside is the tree's node
     }
     if (auto it = g.aslotIndex.find(t); it != g.aslotIndex.end()) {
         if (it->second == g.cellSlot) {
@@ -450,7 +509,7 @@ std::string ScalarCompiler::famExpr(FamCtx& g, Tree t)
             return "0";
         }
         if (g.auniform[it->second]) {
-            return g.val[t] = CS(t);
+            return g.val[t] = g.dry ? std::string("o") : CS(t);
         }
         g.usedASlots.insert(it->second);
         return g.val[t] = g.at(subst("fFam$0In$1", T(g.id), T(it->second)), g.idx);
@@ -503,7 +562,7 @@ std::string ScalarCompiler::famExpr(FamCtx& g, Tree t)
             if (fG.plan->priv.count(c) || fG.slotIndex.count(c) || fG.aslotIndex.count(c)) {
                 return fC->famExpr(fG, c);
             }
-            return fC->CS(c);
+            return fG.dry ? std::string("o") : fC->CS(c);
         }
         std::string mul(const std::string& a, const std::string& b) { return subst("($0 * $1)", a, b); }
         std::string add(const std::string& a, const std::string& b) { return subst("($0 + $1)", a, b); }
@@ -544,26 +603,48 @@ std::string ScalarCompiler::famExpr(FamCtx& g, Tree t)
             g.fail("projection of a non recursive group");
             return "0";
         }
-        if (g.groupState[grp] == 1) {
-            g.fail("instantaneous self reference");
-            return "0";
-        }
+        // a definition of the group, each in a local : the value of the sample, then the
+        // state. A definition may read another one of its group at the current sample (the
+        // normal form gathers the recursions of a circuit in one group) : that one is written
+        // first ; only a definition that reaches itself at the current sample is refused
+        auto define = [&](int j) {
+            if (g.defState[grp][j] == 2) {
+                return;
+            }
+            if (g.defState[grp][j] == 1) {
+                g.fail("instantaneous self reference");
+                return;
+            }
+            Tree l = defs;
+            for (int k = 0; k < j && isList(l); k++) {
+                l = tl(l);
+            }
+            if (!isList(l)) {
+                g.fail("projection out of its group");
+                return;
+            }
+            g.defState[grp][j]   = 1;
+            const std::string e  = famExpr(g, hd(l));
+            const std::string lv = g.local();
+            g.body.push_back(subst("$0 $1 = $2;", g.lty(), lv, e));
+            g.projVal[grp][j]                = lv;
+            g.stateValue[g.stateKey(grp, j)] = lv;
+            g.defState[grp][j]               = 2;
+        };
+        // the first read of the group writes every definition, in order, since each carries a
+        // state ; a read made while they are written writes only the definition it needs
         if (g.groupState[grp] == 0) {
-            // every definition of the group, in order, each in a local : the value of the
-            // sample, then the state
             g.groupState[grp] = 1;
             int j             = 0;
             for (Tree l = defs; isList(l); l = tl(l), j++) {
-                const std::string e  = famExpr(g, hd(l));
-                const std::string lv = g.local();
-                g.body.push_back(subst("$0 $1 = $2;", g.lty(), lv, e));
-                g.projVal[grp][j]                = lv;
-                g.stateValue[g.stateKey(grp, j)] = lv;
+                define(j);
             }
             g.groupState[grp] = 2;
+        } else {
+            define(i);
         }
         auto it = g.projVal[grp].find(i);
-        if (it == g.projVal[grp].end()) {
+        if (g.failed || it == g.projVal[grp].end()) {
             g.fail("projection out of its group");
             return "0";
         }
@@ -678,6 +759,9 @@ std::string ScalarCompiler::famExpr(FamCtx& g, Tree t)
         xtendedCodegen::CallSite site(isPairedCall(t));
         if (xtendedCodegen::inlineMathVersion(p->name(), types) >= 0) {
             g.inlineCalls++;
+        }
+        if (g.dry) {
+            return keep("f()");
         }
         return keep(p->generateCode(fClass, args, types));
     }

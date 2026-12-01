@@ -198,6 +198,7 @@ class ScalarCompiler : public Compiler {
     void                          checkFamilyOrder();
     void                          dismantleFamily(Family& f);
     void                          famSetup(FamCtx& g, const Family& f);
+    bool                          famWritable(const Family& f, std::string& why);
     void                          famTables(FamCtx& g);
     void                          emitFamily(Family& f);
     void                          emitAutomaton(Family& f);
