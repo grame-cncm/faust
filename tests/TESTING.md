@@ -179,6 +179,29 @@ done
 once (two trees, or a leg and a run by hand) share those files, and a
 program then fails at random. Run one at a time.
 
+These families need a compiler and a `libfaust` built with the LLVM and
+interpreter backends, which the default build leaves out. Build them, and
+their tools, before the legs :
+
+```sh
+make -C build cmake BACKENDS=regular.cmake TARGETS=developer.cmake LLVM_CONFIG=<llvm-config> \
+    CMAKEOPT="-DLLVM_BACKEND='STATIC DYNAMIC' -DINTERP_BACKEND='COMPILER STATIC DYNAMIC'"
+make -C build
+make -C tests/impulse-tests impulsellvm impulseinterp impulseinterp1 LLVM_LIB=<LLVM link flags>
+make -C tools/benchmark dynamic-faust FAUST=<binary under test> LIB=build/lib INC=architecture
+```
+
+With an LLVM installed as a shared library (Ubuntu), add
+`-DLINK_LLVM_STATIC=OFF -DINCLUDE_LLVM_STATIC_IN_ARCHIVE=OFF` to `CMAKEOPT`,
+and pass the same link flags to `dynamic-faust` (`LLVM=`) and to the legs
+(`LLVM_LIB=`), for instance `"$(llvm-config --ldflags) -lLLVM-21"`.
+
+A later rebuild of the tree with the default configuration (the root
+`make`) brings back a compiler without them : every program of an
+`interp` leg then fails with `-lang interp not supported since
+Interpreter backend is not built`, a leg with no response at all. Compile
+one program with `-lang interp` before the legs.
+
 Do not settle for the double-precision legs. A one-sample float bug can
 live for weeks under a double-only gate; the harness has float legs, a
 gate built on top of it must use them.
@@ -276,6 +299,18 @@ accepted failures. On 2026-10-26, `515b25417` fails two more programs :
 slider leaves the interface ; `master-dev` computes the quotient, NaN at
 `x = 0` only, a value the passes do not draw. The normal form holds `x/x =
 1`.
+
+In the float `-ftz 2` legs (`c/float/ftz2`, `cpp/float/ftz2`,
+`ocpp/float/ftz2`), the branch fails `tf_exp`, which `master-dev` passes :
+3e-6 at line 30027 (-0.150417 where the reference has -0.150414), beyond
+the default tolerance of 2e-6, since `tf_exp` has no entry in
+`FLOAT_TOLERANCES` (it fails the plain float legs on both sides, see
+"Accepted failures"). The delay is normalized after the constant
+propagation, and a rule of the branch takes a constant factor out of the
+delay line : one multiplication fewer, the same value in exact arithmetic,
+another rounding in single precision. Observed from
+`master-dev-certification-8` to `master-dev-certification-9` `93481e9f7`
+(2026-11-28 to 2026-12-01, rizen, g++ 15.2.0) ; see "Still to be settled".
 
 Every leg of `Make.gcc` checks its library : `FAUST_LIB_PATH` when set, the
 tree's `libraries` otherwise, which must hold `stdfaust.lib` ; it is
@@ -937,35 +972,19 @@ expected:
       `lfboost`, `lowcut`, `osci`, `parametric_eq`, `phaser_flanger`,
       `spectral_tilt`, `thru_zero_flanger`, `virtual_analog_oscillators`
       and `zita_rev1` (65 responses).
-  - `table2` in `cpp/double/mapp`: diverges from line 189 (output 1,
-    23.56 where the reference has 17.36), the same with `9115873e3`,
-    `78ee9c17f` and the installed 2.94.1 (observed 2026-11-23, Apple
-    clang 21.0.0). The cause is `-mapp` itself, not the C++ compiler:
-    - `fmod(x, y)` becomes `x - y * float(int(x / y))`
-      (`fmodprim.hh`), exact only when the quotient is. The normal form
-      then distributes the division over a sum : `rw2` reads
-      `fmod(2 + x, 7)`, emitted as
-      `2 - 7 * int(0.2857142857142857 + 0.14285714285714285 * x) + x`.
-      At sample 189, `x` is 19 : the sum is 2.9999999999999996, the
-      quotient 2 instead of 3, the index 7 instead of 0, clamped to 6, and
-      the table is read one cell off. On integers the error is a whole
-      `y`, not an ulp. Measured on 980 030 inputs (multiples of `y` and
-      their neighbours, accumulations of 0.1, random values) :
-      `fmod(x, y)` gives 2754 results out of `[0, |y|)` or of the wrong
-      sign ; `fmod(2 + x, 7)`, `fmod(1 + x, 7)` and `fmod(x - 3, 10)`
-      give 3054, of which 2229 are wrong on integers.
-    - `remainder(x, y)` becomes `x - y * float(int(0.5 + x / y))`
-      (`remainderprim.hh`) : `int` truncates towards zero, so the
-      quotient is wrong whenever `0.5 + x / y` is negative, and ties are
-      not rounded to even : `remainder(-5, 3)` gives -2 (1),
-      `remainder(-2.3, 1)` -1.3 (-0.3), `remainder(-7, 2)` -1 (1),
-      `remainder(10, 4)` -2 (2). No program of the suite reads it.
-
-    A correction tried for `fmod` (the quotient corrected by one from the
-    sign and the magnitude of `x - y * q`, a few comparisons and two
-    selects) brought both counts to zero, but was not kept : `-mapp`
-    stays an approximation whose `fmod` and `remainder` may be off by a
-    whole `y`, and must not compute a table index or a delay.
+  - `table2` in `cpp/double/mapp`, and in `llvm/double/mapp` and
+    `interp/double/mapp`, up to `master-dev-certification-9` `f1bd542b6`
+    (observed 2026-11-23 to 2026-11-30) : `-mapp` wrote `fmod(x, y)` as
+    `x - y * float(int(x / y))` when the signals were built, the normal
+    form distributed the division over `2 + x`, and at `x = 19` the read
+    index of the table came out one cell off. The same holds for
+    `remainder`, wrong besides for a negative quotient. Fixed in
+    `93481e9f7` : `fmod` and `remainder` stay nodes through the normal
+    form, and the computing form writes the approximation only outside
+    the cone of the decisions (a table index, the amount of a delay, an
+    integer conversion, a comparison...) ;
+    `tests/compile-tests/mapp-remainders.py` checks it. Kept here for
+    reading older logs.
   - Observed 2026-11-29 in the `llvm` (19) and `llvm1` (13) legs, each run
     alone, with `master-dev-certification-8` `16dbeab18` plus the LLVM fix
     of the tables read across containers, and with `master-dev`
@@ -977,7 +996,8 @@ expected:
     - `prefix` in the `-vec` legs of `llvm`, and of `llvm1` but
       `lv0/fun`, `lv1/fun` and `gfun` ;
     - `table2` in the `-vec -lv 0` legs of `llvm` and `llvm1`, and in
-      `llvm/double/mapp` (the `-mapp` defect of "Still to be settled") ;
+      `llvm/double/mapp` up to `f1bd542b6` (see `table2` in
+      `cpp/double/mapp` above) ;
     - in `llvm/double/vec/gfun` : `smoothdelay` crashes (signal 11) ;
       `priority1` crashes with `master-dev` ; `spectral_level` diverges
       with the branch ;
@@ -985,7 +1005,8 @@ expected:
       `llvm/double/mapp` with the branch : one sample, 0 where the
       reference has 1.5e-05, and none without fast-math
       (`FAUST_OPT=FAUST_LLVM_NO_FM`) : the fast-math flags of the LLVM JIT
-      on the approximations of `-mapp`.
+      on the approximations of `-mapp`. `int_power` passes there with
+      `93481e9f7` (rizen, LLVM 21.1.8).
   - Observed 2026-11-30 with `master-dev-certification-8` `a71874d92`
     plus the renaming of the stack variables of an inlined function, in
     the families that renaming changes (each leg alone ; Apple clang
@@ -1004,6 +1025,30 @@ expected:
       in `c/float` and its `ftz2`, `omp` and `vec` legs the nineteen
       programs of the float list above, but `tester2`, plus
       `lazyselect_sharesums`.
+  - Observed 2026-12-01 with `master-dev-certification-9` `93481e9f7`
+    (rizen, Ubuntu, AMD Ryzen AI 9, g++ 15.2.0, LLVM 21.1.8), each leg
+    alone. Each failure is a failure of `f1bd542b6` and of `master-dev`
+    `ba7873735` too ; `master-dev` fails besides `pow_float_int` and
+    `pow_int_float` in every `interp` and `interp1` leg :
+    - `llvm` : `bs` in every leg, `subcontainer1` in `llvm/double/it`,
+      `prefix` in the `-vec` legs, `table2` in the `-vec -lv 0` legs ;
+    - `llvm1` (linked with `-no-pie`, "Known harness defects" 11) :
+      `prefix` in the `-vec` legs, `table2` in the `-vec -lv 0` legs ;
+    - `interp` : `bs` and `subcontainer1` in every leg, `prefix` and
+      `sound` in the `-vec` legs ;
+    - `interp1` : `subcontainer1` in every leg, `prefix` and `sound` in
+      the `-vec` legs.
+  - Gate 2, observed 2026-11-30 (rizen, `libraries` d02cd24, 2629
+    references) : `ac15_jump_test` and `bassman_middle_jump_test` fail
+    in the four legs with `master-dev` `ba7873735` and with the branch.
+    `tonestacks.lib` writes the coefficients `a3`, `b3`, `a2` and `b2` as
+    sums of monomials of the switch `m` whose terms cancel at `m = 1`. In
+    double, the trusted 2.88.0 and the compilers from 2.93 on are each
+    off the exact output (0.8673063794, checked with mpmath and `-quad`)
+    by about 1e-7, by different amounts : 9.2e-8 with 2.88.0, 4.2e-8
+    from 2.93. The remedy belongs to the compiler, not to the library :
+    `m * m = m` for a boolean signal, and the constants of a sum folded
+    exactly, one rounding per coefficient.
 
 A program that is already broken cannot witness a second breakage: an
 innocuity test run over an already-failing case has no power there, while
@@ -1143,6 +1188,17 @@ does not protect it.
 
     A family whose runner is missing produces no response at all : the
     report names it as not run, it is never a pass.
+11. **`llvm1` links objects that are not position independent.**
+    `dynamic-faust` writes non-PIC object code, and `Make.llvm1` links it
+    with `GCCOPTIONS`, which does not say `-no-pie`. A toolchain that
+    links position-independent executables by default (g++ on Ubuntu)
+    refuses every link (`relocation R_X86_64_32 against ... recompile
+    with -fPIE`) : every leg yields 0 responses, on both sides, and a
+    comparison of the two compilers finds no difference (observed
+    2026-11-30, rizen, g++ 15.2.0). Run the legs with
+    `GCCOPTIONS="-O3 -I../../architecture -Iarchs -pthread -std=c++11
+    -no-pie"`. *Fix:* have `dynamic-faust` write position-independent
+    code, or add `-no-pie` where the toolchain needs it.
 
 ## Still to be settled
 
@@ -1151,15 +1207,11 @@ does not protect it.
   5e-5), at the pass where every control is at its minimum ; a defect of
   the computing form, open.
 
-- **`table2` under `-mapp`** (`cpp/double/mapp`) fails with the branch and
-  passes with `master-dev` : a defect of the branch, open, not an accepted
-  failure. `-mapp` replaces `fmod(2 + x, 7)` by an approximation whose
-  integer part indexes a table ; the normal form distributes the constant
-  factor over `2 + x`, and at `x = 19` the integer part gives 7 instead of
-  0. An approximation that changes the rounding must not reach a table
-  index (`LA-FORME-DE-CALCUL`, the transformations) ; the two index
-  differences `master-dev` makes too do not change its output.
-
+- **`tf_exp` in the float `-ftz 2` legs** : 3e-6 against a tolerance of
+  2e-6 with the branch, passed by `master-dev` ; a constant factor taken
+  out of a delay line rounds otherwise in single precision (see Gate 1).
+  To decide : an entry for `tf_exp` in `FLOAT_TOLERANCES`, or a change of
+  the rule.
 
 - The status of each of the other suites under `tests/` — gate,
   informative, or abandoned. This has to be written down once.
