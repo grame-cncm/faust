@@ -158,15 +158,21 @@ void checkDelayCausality(Tree s1, Tree s2, const interval& i1)
 }
 
 /**
- * The checks the old engine raised during inference, applied per signal node.
+ * The checks the old engine raised during inference, applied per signal node. A typing that
+ * defers the intervals runs on an intermediate form (-lcc), before the passes that bound the
+ * conversions to integers : a delay amount that it cannot bound is left to the final typing,
+ * whose intervals decide ; a bounded amount that may be negative is refused there already.
  */
-static void checkSignal(Tree t, TypeSolver& solver)
+static void checkSignal(Tree t, TypeSolver& solver, bool intervals)
 {
     Tree s1, s2, s3, s4, sf, part, x, y, z, u, min, max, cur;
 
     if (isSigDelay(t, s1, s2)) {
         if (sigs::g.gCausality) {
-            checkDelayCausality(s1, s2, solver.interval(s2));
+            const interval i = solver.interval(s2);
+            if (intervals || (i.isValid() && i.isBounded())) {
+                checkDelayCausality(s1, s2, i);
+            }
         }
     } else if (isSigPrefix(t, s1, s2)) {
         checkInit(solver.type(s1));  // the initial value must be known at init time
@@ -246,7 +252,7 @@ void typeAnnotation(Tree sig, bool causality, bool intervals)
     // the walk is top-down while the solver is demand-driven).
     walkSignals(sig, solver, [&](Tree t) {
         setSigType(t, solver.type(t));
-        checkSignal(t, solver);
+        checkSignal(t, solver, intervals);
     });
 }
 
