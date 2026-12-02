@@ -67,11 +67,13 @@ class WASTCodeContainer : public virtual CodeContainer {
         }
 
         // "name", "filename" found in medata
+        // Extended: a host compares the widgets' defaults of this JSON with the values the
+        // module's instanceResetUserInterface writes, so they need every digit of REAL
         JSONInstVisitor<REAL> json_visitor2(
             "", "", fNumInputs, fNumOutputs, -1, "", "", FAUSTVERSION,
             gGlobal->printCompilationOptions1(), gGlobal->gReader.listLibraryFiles(),
             gGlobal->gImportDirList, gGlobal->gWASTVisitor->getStructSize(), path_index_table,
-            MemoryLayoutType());
+            MemoryLayoutType(), {}, true);
         generateUserInterface(&json_visitor2);
         generateMetaData(&json_visitor2);
 
