@@ -1,0 +1,17 @@
+# The divergences of the values stage examined and explained : a variant marked ~ whose first
+# divergence exceeds 8 units in the last place of the peak, on one program. Each line accepts that
+# divergence up to its ceiling ; beyond it, the case is SUSPECT again. Columns, separated by tabs :
+#   variant    a regular expression on the whole variant
+#   program    a regular expression on the whole file name of the program
+#   precision  all, double or single
+#   ceiling    the largest first divergence accepted, in units in the last place of the peak
+#   reason     what was measured
+#
+# Measured on 2026-12-02 (c57eb30c1, g++ 15.2.0 -O0 -ffp-contract=off, 60000 samples).
+#
+-eta|-etai 1|-etar	thru_zero_flanger\.dsp	all	1024	identical to the bit up to sample 265 (single) and 267 (double), then 268 units ; the largest difference is 6e-14 of the peak in double, 3e-5 in single
+-ftz [12]	thru_zero_flanger\.dsp	all	8192	identical to the bit up to sample 265, then 4285 units in double and 536 in single ; the largest difference is 1.8e-12 of the peak in double, 6.4e-5 in single
+-ls.*|-vec.*	thru_zero_flanger\.dsp	single	8192	identical to the bit up to sample 265, then 4289 units ; the largest difference is 8.9e-4 of the peak (-61 dB)
+-eta|-etai 1|-etar|-noshs	zita_rev1\.dsp	all	1024	identical to the bit up to sample 3239, then 118 to 271 units ; the largest difference is 5.3e-14 of the peak in double, 3.8e-5 in single
+-ftz [12]|-nolt	table\.dsp	all	64	12 to 15 units from the first sample ; the largest difference is 1.4e-13 of the peak in double, 7.5e-5 in single
+-nosl	fam_smooth_inputs_8\.dsp	all	64	9.8 units from the first sample, in double ; the largest difference is 2.2e-15 of the peak

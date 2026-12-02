@@ -42,6 +42,12 @@ options are ignored in that comparison. Otherwise the response is judged as foll
   amplifies it;
 - `≠`: the first divergence and the largest difference are recorded.
 
+A `~` divergence beyond 8 units is `SUSPECT`, unless [examined.tsv](examined.tsv) explains it for
+its variant, program and precision. It is then `EXAMINED`, up to the ceiling of that line, and
+`SUSPECT` again beyond it. The output can show a divergence late, when a delayed path reaches it:
+the internal state differed earlier without being visible. The list keeps the 8-unit threshold
+for every other program.
+
 An exception of the harness itself is the verdict `HARNESS-ERROR` of its case, with its type, its
 message and its line: it neither stops the stage nor hides the other cases.
 

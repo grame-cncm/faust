@@ -30,6 +30,8 @@ four passes, the last two polyphonic, the second on random inputs). A variant wh
   ~  at the first sample where they differ, the two values must agree within 8 units in the
      last place of the precision, relative to the peak of the response (judged in absolute : a
      value near zero is judged against the peak, not against itself) ; what follows a legal first divergence is not judged (a recursion amplifies it) ;
+     A divergence beyond 8 units that examined.tsv explains, for its variant, program and
+     precision, is EXAMINED up to the ceiling of its line, and SUSPECT beyond ;
   ≠  recorded : the first divergence and the largest difference.
 
 Results : <out>/crash.tsv, <out>/values.tsv, and a summary on the standard output. The exit
@@ -433,8 +435,9 @@ def run_binary(args, archs, work):
     return "OK", values
 
 
-def judge(effect, prec, base, var):
-    """the verdict of a response against the default response"""
+def judge(effect, prec, base, var, examined=()):
+    """the verdict of a response against the default response ; examined : the entries of
+    examined.tsv that name this variant, program and precision"""
     if len(base) != len(var) or any(len(a) != len(b) for a, b in zip(base, var)):
         return "DEFECT", "responses of different shapes"
     peak = max((abs(x) for row in base for x in row if math.isfinite(x)), default=0.0)
@@ -459,8 +462,20 @@ def judge(effect, prec, base, var):
     if effect == "=":
         return "DEFECT", detail
     if effect == "~":
-        return ("ULP" if ulps <= 8 else "SUSPECT"), detail
+        if ulps <= 8:
+            return "ULP", detail
+        # a divergence examined and explained is accepted up to its ceiling, never beyond
+        for e in examined:
+            if ulps <= e["ceiling"]:
+                return "EXAMINED", f"{detail} ; examined, ceiling {e['ceiling']:g} : {e['reason']}"
+        return "SUSPECT", detail
     return "DIFFERENT", detail
+
+
+def examined_for(args, variant, prog, prec):
+    """the entries of examined.tsv for one variant, program and precision"""
+    return [e for e in args.examined if re.fullmatch(e["variant"], variant) and re.fullmatch(e["program"], prog.name)
+            and e["precision"] in ("all", prec)]
 
 
 def harness_error():
@@ -506,7 +521,8 @@ def values_cases(args, archs, prog, lang, prec, variants):
                     if status != "OK":
                         rows.append((lang, prec, v["variant"], prog, "DEFECT", status))
                     else:
-                        verdict, detail = judge(v["effect"], prec, base, resp)
+                        verdict, detail = judge(v["effect"], prec, base, resp,
+                                                examined_for(args, v["variant"], prog, prec))
                         rows.append((lang, prec, v["variant"], prog, verdict, detail))
             except Exception:
                 rows.append((lang, prec, v["variant"], prog, "HARNESS-ERROR", harness_error()))
@@ -554,7 +570,8 @@ def values_stage(args, variants, programs):
     for r in rows:
         counts.setdefault(r[2], {}).setdefault(r[4], 0)
         counts[r[2]][r[4]] += 1
-    order = ["SAME-CODE", "IDENTICAL", "ULP", "DIFFERENT", "SUSPECT", "DEFECT", "NOT-JUDGED", "HARNESS-ERROR"]
+    order = ["SAME-CODE", "IDENTICAL", "ULP", "EXAMINED", "DIFFERENT", "SUSPECT", "DEFECT", "NOT-JUDGED",
+             "HARNESS-ERROR"]
     print("variant\t" + "\t".join(order))
     for v in ["(default)"] + [v["variant"] for v in judged]:
         c = counts.get(v, {})
@@ -594,6 +611,8 @@ def main():
     parser.add_argument("--only", help="a regular expression on the paths of the programs")
     parser.add_argument("--variants", help="a regular expression on the variants")
     parser.add_argument("--table", type=Path, default=HERE / "variants.tsv", help="the table of the variants")
+    parser.add_argument("--examined", dest="examined_table", type=Path, default=HERE / "examined.tsv",
+                        help="values stage : the divergences examined and explained, each up to its ceiling")
     parser.add_argument("--jobs", type=int, default=os.cpu_count())
     parser.add_argument("--timeout", type=int, default=300)
     parser.add_argument("--memory", type=float, default=8, help="the address space of a compilation, in GB")
@@ -610,6 +629,10 @@ def main():
 
     variants = [dict(zip(["variant", "effect", "scope", "covers"], row)) for row in read_tsv(args.table, 4)]
     excluded = read_tsv(HERE / "excluded.tsv", 2)
+    args.examined = [dict(zip(["variant", "program", "precision", "ceiling", "reason"], row))
+                     for row in read_tsv(args.examined_table, 5)]
+    for e in args.examined:
+        e["ceiling"] = float(e["ceiling"])
     version = subprocess.run([str(args.faust), "--version"], capture_output=True, text=True).stdout
     print(f"{args.faust} : " + next((l for l in version.splitlines() if l.startswith("Source commit")),
                                     "no Source commit line"))
