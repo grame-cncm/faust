@@ -36,6 +36,7 @@
 
 #include "Text.hh"
 #include "compatibility.hh"
+#include "compile.hh"
 #include "dag_instructions_compiler.hh"
 #include "description.hh"
 #include "doc.hh"
