@@ -43,6 +43,10 @@ int main()
                             FAUSTFLOAT* inputs[]  = {input0, input1};
                             FAUSTFLOAT* outputs[] = {output0, output1};
                             adapter->compute(count, inputs, outputs);
+                            bool inputs_unchanged = true;
+                            for (int i = 0; i < count; ++i) {
+                                inputs_unchanged &= input0[i] == 1 && input1[i] == -1;
+                            }
                             int clears = inner->clears;
                             if (reset == 0) {
                                 adapter->instanceClear();
@@ -67,12 +71,14 @@ int main()
                                     ok &= outputs[ch][i] == 0;
                                 }
                             }
+                            ok &= inputs_unchanged;
                             ++cases;
                             if (!ok) {
                                 ++failures;
                                 std::cerr << "FAIL down=" << down << " filter=" << filter
                                           << " factor=" << factor << " round=" << round
                                           << " lifecycle=" << lifecycle << " reset=" << reset
+                                          << " inputs_unchanged=" << inputs_unchanged
                                           << " count=" << count << " first=" << output0[0] << '\n';
                             }
                         }
