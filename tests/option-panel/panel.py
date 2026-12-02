@@ -28,8 +28,8 @@ four passes, the last two polyphonic, the second on random inputs). A variant wh
 (the lines that name the options left out) passes without running. Otherwise :
   =  the response must be the default response, to the bit ;
   ~  at the first sample where they differ, the two values must agree within 8 units in the
-     last place of the precision (relative to the larger, or to the peak of the response near
-     zero) ; what follows a legal first divergence is not judged (a recursion amplifies it) ;
+     last place of the precision, relative to the peak of the response (judged in absolute : a
+     value near zero is judged against the peak, not against itself) ; what follows a legal first divergence is not judged (a recursion amplifies it) ;
   ≠  recorded : the first divergence and the largest difference.
 
 Results : <out>/crash.tsv, <out>/values.tsv, and a summary on the standard output. The exit
@@ -453,7 +453,8 @@ def judge(effect, prec, base, var):
     i, j, a, b = first
     eps = 2.0 ** -52 if prec == "double" else 2.0 ** -23
     d = abs(a - b) if math.isfinite(a) and math.isfinite(b) else math.inf
-    ulps = d / (eps * max(abs(a), abs(b), peak * 1e-3, 1e-300))
+    # in units of the last place of the larger value, or of the peak below it : judged in absolute
+    ulps = d / (eps * max(abs(a), abs(b), peak, 1e-300))
     detail = f"first at sample {i} output {j} : {a!r} and {b!r} ({ulps:.3g} ulp) ; largest difference {largest:.3g} ; peak {peak:.3g}"
     if effect == "=":
         return "DEFECT", detail

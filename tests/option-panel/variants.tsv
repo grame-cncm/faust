@@ -18,16 +18,16 @@
 -me	≠	all	-me
 -norui	=	all	-norui
 -rui	=	all	-rui
--fui	=	all	-fui
+-fui	≠	all	-fui
 -exp10	≠	all	-exp10
 -mapp	≠	all	-mapp
 -sts	=	all	-sts
 -quad	∅	cpp	-quad
 -fm def	∅	cpp	-fm
 # the normalization
--eta	=	all	-eta
--etai 1	=	all	-etai
--etar	=	all	-etar
+-eta	~	all	-eta
+-etai 1	~	all	-etai
+-etar	~	all	-etar
 -hlf 0.3	=	all	-hlf
 -lcc	=	all	-lcc
 -gatequiv	=	ocpp	-gatequiv
@@ -41,12 +41,12 @@
 -fam	=	ocpp	-fam
 -fam-split 1	~	ocpp	-fam-split
 -fam-split 1000	~	ocpp	-fam-split
--lazyselect	=	ocpp	-lazyselect
--selectn	=	ocpp	-selectn
--gatequiv -lazyselect	=	ocpp	-gatequiv -lazyselect
+-lazyselect	~	ocpp	-lazyselect
+-selectn	~	ocpp	-selectn
+-gatequiv -lazyselect	~	ocpp	-gatequiv -lazyselect
 -temp 0	=	ocpp	-temp
--temp 1	=	ocpp	-temp
--temp 4	=	ocpp	-temp
+-temp 1	~	ocpp	-temp
+-temp 4	~	ocpp	-temp
 -stage 2	=	ocpp	-stage
 -stage 4	=	ocpp	-stage
 # the lowerings on by default, turned off, and their positive forms

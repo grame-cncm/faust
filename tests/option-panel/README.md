@@ -37,7 +37,9 @@ options are ignored in that comparison. Otherwise the response is judged as foll
 
 - `=`: it must equal the default response to the bit;
 - `~`: at the first sample where the two responses differ, they must agree within 8 units in the
-  last place;
+  last place of the peak of the response: a value near zero is judged against the peak, not
+  against itself. What follows a legal first divergence is not judged, since a recursion
+  amplifies it;
 - `≠`: the first divergence and the largest difference are recorded.
 
 An exception of the harness itself is the verdict `HARNESS-ERROR` of its case, with its type, its
