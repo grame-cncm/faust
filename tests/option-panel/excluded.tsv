@@ -1,0 +1,37 @@
+# The options of `faust -h` and of the parser that the panel does not exercise, and why.
+# Columns, separated by tabs : the option, the reason.
+-a	the architecture : the panel chooses it
+-i	the architecture inlined : the panel chooses it
+-A	a search path of the architectures
+-I	a search path of the libraries : the panel passes the directory of the program
+-L	an LLVM module to link
+-o	the output file : the panel chooses it
+-O	the output directory : the panel chooses it
+-lang	the backend : an axis of the panel
+-single	the precision : an axis of the panel
+-double	the precision : an axis of the panel
+-fx	fixed point : needs the ap_fixed.h header of Xilinx (tests/compile-tests/fixed-point-tables.py)
+-fx-size	fixed point : needs the ap_fixed.h header of Xilinx
+-pn	the name of the entry point : the panel's programs define process
+-inj	a source file injected into the architecture : no program is compiled
+-ssi	an input expression of the stepped diagram : a Faust expression of the program's arity
+-ssc	a control set in the stepped diagram : a label of the program
+-style	a style file of the diagrams
+-vhdl-trace	the VHDL backend
+-vhdl-float	the VHDL backend
+-vhdl-components	the VHDL backend
+-noreprc	the Rust backend
+-rnt	the Rust backend
+-rnlm	the Rust backend
+-lm	a local machine of the remote compilation
+-rm	a remote machine
+-poly	the polyphonic mode of the remote compilation
+-voices	the polyphonic mode of the remote compilation
+-group	the polyphonic mode of the remote compilation
+-h	the help
+-v	the version
+-libdir	a directory printed
+-includedir	a directory printed
+-archdir	a directory printed
+-dspdir	a directory printed
+-pathslist	the paths printed

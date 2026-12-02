@@ -1,0 +1,161 @@
+# The variants of the option panel : one line per variant, compared with the default compilation
+# of the same backend and precision. Columns, separated by tabs :
+#   variant  the options added to the default ones
+#   effect   = the response is identical to the bit ; ~ within the tolerance (an order of
+#            operations changes) ; ≠ the numbers may change (recorded, not judged) ;
+#            ∅ the code is not judged (auxiliary outputs, or a form the harness cannot run)
+#   scope    the backends where the variant means something : all, cpp, ocpp, c. Every variant runs
+#            on every backend of the panel at the crash stage : an option of one backend must be
+#            ignored, or refused with a message, by the others
+#   covers   the options of `faust -h` and of the parser this line exercises (the check of the
+#            inventory requires every one of them to be covered, or listed in excluded.tsv)
+#
+# the numbers
+-es 0	≠	all	-es
+-ftz 1	~	all	-ftz
+-ftz 2	~	all	-ftz
+-cir	=	all	-cir
+-me	≠	all	-me
+-norui	=	all	-norui
+-rui	=	all	-rui
+-fui	=	all	-fui
+-exp10	≠	all	-exp10
+-mapp	≠	all	-mapp
+-sts	=	all	-sts
+-quad	∅	cpp	-quad
+-fm def	∅	cpp	-fm
+# the normalization
+-eta	=	all	-eta
+-etai 1	=	all	-etai
+-etar	=	all	-etar
+-hlf 0.3	=	all	-hlf
+-lcc	=	all	-lcc
+-gatequiv	=	ocpp	-gatequiv
+-reassoc	~	ocpp	-reassoc
+-mindelay 64	≠	ocpp	-mindelay
+# the forms
+-iirt	~	ocpp	-iirt
+-lsum	~	ocpp	-lsum
+-mxr	~	ocpp	-mxr
+-nofam	~	ocpp	-nofam
+-fam	=	ocpp	-fam
+-fam-split 1	~	ocpp	-fam-split
+-fam-split 1000	~	ocpp	-fam-split
+-lazyselect	=	ocpp	-lazyselect
+-selectn	=	ocpp	-selectn
+-gatequiv -lazyselect	=	ocpp	-gatequiv -lazyselect
+-temp 0	=	ocpp	-temp
+-temp 1	=	ocpp	-temp
+-temp 4	=	ocpp	-temp
+-stage 2	=	ocpp	-stage
+-stage 4	=	ocpp	-stage
+# the lowerings on by default, turned off, and their positive forms
+-noshs	~	all	-noshs
+-shs	=	all	-shs
+-noxw	~	all	-noxw
+-xw	=	all	-xw
+-noin	~	all	-noin
+-in	=	all	-in
+-nomc	=	all	-nomc
+-mc	=	all	-mc
+-noim	~	all	-noim
+-im	=	all	-im
+-nost	~	all	-nost
+-st	=	all	-st
+-norcp	~	all	-norcp
+-rcp	=	all	-rcp
+-nogt	=	all	-nogt
+-gt	=	all	-gt
+-nosl	~	all	-nosl
+-sl	=	all	-sl
+-nolt	~	all	-nolt
+-lt	=	all	-lt
+# the memory of the delays and of the tables
+-mcd 0	=	all	-mcd
+-mcd 1024	=	all	-mcd
+-mdd 0	=	all	-mdd
+-mdd 4096	=	all	-mdd
+-mdy 1	=	all	-mdy
+-mdy 100	=	all	-mdy
+-dlt 0	=	cpp	-dlt
+-dlt 256	=	cpp	-dlt
+-dlt 4096	=	cpp	-dlt
+-rp	=	ocpp	-rp
+-ct 0	=	all	-ct
+-it	=	cpp	-it
+-mem	∅	all	-mem
+-mem0	∅	all	-mem0
+-it -mem1	∅	cpp	-mem1
+-it -mem2	∅	cpp	-mem2
+-it -mem3	∅	c	-mem3
+-it -mem1 -fpga-mem 1024 -fpga-mem-th 1	∅	cpp	-fpga-mem -fpga-mem-th
+# the scheduling and the loops
+-ss 8	~	ocpp	-ss
+-ss 9	~	ocpp	-ss
+-ss 11	~	ocpp	-ss
+-ss 12	~	ocpp	-ss
+-ls	~	ocpp	-ls
+-ls -ls-sched bf	~	ocpp	-ls-sched
+-ls -ls-sched model	~	ocpp	-ls-sched
+-ls -ls-sched layers	~	ocpp	-ls-sched
+-ls -ls-sched cs2	~	ocpp	-ls-sched
+-ls -ls-sched cs2b	~	ocpp	-ls-sched
+-ls -ls-R 8 -ls-U 2	~	ocpp	-ls-R -ls-U
+-ls-fuse	~	ocpp	-ls-fuse
+-ls-fuse -ls-fuse-ops 64	~	ocpp	-ls-fuse-ops
+-ls-fuse -ls-cl 5	~	ocpp	-ls-cl
+-ls-fuse -ls-load 0	~	ocpp	-ls-load
+-ls-fuse -ls-spill 1	~	ocpp	-ls-spill
+-ls -ls-adopt	~	ocpp	-ls-adopt
+-scal	=	all	-scal
+-inpl	=	all	-inpl
+-vec	~	all	-vec
+-vec -lv 1	~	all	-lv
+-vec -vs 4	~	all	-vs
+-vec -vs 256	~	all	-vs
+-vec -fun	~	cpp	-fun
+-vec -dfs	~	all	-dfs
+-vec -g	~	all	-g
+-omp	∅	all	-omp
+-omp -pl	∅	all	-pl
+-sch	∅	cpp	-sch
+-ocl	∅	all	-ocl
+-cuda	∅	all	-cuda
+# the form of the code
+-nvi	=	cpp	-nvi
+-clang	=	all	-clang
+-fp	=	all	-fp
+-uim	=	all	-uim
+-ns panel	∅	cpp	-ns
+-cn paneldsp -scn paneldspbase	∅	all	-cn -scn
+-light	∅	all	-light
+-os	∅	cpp	-os
+-ec	∅	cpp	-ec
+-cm	∅	cpp	-cm
+# the certification
+-nocert	=	all	-nocert
+-mcs 0	=	all	-mcs
+-mcs 1000	∅	all	-mcs
+# the auxiliary outputs
+-svg	∅	all	-svg
+-ps	∅	all	-ps
+-svg -sd -drf -sn -blur -sc	∅	all	-sd -drf -sn -blur -sc
+-svg -f 2 -fc 1 -mns 10	∅	all	-f -fc -mns
+-svg -sst 4	∅	all	-sst
+-svg -sst 4 -sso 8	∅	all	-sso
+-mdoc	∅	all	-mdoc
+-mdoc -mdlang fr -stripmdoc	∅	all	-mdlang -stripmdoc
+-xml	∅	all	-xml
+-json	∅	all	-json
+-tg	∅	all	-tg
+-sg	∅	all	-sg
+-rg	∅	all	-rg
+-sng	∅	ocpp	-sng
+-norm	∅	all	-norm
+-sig	∅	ocpp	-sig
+-d	∅	all	-d
+-time	∅	all	-time
+-flist	∅	all	-flist
+-e	∅	all	-e
+-wall	∅	all	-wall
+-t 600	∅	all	-t
