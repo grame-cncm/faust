@@ -1700,7 +1700,7 @@ void ScalarCompiler::conditionAnnotation(Tree l)
 
 // State boundaries of the lazy-select condition propagation : below these
 // nodes the condition is forced to nil (unconditional). Everything feeding a
-// state sink (delay lines, recursions, tables, soundfiles) must run every
+// state sink (delay lines, recursions, filters, tables, soundfiles) must run every
 // sample whatever the selection -- Faust's strict state semantics : an
 // unheard echo still ages. Observables (bargraphs, attach) and foreign
 // functions (side effects) are boundaries too.
@@ -1712,6 +1712,12 @@ static bool isConditionBoundary(Tree t)
         return true;
     }
     if (isProj(t, &i, x) || isRec(t, x, y)) {
+        return true;
+    }
+    // the stateful nodes of the normal form : an IIR and an IRM read their own past, a FIR
+    // the past of its input, a register delays it. Guarded, the state of a branch that is
+    // not selected would be shifted without being computed
+    if (isSigIIR(t) || isSigIRM(t) || isSigFIR(t) || isSigRegister(t, &i, x)) {
         return true;
     }
     if (isSigWRTbl(t, x, y) || isSigWRTbl(t, x, y, u, v) || isSigRDTbl(t, x, y) ||
