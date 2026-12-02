@@ -600,6 +600,10 @@ class interpreter_dsp_aux : public interpreter_dsp_base {
             std::cout << "classInit " << sample_rate << std::endl;
         }
 
+        // The tables of the subcontainers are filled here and may read 'fSampleRate'
+        // (ma.SR in rdtable), so it is stored before the static init instructions
+        fFBCExecutor->setIntValue(fFactory->fSROffset, sample_rate);
+
         if (fFailed) {
             return;
         }

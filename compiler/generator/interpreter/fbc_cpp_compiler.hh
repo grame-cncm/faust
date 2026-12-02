@@ -868,7 +868,11 @@ class FBCCPPGenerator : public FBCInterpreter<T, 0> {
         tab(tabs + 1, out);
         out << "virtual void classInit(int sample_rate)";
         {
+            // The static init block may read 'fSampleRate' (tables of the subcontainers)
             FBCCPPCompiler<T> compiler;
+            compiler.AddBlock();
+            compiler.AddInst("fIntHeap[" + std::to_string(this->fFactory->fSROffset) +
+                             "] = sample_rate;");
             compiler.CompileBlock(this->fFactory->fStaticInitBlock, tabs + 1, out);
         }
 
