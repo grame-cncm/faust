@@ -677,18 +677,6 @@ static Tree simplifyToNormalFormAux(Tree LS)
         endTiming("L4 typeAnnotation");
     }
 
-    // The powers of integers wrap on 32 bits, folded or computed : every backend gets their
-    // products, once no simplification follows (issue #1421)
-    {
-        startTiming("Integer powers as products");
-        Tree L4p = signalIntegerPowerPromote(L4);
-        endTiming("Integer powers as products");
-        if (L4p != L4) {
-            L4 = L4p;
-            typeAnnotation(L4, gGlobal->gLocalCausalityCheck, false);
-        }
-    }
-
     if (gGlobal->gEtaHarvest) {
         startTiming("normalizeFixpoint");
         L4 = normalizeFixpoint(L4);
@@ -703,6 +691,19 @@ static Tree simplifyToNormalFormAux(Tree LS)
         startTiming("L4 typeAnnotation");
         typeAnnotation(L4, gGlobal->gLocalCausalityCheck, false);
         endTiming("L4 typeAnnotation");
+    }
+
+    // The powers of integers wrap on 32 bits, folded or computed : every backend gets their
+    // products, once no simplification follows (issue #1421). The -eta fixpoint simplifies,
+    // and its simplifications fold the products back into powers : it comes first
+    {
+        startTiming("Integer powers as products");
+        Tree L4p = signalIntegerPowerPromote(L4);
+        endTiming("Integer powers as products");
+        if (L4p != L4) {
+            L4 = L4p;
+            typeAnnotation(L4, gGlobal->gLocalCausalityCheck, false);
+        }
     }
 
     // The groups were made minimal at the birth of the symbolic form, before the
