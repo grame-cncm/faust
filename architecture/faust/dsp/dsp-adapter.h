@@ -567,14 +567,15 @@ class dsp_down_sampler : public sr_sampler<FILTER> {
             
             // Adapt inputs
             FAUSTFLOAT** fInputs = (FAUSTFLOAT**)alloca(this->fDSP->getNumInputs() * sizeof(FAUSTFLOAT*));
+            FAUSTFLOAT* filtered = (FAUSTFLOAT*)alloca(sizeof(FAUSTFLOAT) * count);
             for (int chan = 0; chan < this->fDSP->getNumInputs(); chan++) {
-                // Lowpass filtering in place on 'inputs'
-                this->fInputLowPass[chan].compute(count, inputs[chan], inputs[chan]);
+                // The caller may share its input buffers with another DSP.
+                this->fInputLowPass[chan].compute(count, inputs[chan], filtered);
                 // Allocate fInputs with 'real_count' frames
                 fInputs[chan] = (FAUSTFLOAT*)alloca(sizeof(FAUSTFLOAT) * real_count);
                 // Decimate
                 for (int frame = 0; frame < real_count; frame++) {
-                    fInputs[chan][frame] = inputs[chan][frame * this->getFactor()];
+                    fInputs[chan][frame] = filtered[frame * this->getFactor()];
                 }
             }
             
