@@ -72,6 +72,7 @@ CodeContainer::CodeContainer()
       fNumSoundfiles(0),
       fSubContainerType(kInt),
       fGeneratedSR(false),
+      fStoredSubSR(false),
       fExtGlobalDeclarationInstructions(IB::genBlockInst()),
       fGlobalDeclarationInstructions(IB::genBlockInst()),
       fDeclarationInstructions(IB::genBlockInst()),
@@ -449,6 +450,8 @@ void CodeContainer::processFIR(void)
     // ==========================================================================================
 
     if (gGlobal->gInlineTable) {
+        storeSubContainersSR();
+
         // Rename 'sig' in 'dsp', remove 'dsp' allocation, inline subcontainers 'instanceInit' and
         // 'fill' function call
         fStaticInitInstructions = inlineSubcontainersFunCalls(fStaticInitInstructions);
@@ -585,7 +588,15 @@ void CodeContainer::mergeSubContainers()
 {
     BlockInst* sub_ui = new BlockInst();
 
+    storeSubContainersSR();
+
     for (const auto& it : fSubContainers) {
+        // A subcontainer that reads ma.SR declares its own 'fSampleRate': the main struct
+        // already has one, which the merged code reads, so the copy is dropped
+        it->fDeclarationInstructions->fCode.remove_if([](StatementInst* inst) {
+            DeclareVarInst* dec = dynamic_cast<DeclareVarInst*>(inst);
+            return dec && dec->fAddress->getName() == "fSampleRate";
+        });
         // Merge the subcontainer in the main one
         fExtGlobalDeclarationInstructions->merge(it->fExtGlobalDeclarationInstructions);
         fGlobalDeclarationInstructions->merge(it->fGlobalDeclarationInstructions);
@@ -792,6 +803,20 @@ BlockInst* CodeContainer::flattenFIR(void)
     global_block->merge(fPostComputeBlockInstructions);
 
     return global_block;
+}
+
+void CodeContainer::storeSubContainersSR()
+{
+    // The inlined fill may read 'fSampleRate' (ma.SR in an rdtable) in the static init, which
+    // runs before instanceConstants: as a separate subcontainer does, its instanceInit first
+    // stores the sample rate, in the main struct once 'sig' is renamed in 'dsp'
+    for (const auto& it : fSubContainers) {
+        if (it->fGeneratedSR && !it->fStoredSubSR) {
+            it->pushPreInitMethod(
+                IB::genStoreStructVar("fSampleRate", IB::genLoadFunArgsVar("sample_rate")));
+            it->fStoredSubSR = true;
+        }
+    }
 }
 
 BlockInst* CodeContainer::inlineSubcontainersFunCalls(BlockInst* block)

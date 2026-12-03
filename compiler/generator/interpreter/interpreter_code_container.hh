@@ -43,6 +43,10 @@ class InterpreterCodeContainer : public virtual CodeContainer {
         }
     }
 
+    // The FBC blocks have no 'sample_rate' argument: the interpreter DSP stores it in the heap
+    // before the static init block (classInit) and the init block (instanceConstants)
+    virtual void storeSubContainersSR() {}
+
     // To be implemented in each InterpreterScalarCodeContainer and InterpreterVectorCodeContainer
     // classes
     virtual FBCBlockInstruction<REAL>* generateCompute() = 0;

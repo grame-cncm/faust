@@ -80,6 +80,7 @@ class CodeContainer : public virtual Garbageable {
 
     int  fSubContainerType;
     bool fGeneratedSR;
+    bool fStoredSubSR;  ///< storeSubContainersSR has added the store to this subcontainer
 
     MemoryLayoutType fMemoryLayout;
     std::string      fKlassName;
@@ -219,6 +220,10 @@ class CodeContainer : public virtual Garbageable {
         pushPreInitMethod(
             IB::genStoreStructVar("fSampleRate", IB::genLoadFunArgsVar("sample_rate")));
     }
+
+    // A subcontainer merged in the main class (-it, or a backend that always merges) has no
+    // generateSR: its inlined instanceInit is given the store of the sample rate here
+    virtual void storeSubContainersSR();
 
     BlockInst* inlineSubcontainersFunCalls(BlockInst* block);
 

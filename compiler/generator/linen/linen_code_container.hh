@@ -50,6 +50,10 @@ class LinenCodeContainer : public virtual CodeContainer {
 
     virtual void generateSR();
 
+    // The state starts with 'fSampleRate' set from self.sample_rate, and the inlined code has
+    // no 'sample_rate' variable
+    virtual void storeSubContainersSR() {}
+
    public:
     LinenCodeContainer() {}
     LinenCodeContainer(const std::string& name, int numInputs, int numOutputs, std::ostream* out);
