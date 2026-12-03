@@ -251,6 +251,12 @@ and the program is simply never tested. The count is the only trace:
 it uses are being removed, and every harness file leaves it out of its
 list of programs.
 
+`sound` is not tested by the backends that have no soundfiles :
+`Make.java`, `Make.cmajor` and `Make.jsfx` leave it out of their list,
+so their legs compare 109 programs, and each leg prints
+`SKIP sound.dsp: ...` ; `Make.dlang` keeps a rule for it that only
+prints `sound.ir cannot be tested with D backend`.
+
 **Half-length legs.** Twelve drivers (`impulsearch6`, `7bis`, `7qua`, `8`,
 `8bis`, `8ter`, `9`, `9bis`, `9ter`, `9qua`, `10`, `10bis`) have no
 polyphonic run and print 30000 samples instead of 60000 ; their header

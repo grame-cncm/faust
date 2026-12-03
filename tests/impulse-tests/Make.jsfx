@@ -25,12 +25,16 @@ FAUSTOPTIONS ?=
 dspfiles := $(wildcard dsp/*.dsp)
 # osc_enable is not tested : the enable and control primitives it uses are being removed
 dspfiles := $(filter-out dsp/osc_enable.dsp,$(dspfiles))
-listfiles = $(dspfiles:dsp/%.dsp=ir/$1/%.ir) 
+# JSFX has no soundfiles (faust: 'Soundfile is not available in JSFX'). Keep the exclusion
+# visible.
+dspfiles := $(filter-out dsp/sound.dsp,$(dspfiles))
+listfiles = $(dspfiles:dsp/%.dsp=ir/$1/%.ir)
 
 SRCDIR := tools
 
 #########################################################################
 jsfx: ir/$(outdir) $(call listfiles,$(outdir))
+	@echo "SKIP sound.dsp: JSFX has no soundfile support"
 
 test:
 	@echo $(call listfiles,$(outdir))
