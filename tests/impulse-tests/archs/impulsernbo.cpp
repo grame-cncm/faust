@@ -35,7 +35,7 @@ int main(int argc, const char* argv[])
     int nbsamples = 60000;
    
     // print general informations
-    printHeader(new rnbo_dsp(), nbsamples);
+    printHeader(new rnbo_dsp(), nbsamples/2);  // two runs of nbsamples/4 (-part 30000)
     
     runDSP(new rnbo_dsp(), argv[0], linenum, nbsamples/4);
     runDSP(new rnbo_dsp(), argv[0], linenum, nbsamples/4, false, true);

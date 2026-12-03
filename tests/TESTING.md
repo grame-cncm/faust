@@ -265,7 +265,9 @@ against the first half of the reference : the response must hold exactly
 30000 samples (the `signal` leg, a quarter : `-part 15000` ; a `-part`
 without a count still requires at least one sample and no more than the
 reference). A response shorter than its
-header still fails.
+header still fails. `impulsejsfx` and `impulsernbo` also write two runs
+of 15000 samples under a header of 30000, and `Make.jsfx` and
+`Make.rnbo` compare them with `-part 30000`.
 
 **Controls legs.** The legs above keep the sliders, numerical entries and
 checkboxes at their default values. Four legs drive them inside their
@@ -1238,6 +1240,24 @@ does not protect it.
       `wasm/double/mapp` on 83 (27 failures, where the observation of
       2026-11-30 above counted 28 with `sound`).
     - `jsfx` runs `./impulsejsfx`, which no rule of the harness builds.
+    - `rnbo` needs Max with the RNBO package : the patch of each program
+      is opened in Max (`open`, then 15 s), and its `rnbo~` object
+      exports the C++ code into `archs/rnbo`, which `impulsernbo`
+      compiles. Every response was missing up to `020e2fc95` : the rule
+      gave `-cpp_path $(realpath archs/rnbo)`, empty while the directory
+      does not exist, and `faust2rnbo` took the next option as the path
+      (`cannot open file 'rnbo_source.cpp'`). The rule now makes the
+      directory, runs `faust2rnbo` with the directory of `$(FAUST)` first
+      in `PATH` and `FAUSTARCH` set to `architecture/` (the binary of the
+      build tree answers `-archdir` with `build/share/faust`), and removes
+      the previous export first : a patch that Max does not export fails
+      the build instead of testing the previous program again. Max does
+      not reload a patch whose window is still open, and the windows stay
+      open : close them, or quit Max, before running a program again.
+      Observed 2026-12-03 (Apple M5, Max 9.2.1, RNBO 1.4.6) : `APF`, `osc`
+      and `noise` pass ; the whole leg was not run. Each program prints
+      `ERROR runDSP in checkDefaults after 'instanceInit'` on the error
+      channel, which does not fail the leg ; not investigated.
 
     A family whose runner is missing produces no response at all : the
     report names it as not run, it is never a pass.
