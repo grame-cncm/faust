@@ -930,8 +930,21 @@ expected:
   - every program but three in the `fx` legs : they need the `ap_fixed`
     headers in `/usr/local/include/ap_fixed` (`sfx_t` is not declared
     without them) ;
-  - `subcontainer1` in the `-it` and `-mem` legs : the emitted C++ does not
-    compile (`redeclaration of 'int mydsp::fSampleRate'`) ;
+  - `subcontainer1`, whose table reads `ma.SR`, until the two
+    `master-dev-certification-9` fixes below : in the `-it` legs (the
+    `-mem 2` legs among them) of `cpp`, `c` and `llvm`, and in every leg
+    of `interp`, `interp1` and `julia`. A subcontainer merged in the main
+    class copied its own `fSampleRate` next to the main one (the C++ does
+    not compile : `redeclaration of 'int mydsp::fSampleRate'` ; julia
+    rejects the struct), and the inlined fill of the table read the field
+    in `classInit`, before `instanceConstants` wrote it (`llvm/double/it` :
+    50 where the reference has 44100 ; the interpreter : 192000). Fixed
+    in `db965ef60` for the interpreter (`classInit` stores the rate in
+    the heap before the static init block) and in `1eb2fede2` for the
+    others (the merged `instanceInit` stores the rate first, and the
+    duplicate field is dropped). The observations below
+    that list `subcontainer1` predate these fixes ; kept here for reading
+    older logs.
   - in the float legs (`cpp/float`, `c/float`, their `vec` and `omp`
     legs, `ocpp/float`), nineteen programs beyond the tolerance : `bells`,
     `comb_bug_exp`, `comb_delay1`, `comb_delay2`, `grain3`,
@@ -953,7 +966,7 @@ expected:
     emitted code is identical with and without the `-A` change of that
     commit, the only compiler change of its series:
     - `subcontainer1` in `cpp/double/it`: does not compile (duplicate
-      member `fSampleRate`, `clone` not covariant).
+      member `fSampleRate`, `clone` not covariant ; fixed in `1eb2fede2`).
     - `bells`, `comb_bug_exp`, `comb_delay1`, `comb_delay2`, `grain3`,
       `long_convolution`, `math`, `modulations`, `osc`, `pow`, `priority`,
       `priority1`, `table`, `table2`, `tester`, `tester2`, `tf_exp` and
@@ -992,7 +1005,7 @@ expected:
     below gives the same bytes, or the same crash, with the binary without
     the fix, but `int_power`, which that binary cannot compile:
     - `bs` in every `llvm` leg : diverges from frame 75001 ;
-    - `subcontainer1` in `llvm/double/it` ;
+    - `subcontainer1` in `llvm/double/it` (fixed in `1eb2fede2`) ;
     - `prefix` in the `-vec` legs of `llvm`, and of `llvm1` but
       `lv0/fun`, `lv1/fun` and `gfun` ;
     - `table2` in the `-vec -lv 0` legs of `llvm` and `llvm1`, and in
@@ -1011,17 +1024,19 @@ expected:
     plus the renaming of the stack variables of an inlined function, in
     the families that renaming changes (each leg alone ; Apple clang
     21.0.0, Apple M5). Each failure is a failure of `a71874d92` too:
-    - `interp` : `bs` and `subcontainer1` in every leg, `prefix` and
-      `sound` in the `-vec` legs, and in `interp/double/mapp` thirty
-      programs (79 responses of 109) ;
-    - `interp1` : `subcontainer1` in every leg, `prefix` and `sound` (no
-      `.fbc` produced) in the `-vec` legs ;
+    - `interp` : `bs` and `subcontainer1` (fixed in `db965ef60`) in every
+      leg, `prefix` and `sound` in the `-vec` legs, and in
+      `interp/double/mapp` thirty programs (79 responses of 109) ;
+    - `interp1` : `subcontainer1` (fixed in `db965ef60`) in every leg,
+      `prefix` and `sound` (no `.fbc` produced) in the `-vec` legs ;
     - `wasm` (run without `--expose-wasm`, see "Known harness defects"
       10) : `sound` in every leg, and in `wasm/double/mapp` twenty-eight
       programs (80 responses) ;
-    - `julia` : `subcontainer1` in every leg, `prefix` in the `-vec` legs ;
+    - `julia` : `subcontainer1` (fixed in `1eb2fede2`) in every leg,
+      `prefix` in the `-vec` legs ;
     - `c` : every program of the `sched` legs ; `subcontainer1` in
-      `c/double/it` and in the `-mem 2` legs of `c1`, `c2` and `cpp4` ;
+      `c/double/it` and in the `-mem 2` legs of `c1`, `c2` and `cpp4`
+      (fixed in `1eb2fede2`) ;
       in `c/float` and its `ftz2`, `omp` and `vec` legs the nineteen
       programs of the float list above, but `tester2`, plus
       `lazyselect_sharesums`.
@@ -1030,14 +1045,15 @@ expected:
     alone. Each failure is a failure of `f1bd542b6` and of `master-dev`
     `ba7873735` too ; `master-dev` fails besides `pow_float_int` and
     `pow_int_float` in every `interp` and `interp1` leg :
-    - `llvm` : `bs` in every leg, `subcontainer1` in `llvm/double/it`,
-      `prefix` in the `-vec` legs, `table2` in the `-vec -lv 0` legs ;
+    - `llvm` : `bs` in every leg, `subcontainer1` in `llvm/double/it`
+      (fixed in `1eb2fede2`), `prefix` in the `-vec` legs, `table2` in
+      the `-vec -lv 0` legs ;
     - `llvm1` (linked with `-no-pie`, "Known harness defects" 11) :
       `prefix` in the `-vec` legs, `table2` in the `-vec -lv 0` legs ;
-    - `interp` : `bs` and `subcontainer1` in every leg, `prefix` and
-      `sound` in the `-vec` legs ;
-    - `interp1` : `subcontainer1` in every leg, `prefix` and `sound` in
-      the `-vec` legs.
+    - `interp` : `bs` and `subcontainer1` (fixed in `db965ef60`) in every
+      leg, `prefix` and `sound` in the `-vec` legs ;
+    - `interp1` : `subcontainer1` (fixed in `db965ef60`) in every leg,
+      `prefix` and `sound` in the `-vec` legs.
   - Gate 2, observed 2026-11-30 (rizen, `libraries` d02cd24, 2629
     references) : `ac15_jump_test` and `bassman_middle_jump_test` fail
     in the four legs with `master-dev` `ba7873735` and with the branch.
