@@ -83,7 +83,8 @@ class SignalChecker final : public SignalVisitor {
 // bound holds over the analysis horizon only, is any integer for all time
 bool mayBeInteger(const itv::interval& i, double v);
 
-// The divisor of an integer remainder in its defined form, select2(y == 0, y, 1) : y, the
+// The divisor of an integer remainder in its defined form, select2(y == 0, y, 1), or
+// select2(int(y == 0), y, 1) once the comparisons are cast to int (gBool2Int) : y, the
 // divisor whose 0 is replaced by 1
 bool isGuardedDivisor(Tree d, Tree& y);
 

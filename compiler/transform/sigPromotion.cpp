@@ -886,10 +886,16 @@ bool mayBeInteger(const interval& i, double v)
 
 bool isGuardedDivisor(Tree d, Tree& y)
 {
-    Tree guard, one, a, b;
+    Tree guard, one, a, b, cmp;
     int  op, k, v;
-    return isSigSelect2(d, guard, y, one) && isSigInt(one, &k) && k == 1 && isSigBinOp(guard, &op, a, b) &&
-           op == kEQ && a == y && isSigInt(b, &v) && v == 0;
+    if (!isSigSelect2(d, guard, y, one) || !isSigInt(one, &k) || k != 1) {
+        return false;
+    }
+    // -bool2int (cmajor) writes the comparison int(y == 0), of the same value 0 or 1
+    if (isSigIntCast(guard, cmp)) {
+        guard = cmp;
+    }
+    return isSigBinOp(guard, &op, a, b) && op == kEQ && a == y && isSigInt(b, &v) && v == 0;
 }
 
 bool isAbsDivisor(Tree d)
