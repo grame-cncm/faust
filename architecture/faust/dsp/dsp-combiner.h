@@ -213,7 +213,11 @@ class dsp_sequencer : public dsp_binary_combiner {
             fDSP2->compute(count, fDSP1Outputs, outputs);
         }
 
-        virtual void compute(double date_usec, int count, FAUSTFLOAT** inputs, FAUSTFLOAT** outputs) { compute(count, inputs, outputs); }
+        virtual void compute(double date_usec, int count, FAUSTFLOAT** inputs, FAUSTFLOAT** outputs)
+        {
+            fDSP1->compute(date_usec, count, inputs, fDSP1Outputs);
+            fDSP2->compute(date_usec, count, fDSP1Outputs, outputs);
+        }
 
 };
 
