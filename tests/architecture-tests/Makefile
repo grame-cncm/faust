@@ -7,6 +7,16 @@ ifeq ($(shell uname -s),Darwin)
 TIMED_LDLIBS ?= -framework CoreAudio
 endif
 
+.PHONY: check-sequencer-timestamp
+check-sequencer-timestamp:
+	@set -eu; status=0; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+	for precision in float double; do \
+	  $(CXX) $(CXXFLAGS) -std=c++11 -ffp-contract=off -DFAUSTFLOAT=$$precision \
+	    -I"$(ARCH)" sequencer-timestamp.cpp -o "$$tmp/test"; \
+	  echo "DSP sequencer timestamp ($$precision)"; \
+	  "$$tmp/test" || status=1; \
+	done; exit $$status
+
 .PHONY: check-sr-adapter-reset
 check-sr-adapter-reset:
 	@set -eu; status=0; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
