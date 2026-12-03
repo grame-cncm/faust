@@ -13,7 +13,10 @@ else
 endif
 MAKE ?= make
 
-GCCOPTIONS := -O3 -I../../architecture  -Iarchs -pthread -std=c++17
+# The C++ export of RNBO drops the inner parentheses of a comparison of comparisons that the
+# Codebox code writes, ((a < b) <= c), and writes a < b <= c : C++ reads it as (a < b) <= c,
+# the same value, but clang 21 refuses the chained comparison by default (priority1).
+GCCOPTIONS := -O3 -I../../architecture  -Iarchs -pthread -std=c++17 -Wno-parentheses
 outdir ?= rnbo/double
 lang ?= cpp
 ext  ?= o
@@ -26,6 +29,12 @@ FAUSTOPTIONS ?=
 dspfiles := $(wildcard dsp/*.dsp)
 # osc_enable is not tested : the enable and control primitives it uses are being removed
 dspfiles := $(filter-out dsp/osc_enable.dsp,$(dspfiles))
+# RNBO has no soundfiles (faust: 'Soundfile is not available in Codebox'). Keep the exclusion
+# visible.
+dspfiles := $(filter-out dsp/sound.dsp,$(dspfiles))
+# Codebox does not allow the foreign variable 'count' that bs reads (faust: 'accessing foreign
+# variable 'count' is not allowed in this compilation mode'), as -os and -ec do not.
+dspfiles := $(filter-out dsp/bs.dsp,$(dspfiles))
 listfiles = $(dspfiles:dsp/%.dsp=ir/$1/%.ir)
 
 # faust2rnbo calls the faust it finds in PATH : the directory of the binary under test comes
@@ -42,6 +51,8 @@ SRCDIR := tools
 
 #########################################################################
 rnbo: ir/$(outdir) $(call listfiles,$(outdir))
+	@echo "SKIP sound.dsp: RNBO has no soundfile support"
+	@echo "SKIP bs.dsp: Codebox does not allow the foreign variable count"
 
 test:
 	@echo $(call listfiles,$(outdir))

@@ -245,17 +245,18 @@ and the program is simply never tested. The count is the only trace:
 | :------ | :--- | :----- |
 | `prefix` | every leg run through `Make.gcc` (C++, ocpp, C) | issue #1071, whose title names only rust with `-vec` |
 | `constant` | `cpp/double/mapp` | issue #1074 |
-| `bs` | every leg whose options contain `-os` or `-ec` | these modes do not allow the foreign variable `count` it reads |
+| `bs` | every leg whose options contain `-os` or `-ec` ; `rnbo` leaves it out of its list and prints `SKIP bs.dsp: ...` | these modes, and Codebox, do not allow the foreign variable `count` it reads |
 
 `osc_enable` is not tested at all : the `enable` and `control` primitives
 it uses are being removed, and every harness file leaves it out of its
 list of programs.
 
 `sound` is not tested by the backends that have no soundfiles :
-`Make.java`, `Make.cmajor` and `Make.jsfx` leave it out of their list,
-so their legs compare 109 programs, and each leg prints
-`SKIP sound.dsp: ...` ; `Make.dlang` keeps a rule for it that only
-prints `sound.ir cannot be tested with D backend`.
+`Make.java`, `Make.cmajor`, `Make.jsfx` and `Make.rnbo` leave it out of
+their list, so their legs compare 109 programs (108 for `rnbo`, which
+leaves out `bs` too), and each leg prints `SKIP sound.dsp: ...` ;
+`Make.dlang` keeps a rule for it that only prints
+`sound.ir cannot be tested with D backend`.
 
 **Half-length legs.** Twelve drivers (`impulsearch6`, `7bis`, `7qua`, `8`,
 `8bis`, `8ter`, `9`, `9bis`, `9ter`, `9qua`, `10`, `10bis`) have no
@@ -1254,10 +1255,33 @@ does not protect it.
       the build instead of testing the previous program again. Max does
       not reload a patch whose window is still open, and the windows stay
       open : close them, or quit Max, before running a program again.
-      Observed 2026-12-03 (Apple M5, Max 9.2.1, RNBO 1.4.6) : `APF`, `osc`
-      and `noise` pass ; the whole leg was not run. Each program prints
-      `ERROR runDSP in checkDefaults after 'instanceInit'` on the error
-      channel, which does not fail the leg ; not investigated.
+      Observed 2026-12-03 (Apple M5, Apple clang 21.0.0, Max 9.2.1, RNBO
+      1.4.6), the whole leg, then 110 programs, the first twelve with the
+      binary of `020e2fc95` and the others with that of `6cfc0cf6f`,
+      rebuilt during the leg (the two commits differ only in tests) : 101
+      pass. `sound` and `bs` stop in faust (Codebox has no soundfiles, and
+      does not allow the foreign variable `count`) : the list now leaves
+      them out. `priority1` did not compile : the C++ export of RNBO writes
+      `a < b <= c` where the Codebox code has `((a < b) <= c)`, the same
+      value in C++, which clang 21 refuses by default ; `GCCOPTIONS` now
+      has `-Wno-parentheses`, and `priority1` passes. Six failures
+      remain, of RNBO or of the Codebox backend :
+      - `math` : no export. The Codebox code calls `isinff` and
+        `copysignf`, which `codebox_instructions.hh` does not translate
+        (the probable cause, not checked in the Max console) ;
+      - `int_bool_left` : 0 - INT_MIN does not wrap. The Codebox backend
+        writes an integer subtraction with a plain `-` ;
+      - `pow_float_int`, `pow_int_float` : the `imul` of RNBO
+        (`RNBO_Math.h`) returns the product as an unsigned integer under
+        `number`, where ECMAScript `Math.imul` returns a signed one ;
+      - `int_power` : 1/0 gives 0 where the reference has +inf, probably
+        the division of RNBO ;
+      - `nfc_decoder` : the first sample of each run differs by 5e-06 ;
+        not investigated.
+
+      71 programs print `ERROR runDSP in checkDefaults after
+      'instanceInit'` on the error channel, which does not fail the leg ;
+      not investigated.
 
     A family whose runner is missing produces no response at all : the
     report names it as not run, it is never a pass.
