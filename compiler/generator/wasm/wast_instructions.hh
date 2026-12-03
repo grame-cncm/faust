@@ -193,8 +193,6 @@ class WASTInstVisitor : public TextInstVisitor, public WASInst {
         // Already generated
         if (fFunctionSymbolTable.find(inst->fName) != fFunctionSymbolTable.end()) {
             return;
-        } else {
-            fFunctionSymbolTable[inst->fName] = true;
         }
 
         // Math library functions are part of the 'global' module, 'fmod', 'log10' and 'remainder'
@@ -203,23 +201,27 @@ class WASTInstVisitor : public TextInstVisitor, public WASInst {
             MathFunDesc desc = fMathLibTable[inst->fName];
             if (desc.fMathMode == MathFunDesc::Gen::kExtMath ||
                 desc.fMathMode == MathFunDesc::Gen::kExtWAS) {
+                fFunctionSymbolTable[inst->fName] = true;
                 tab(fTab, *fOut);
                 // Possibly map fastmath functions, emcc compiled functions are prefixed with '_'
-                *fOut << "(import $" << inst->fName << " \"env\" \""
-                      << "_" << gGlobal->getMathFunction(inst->fName) << "\" (param ";
+                *fOut << "(import \"env\" \"_" << gGlobal->getMathFunction(inst->fName)
+                      << "\" (func $" << inst->fName << " (param ";
                 for (int i = 0; i < desc.fArgs; i++) {
                     *fOut << type2String(desc.fTypeIn);
                     if (i < desc.fArgs - 1) {
                         *fOut << " ";
                     }
                 }
-                *fOut << ") (result " << type2String(desc.fTypeOut) << "))";
+                *fOut << ") (result " << type2String(desc.fTypeOut) << ")))";
                 return;
             }
         }
 
-        // Complete function
+        // Complete function. A prototype (empty code) writes nothing and is not marked: the
+        // declarations list the prototype of 'min_i' and 'max_i' before their definition, which
+        // instanceConstants and the other functions out of 'compute' call (compute inlines them)
         if (inst->fCode->fCode.size() != 0) {
+            fFunctionSymbolTable[inst->fName] = true;
             tab(fTab, *fOut);
             *fOut << "(func $" << generateFunName(inst->fName) << " ";
             generateFunDefArgs(inst);
@@ -269,12 +271,12 @@ class WASTInstVisitor : public TextInstVisitor, public WASInst {
 
     virtual void visit(TeeVarInst* inst)
     {
-        // 'tee_local' is generated the first time the variable is used
+        // 'local.tee' is generated the first time the variable is used
         // All future access simply use a local.get
         std::string name = inst->getName();
 
         if (fTeeMap.find(name) == fTeeMap.end()) {
-            *fOut << "(tee_local $" << name << " ";
+            *fOut << "(local.tee $" << name << " ";
             inst->fValue->accept(this);
             *fOut << ")";
             fTeeMap[name] = true;
@@ -698,12 +700,12 @@ class WASTInstVisitor : public TextInstVisitor, public WASInst {
             inst->fCond->accept(this);
         }
         // Compile 'then'
-        *fOut << " ";
+        *fOut << " (then ";
         inst->fThen->accept(this);
         // Compile 'else'
-        *fOut << " ";
+        *fOut << ") (else ";
         inst->fElse->accept(this);
-        *fOut << ")";
+        *fOut << "))";
     }
 
     // Conditional : if
@@ -722,12 +724,12 @@ class WASTInstVisitor : public TextInstVisitor, public WASInst {
         }
         fTab++;
         tab(fTab, *fOut);
-        *fOut << "(block ";
+        *fOut << "(then ";
         inst->fThen->accept(this);
         *fOut << ")";
         if (inst->fElse->fCode.size() > 0) {
             tab(fTab, *fOut);
-            *fOut << "(block ";
+            *fOut << "(else ";
             inst->fElse->accept(this);
             *fOut << ")";
         }
@@ -768,7 +770,7 @@ class WASTInstVisitor : public TextInstVisitor, public WASInst {
         // Loop counter test and possibly branch out
         *fOut << "(if ";
         inst->fEnd->accept(this);
-        *fOut << " (br $for-in-" << name << ") (br $for-out-" << name << "))";
+        *fOut << " (then (br $for-in-" << name << ")) (else (br $for-out-" << name << ")))";
         tab(fTab, *fOut);
 
         fTab--;

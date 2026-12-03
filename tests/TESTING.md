@@ -1201,13 +1201,25 @@ does not protect it.
       missing. The legs run with the flag removed : `make -f Make.web
       wasm ... 'runnode=(cd $(dir $1) && node $(notdir $1)) > $2 || (rm
       -f $2; false)'`.
-    - `wast` assembles with `wasm-as`, which refuses the imports faust
-      writes (`expected import module name`): every response is missing.
-      The text itself is the cause, not binaryen : it writes the imports
-      in the syntax that preceded the WebAssembly standard (`(import $sin
-      "env" "_sin" (param f64) (result f64))`) and `if` without `then`,
-      which `wasm-tools parse` refuses as well. The wast legs give no
-      response on any machine with a current assembler.
+    - `wast` assembled with `wasm-as`, which refused the imports faust
+      wrote (`expected import module name`): every response was missing,
+      up to `bfe64a2b9`. The text itself was the cause, not binaryen : the
+      imports in the syntax that preceded the WebAssembly standard
+      (`(import $sin "env" "_sin" (param f64) (result f64))`), `if`
+      without `then`, `tee_local`, and no definition of `min_i` and
+      `max_i`, which `instanceConstants` calls (a prototype marked them as
+      written) ; `wasm-tools parse` refused it as well. The backend now
+      writes the standard syntax, and `Make.web` assembles with
+      `$(WASMAS)`, by default `wasm-as --enable-nontrapping-float-to-int`
+      (binaryen leaves off `i32.trunc_sat_*`, which node runs) ;
+      `WASMAS="wasm-tools parse"` works too. Observed 2026-12-03 with that
+      fix (Apple M5, Node 22.12, binaryen 132, wasm-tools 1.230.0) :
+      `wast/double`, `lp`, `dlt0`, `dlt256`, `ftz1` and `ftz2` pass on all
+      110 programs, `wast/double` with `wasm-tools parse` too ;
+      `wast/double/mapp` on 83 : faust stops on the assertion of
+      `wast_instructions.hh` that a local is declared without a value, on
+      the 27 programs that diverge in `wasm/double/mapp` (the same with
+      `4676c5407`).
     - `sound` failed in every `wasm` leg (`memory import must be a
       WebAssembly.Memory object`) up to `4676c5407` : a module with a
       soundfile imports its memory, and the node wrapper

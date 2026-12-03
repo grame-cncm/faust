@@ -19,6 +19,10 @@ lang ?= wasm
 wasmarch ?= ../../architecture/webaudio/wasm-standalone-node-wrapper-double.js
 wastarch ?= ../../architecture/webaudio/wasm-standalone-node-wrapper-double.js
 FAUSTOPTIONS ?= 
+# The wast code converts reals to integers with 'i32.trunc_sat_*', a feature binaryen leaves
+# off by default (node runs it). Any assembler called as 'ASSEMBLER IN -o OUT' fits, for
+# instance WASMAS="wasm-tools parse".
+WASMAS ?= wasm-as --enable-nontrapping-float-to-int
 
 .PHONY: test 
 
@@ -102,10 +106,10 @@ ir/$(wastdir)/%.js : ir/$(wastdir)/%.wast
 
 ir/$(wastdir)/%.wast : dsp/%.dsp | ir/$(wastdir)
 	$(FAUST) -double -lang wast -i $(FAUSTOPTIONS) $<  -o $@
-	wasm-as $@ -o $(patsubst %.wast,%.wasm,$@)
+	$(WASMAS) $@ -o $(patsubst %.wast,%.wasm,$@)
 
 # Specific rule to test 'control' primitive, using a 'fake' test...
 ir/$(wastdir)/control.wast : dsp/control.dsp | ir/$(wastdir)
 	$(FAUST) -double -lang wast -i $(FAUSTOPTIONS) dsp/simulated_control.dsp -o $@
-	wasm-as $@ -o $(patsubst %.wast,%.wasm,$@)
+	$(WASMAS) $@ -o $(patsubst %.wast,%.wasm,$@)
 
