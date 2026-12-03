@@ -1030,8 +1030,9 @@ expected:
     - `interp1` : `subcontainer1` (fixed in `db965ef60`) in every leg,
       `prefix` and `sound` (no `.fbc` produced) in the `-vec` legs ;
     - `wasm` (run without `--expose-wasm`, see "Known harness defects"
-      10) : `sound` in every leg, and in `wasm/double/mapp` twenty-eight
-      programs (80 responses) ;
+      10) : `sound` in every leg (fixed in the node wrapper, see "Known
+      harness defects" 10), and in `wasm/double/mapp` twenty-eight
+      programs, `sound` among them (80 responses) ;
     - `julia` : `subcontainer1` (fixed in `1eb2fede2`) in every leg,
       `prefix` in the `-vec` legs ;
     - `c` : every program of the `sched` legs ; `subcontainer1` in
@@ -1194,12 +1195,30 @@ does not protect it.
    order-only prerequisite of each response.
 10. **Some families need a runner the machine may lack.** Observed on
     2026-11-30 (Apple M5, Node 22.12, binaryen of MacPorts):
-    - `wasm` runs `node --expose-wasm`, a flag Node 22 refuses (`bad
-      option`): every response is missing. The legs run with the flag
-      removed : `make -f Make.web wasm ... 'runnode=(cd $(dir $1) && node
-      $(notdir $1)) > $2 || (rm -f $2; false)'`.
+    - `wasm` runs `node --expose-wasm`, a flag Node 24 refuses (`bad
+      option`; checked 2026-12-03 : Node 24.22 of MacPorts refuses it,
+      Node 18.14 and 22.12 to 22.23 accept it): every response is
+      missing. The legs run with the flag removed : `make -f Make.web
+      wasm ... 'runnode=(cd $(dir $1) && node $(notdir $1)) > $2 || (rm
+      -f $2; false)'`.
     - `wast` assembles with `wasm-as`, which refuses the imports faust
       writes (`expected import module name`): every response is missing.
+      The text itself is the cause, not binaryen : it writes the imports
+      in the syntax that preceded the WebAssembly standard (`(import $sin
+      "env" "_sin" (param f64) (result f64))`) and `if` without `then`,
+      which `wasm-tools parse` refuses as well. The wast legs give no
+      response on any machine with a current assembler.
+    - `sound` failed in every `wasm` leg (`memory import must be a
+      WebAssembly.Memory object`) up to `4676c5407` : a module with a
+      soundfile imports its memory, and the node wrapper
+      (`architecture/webaudio/wasm-standalone-node-wrapper-double.js`)
+      neither gave it one nor built the soundfile. It now does both, as
+      the faustwasm runtime does, and fills each part as the
+      `TestMemoryReader` of the C++ impulse architectures. Observed
+      2026-12-03 with that fix (Apple M5, Node 22.12) : `wasm/double`,
+      `dlt0`, `dlt256`, `ftz1` and `ftz2` pass on all 110 programs,
+      `wasm/double/mapp` on 83 (27 failures, where the observation of
+      2026-11-30 above counted 28 with `sound`).
     - `jsfx` runs `./impulsejsfx`, which no rule of the harness builds.
 
     A family whose runner is missing produces no response at all : the

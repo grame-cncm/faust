@@ -38,8 +38,9 @@ class FaustDSP {
      * @param {WebAssembly.Instance} instance - Instantiated WASM module.
      * @param {number} buffer_size - Audio block size.
      * @param {number} sample_rate - Sample rate.
+     * @param {WebAssembly.Memory} [memory] - Memory given to a module that imports it (soundfiles).
      */
-    constructor(context, instance, buffer_size, sample_rate) {
+    constructor(context, instance, buffer_size, sample_rate, memory) {
         this.context = context;
         this.instance = instance;
         this.buffer_size = buffer_size;
@@ -52,8 +53,7 @@ class FaustDSP {
         this.dspInChannnels = [];
         this.dspOutChannnels = [];
 
-        const json_file_text = fs.readFileSync('DSP.json', 'utf8');
-        this.json_object = JSON.parse(json_file_text);
+        this.json_object = FaustDSP.readJSON();
 
         this.numIn = parseInt(this.json_object.inputs);
         this.numOut = parseInt(this.json_object.outputs);
@@ -62,10 +62,7 @@ class FaustDSP {
         this.sample_size = 8;  // double
 
         this.factory = instance.exports;
-
-        this.HEAP = this.factory.memory.buffer;
-        this.HEAP32 = new Int32Array(this.HEAP);
-        this.HEAPF = new Float64Array(this.HEAP);
+        this.memory = memory || this.factory.memory;
 
         this.outputs_timer = 5;
         this.outputs_items = [];
@@ -83,7 +80,153 @@ class FaustDSP {
         this.dsp = 0;
         this.pathTable = [];
 
+        // The soundfiles are placed after the audio buffers: the memory may grow there, so the
+        // heap views are made after them
+        this.initSoundfiles(this.audio_heap_outputs + (this.numOut * buffer_size * this.sample_size));
+
+        this.HEAP = this.memory.buffer;
+        this.HEAP32 = new Int32Array(this.HEAP);
+        this.HEAPF = new Float64Array(this.HEAP);
+
         this.setup();
+    }
+
+    /**
+     * Read the JSON description written next to the module.
+     * @returns {Object} JSON description of the DSP.
+     */
+    static readJSON() {
+        return JSON.parse(fs.readFileSync('DSP.json', 'utf8'));
+    }
+
+    /**
+     * Collect the soundfile items of a UI description.
+     * @param {Array} ui - UI description array.
+     * @param {Array} [found] - Items found so far.
+     * @returns {Array} Soundfile items.
+     */
+    static soundfileItems(ui, found = []) {
+        for (const item of ui) {
+            if (item.type === "soundfile") {
+                found.push(item);
+            } else if (item.items) {
+                FaustDSP.soundfileItems(item.items, found);
+            }
+        }
+        return found;
+    }
+
+    /**
+     * Split a soundfile URL, {'a';'b'} (or {-a-;-b-} in the .json file), in its part names.
+     * @param {string} url - Soundfile URL.
+     * @returns {string[]} Part names.
+     */
+    static soundfileParts(url) {
+        return url.replace(/^\{|\}$/g, '')
+            .split(';')
+            .map((str) => (str.length <= 2 ? '' : str.substring(1, str.length - 1)).trim())
+            .filter((str) => str.length > 0);
+    }
+
+    /**
+     * Build the soundfiles in the wasm memory and store their pointers in the DSP.
+     *
+     * A module with a soundfile imports its memory. The structure is the one of
+     * architecture/faust/gui/Soundfile.h as the wasm backend reads it: the fBuffers, fLength,
+     * fSR and fOffset pointers on 4 bytes, then the int32 fChannels, fParts and fIsDouble; in
+     * double, fLength, fSR and fOffset hold 8-byte integers. Every part listed in the URL is
+     * read as the TestMemoryReader of the C++ impulse architectures reads it (SOUND_CHAN
+     * channels of SOUND_LENGTH frames, channel 'chan' of part 'part' holding
+     * sin(part + chan + 2 * PI * frame / SOUND_LENGTH)), so that the outputs compare with the
+     * C++ reference; the other parts, up to MAX_SOUNDFILE_PARTS, are silent BUFFER_SIZE frames.
+     *
+     * @param {number} start - First free byte after the DSP and its audio buffers.
+     */
+    initSoundfiles(start) {
+        const items = FaustDSP.soundfileItems(this.json_object.ui);
+        if (items.length === 0) return;
+
+        const SOUND_CHAN = 2, SOUND_LENGTH = 4096, SOUND_SR = 44100;
+        const MAX_SOUNDFILE_PARTS = 256, BUFFER_SIZE = 1024, SAMPLE_RATE = 44100;
+        const ptr_size = 4;
+        const int_size = this.sample_size;
+
+        let next = start;
+        const alloc = (size) => {
+            const ptr = (next + 7) & ~7;
+            next = ptr + size;
+            if (next > this.memory.buffer.byteLength) {
+                this.memory.grow(Math.ceil((next - this.memory.buffer.byteLength) / 65536));
+            }
+            return ptr;
+        };
+
+        // A soundfile used by several items is built once, as SoundUI shares it
+        const built = {};
+        for (const item of items) {
+            if (built[item.url] === undefined) {
+                const parts = FaustDSP.soundfileParts(item.url);
+                const length = parts.length * SOUND_LENGTH + (MAX_SOUNDFILE_PARTS - parts.length) * BUFFER_SIZE;
+
+                const sf = alloc(4 * ptr_size + 3 * 4);
+                const lengths = alloc(MAX_SOUNDFILE_PARTS * int_size);
+                const rates = alloc(MAX_SOUNDFILE_PARTS * int_size);
+                const offsets = alloc(MAX_SOUNDFILE_PARTS * int_size);
+                const buffers = alloc(SOUND_CHAN * ptr_size);
+                const channels = [];
+                for (let chan = 0; chan < SOUND_CHAN; chan++) {
+                    channels.push(alloc(length * this.sample_size));
+                }
+
+                // The memory may have grown: the views are made once every block is allocated
+                const HEAP32 = new Int32Array(this.memory.buffer);
+                const HEAP64 = new BigInt64Array(this.memory.buffer);
+                const HEAPF = new Float64Array(this.memory.buffer);
+                const setInt = (base, part, value) => {
+                    if (int_size === 8) {
+                        HEAP64[(base >> 3) + part] = BigInt(value);
+                    } else {
+                        HEAP32[(base >> 2) + part] = value;
+                    }
+                };
+
+                HEAP32[sf >> 2] = buffers;
+                HEAP32[(sf + ptr_size) >> 2] = lengths;
+                HEAP32[(sf + 2 * ptr_size) >> 2] = rates;
+                HEAP32[(sf + 3 * ptr_size) >> 2] = offsets;
+                HEAP32[(sf + 4 * ptr_size) >> 2] = SOUND_CHAN;
+                HEAP32[(sf + 4 * ptr_size + 4) >> 2] = parts.length;
+                HEAP32[(sf + 4 * ptr_size + 8) >> 2] = (this.sample_size === 8) ? 1 : 0;
+                for (let chan = 0; chan < SOUND_CHAN; chan++) {
+                    HEAP32[(buffers >> 2) + chan] = channels[chan];
+                }
+
+                let offset = 0;
+                for (let part = 0; part < MAX_SOUNDFILE_PARTS; part++) {
+                    if (part < parts.length) {
+                        setInt(lengths, part, SOUND_LENGTH);
+                        setInt(rates, part, SOUND_SR);
+                        setInt(offsets, part, offset);
+                        for (let chan = 0; chan < SOUND_CHAN; chan++) {
+                            const base = (channels[chan] >> 3) + offset;
+                            for (let frame = 0; frame < SOUND_LENGTH; frame++) {
+                                HEAPF[base + frame] = Math.sin(part + chan + (2 * Math.PI * frame / SOUND_LENGTH));
+                            }
+                        }
+                        offset += SOUND_LENGTH;
+                    } else {
+                        // A fresh or grown wasm memory is zero: the empty part is silent
+                        setInt(lengths, part, BUFFER_SIZE);
+                        setInt(rates, part, SAMPLE_RATE);
+                        setInt(offsets, part, offset);
+                        offset += BUFFER_SIZE;
+                    }
+                }
+                built[item.url] = sf;
+            }
+            // The soundfile pointer is the field at 'index' in the DSP structure
+            new Int32Array(this.memory.buffer)[(this.dsp + parseInt(item.index)) >> 2] = built[item.url];
+        }
     }
 
     /**
@@ -362,10 +505,11 @@ class FaustDSP {
 
     /**
      * Build the WebAssembly import object for the DSP.
+     * @param {WebAssembly.Memory} [memory] - Memory for a module that imports it (soundfiles).
      * @returns {Object} Import object for WebAssembly.instantiate.
      */
-    static createImportObject() {
-        return {
+    static createImportObject(memory) {
+        const imports = {
             env: {
                 memoryBase: 0,
                 tableBase: 0,
@@ -436,10 +580,30 @@ class FaustDSP {
                 table: new WebAssembly.Table({ initial: 0, element: 'anyfunc' })
             }
         };
+        if (memory) {
+            imports.env.memory = memory;
+        }
+        return imports;
+    }
+
+    /**
+     * Create the memory of a module that imports it: the wasm backend makes a module with a
+     * soundfile import its memory, the soundfiles being built in it by the host. The DSP and
+     * its audio buffers fit in the first pages; initSoundfiles grows it for the soundfiles.
+     * @param {Object} json - JSON description of the DSP.
+     * @param {number} buffer_size - Block size.
+     * @returns {WebAssembly.Memory|undefined} The memory, or undefined if the module has its own.
+     */
+    static createMemory(json, buffer_size) {
+        if (FaustDSP.soundfileItems(json.ui).length === 0) return undefined;
+        const ptr_size = 8, sample_size = 8;
+        const bytes = parseInt(json.size)
+            + (parseInt(json.inputs) + parseInt(json.outputs)) * (ptr_size + buffer_size * sample_size);
+        return new WebAssembly.Memory({ initial: Math.ceil(bytes / 65536) + 1 });
     }
 }
-faust.mydsp = function (context, instance, buffer_size, sample_rate) {
-    return new FaustDSP(context, instance, buffer_size, sample_rate);
+faust.mydsp = function (context, instance, buffer_size, sample_rate, memory) {
+    return new FaustDSP(context, instance, buffer_size, sample_rate, memory);
 };
 
 // Helper functions
@@ -520,10 +684,11 @@ let control_data;
  * Instantiate DSP, perform validation, and print output samples.
  * @param {WebAssembly.Instance} instance - Instantiated DSP module.
  * @param {number} buffer_size - Block size.
+ * @param {WebAssembly.Memory} [memory] - Memory given to a module that imports it.
  */
-function startDSP(instance, buffer_size) {
+function startDSP(instance, buffer_size, memory) {
     // Creates DSP and buffers
-    const DSP = faust.mydsp(null, instance, buffer_size, sample_rate);
+    const DSP = faust.mydsp(null, instance, buffer_size, sample_rate, memory);
     create(DSP.getNumInputs(), DSP.getNumOutputs(), buffer_size);
 
     // Write output file header
@@ -631,7 +796,8 @@ class FaustDSPRunner {
      */
     constructor(wasmBytes, bufferSize) {
         this.wasmBytes = wasmBytes;
-        this.imports = FaustDSP.createImportObject();
+        this.memory = FaustDSP.createMemory(FaustDSP.readJSON(), bufferSize);
+        this.imports = FaustDSP.createImportObject(this.memory);
         this.bufferSize = bufferSize;
     }
 
@@ -650,7 +816,7 @@ class FaustDSPRunner {
     async start() {
         try {
             const instance = await this.createInstance();
-            startDSP(instance, this.bufferSize);
+            startDSP(instance, this.bufferSize, this.memory);
         } catch (error) {
             console.error(error);
             console.error("WebAssembly instantiation failed");
