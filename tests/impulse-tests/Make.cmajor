@@ -26,12 +26,16 @@ FAUSTOPTIONS ?=
 dspfiles := $(wildcard dsp/*.dsp)
 # osc_enable is not tested : the enable and control primitives it uses are being removed
 dspfiles := $(filter-out dsp/osc_enable.dsp,$(dspfiles))
+# The Cmajor backend has no soundfile implementation ('soundfile' primitive not yet supported
+# for Cmajor). Keep the exclusion visible.
+dspfiles := $(filter-out dsp/sound.dsp,$(dspfiles))
 listfiles = $(dspfiles:dsp/%.dsp=ir/$1/%.ir) 
 
 SRCDIR := tools
 
 #########################################################################
 cmajor: ir/$(outdir) $(call listfiles,$(outdir))
+	@echo "SKIP sound.dsp: Cmajor soundfile support is not implemented"
 
 test:
 	@echo $(call listfiles,$(outdir))
