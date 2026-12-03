@@ -35,6 +35,7 @@
 #include <limits>
 #include <iterator>
 #include <cstring>
+#include <locale>
 
 #include "faust/gui/UI.h"
 #include "faust/gui/PathBuilder.h"
@@ -200,7 +201,46 @@ class FAUST_API JSONUIReal : public PathBuilder, public Meta, public UIReal<REAL
         {
             return (fPathTable.find(path) != fPathTable.end()) ? fPathTable[path] : -1;
         }
-      
+
+        // Whether the text s reads back as the value v
+        template <typename T>
+        static bool readsBackAs(const std::string& s, T v)
+        {
+            std::istringstream is(s);
+            is.imbue(std::locale::classic());
+            T r;
+            return bool(is >> r) && (r == v);
+        }
+        static bool readsBack(const std::string& s, float v) { return readsBackAs(s, v); }
+        static bool readsBack(const std::string& s, double v) { return readsBackAs(s, v); }
+        static bool readsBack(const std::string& s, long double v) { return readsBackAs(s, v); }
+        // A type the standard streams do not read : max_digits10 digits
+        template <typename T>
+        static bool readsBack(const std::string&, T) { return false; }
+
+        // Writes a widget value. Extended : the default 6 significant digits when they read back
+        // as the same REAL, more otherwise, up to max_digits10. A host then finds the exact value
+        // the DSP holds, every digit of a computed default included (2 * cos(PI / 4)), without
+        // the digits that max_digits10 adds to a value like 0.01 in single precision
+        // (0.00999999978), which a UI would display or step with.
+        void writeReal(std::ostream& out, REAL v)
+        {
+            if (!fExtended) {
+                out << v;
+                return;
+            }
+            std::string s;
+            const int max_digits = std::numeric_limits<REAL>::max_digits10;
+            for (int p = std::min(6, max_digits); p <= max_digits; p++) {
+                std::ostringstream os;
+                os.imbue(std::locale::classic());
+                os << std::setprecision(p) << v;
+                s = os.str();
+                if (readsBack(s, v)) break;
+            }
+            out << s;
+        }
+
      public:
      
         JSONUIReal(const std::string& name,
@@ -275,12 +315,7 @@ class FAUST_API JSONUIReal : public PathBuilder, public Meta, public UIReal<REAL
             fControlsLevel.clear();
             fUI.clear();
             fMeta.clear();
-            
-            if (fExtended) {
-                fUI << std::setprecision(std::numeric_limits<REAL>::max_digits10);
-                fMeta << std::setprecision(std::numeric_limits<REAL>::max_digits10);
-            }
-        
+
             fIComp = inst_comp;
             
             // Start Meta generation
@@ -431,10 +466,10 @@ class FAUST_API JSONUIReal : public PathBuilder, public Meta, public UIReal<REAL
                 tab(fTab, fUI); fUI << "\"index\": " << getAddressIndex(path) << ",";
             }
             addMeta(fTab);
-            tab(fTab, fUI); fUI << "\"init\": " << init << ",";
-            tab(fTab, fUI); fUI << "\"min\": " << min << ",";
-            tab(fTab, fUI); fUI << "\"max\": " << max << ",";
-            tab(fTab, fUI); fUI << "\"step\": " << step;
+            tab(fTab, fUI); fUI << "\"init\": "; writeReal(fUI, init); fUI << ",";
+            tab(fTab, fUI); fUI << "\"min\": "; writeReal(fUI, min); fUI << ",";
+            tab(fTab, fUI); fUI << "\"max\": "; writeReal(fUI, max); fUI << ",";
+            tab(fTab, fUI); fUI << "\"step\": "; writeReal(fUI, step);
             fTab -= 1;
             tab(fTab, fUI); fUI << "}";
             fCloseUIPar = ',';
@@ -496,8 +531,8 @@ class FAUST_API JSONUIReal : public PathBuilder, public Meta, public UIReal<REAL
                 tab(fTab, fUI); fUI << "\"index\": " << getAddressIndex(path) << ",";
             }
             addMeta(fTab);
-            tab(fTab, fUI); fUI << "\"min\": " << min << ",";
-            tab(fTab, fUI); fUI << "\"max\": " << max;
+            tab(fTab, fUI); fUI << "\"min\": "; writeReal(fUI, min); fUI << ",";
+            tab(fTab, fUI); fUI << "\"max\": "; writeReal(fUI, max);
             fTab -= 1;
             tab(fTab, fUI); fUI << "}";
             fCloseUIPar = ',';
@@ -589,9 +624,6 @@ class FAUST_API JSONUIReal : public PathBuilder, public Meta, public UIReal<REAL
             if (fJSON.empty()) {
                 fTab = 0;
                 std::stringstream JSON;
-                if (fExtended) {
-                    JSON << std::setprecision(std::numeric_limits<REAL>::max_digits10);
-                }
                 JSON << "{";
                 fTab += 1;
                 tab(fTab, JSON); JSON << "\"name\": \"" << escapeJSON(fName) << "\",";
