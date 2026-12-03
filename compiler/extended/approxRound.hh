@@ -31,13 +31,21 @@
  * only when the certified interval of x lies inside the int32 range, the exact function
  * otherwise. Single and double precision only. The helper is a function declared in the
  * container : the interpreter and Cmajor backends do not compile declared functions, and keep
- * the exact floor and ceil, as faustpower falls back to pow there.
+ * the exact floor and ceil, as faustpower falls back to pow there. The wasm, wast, JSFX and
+ * Codebox backends keep them too, as they do not emit this helper correctly : wast stops on an
+ * assertion when it declares the local of the helper, the wasm module is invalid, JSFX calls
+ * the helper without defining it, and Codebox reads its argument under another name.
  */
 inline bool approxRoundApplies(::Type x)
 {
     if (!gGlobal->gMathApprox || x->nature() != kReal) return false;
     if (gGlobal->gFloatSize != 1 && gGlobal->gFloatSize != 2) return false;
-    if (gGlobal->gOutputLang == "interp" || gGlobal->gOutputLang == "cmajor") return false;
+    const std::string& lang = gGlobal->gOutputLang;
+    if (lang == "interp" || lang == "cmajor" || gGlobal->startWith(lang, "wasm") ||
+        gGlobal->startWith(lang, "wast") || gGlobal->startWith(lang, "jsfx") ||
+        gGlobal->startWith(lang, "codebox")) {
+        return false;
+    }
     const itv::interval i = x->getInterval();
     return i.isValid() && !i.isEmpty() && !i.moves() && i.lo() > -2147483648.0 && i.hi() < 2147483647.0;
 }
