@@ -23,7 +23,9 @@ if [ ! -f "$LIB/stdfaust.lib" ]; then
 fi
 export FAUST_LIB_PATH=$(cd "$LIB" && pwd)
 OUT=$HERE/out; rm -rf "$OUT"; mkdir -p "$OUT/a" "$OUT/b"
-INC="-I ../impulse-tests/dsp -I $LIB"
+# the dx7 witness imports operator.lib and its siblings from libraries/dx7 : without this
+# path faust would take the copies installed on the machine, which differ between machines
+INC="-I ../impulse-tests/dsp -I $LIB -I $LIB/dx7"
 SETS=("-lang cpp -double -t 0" "-lang cpp -double -t 0 -vec" "-lang ocpp -double -t 0" "-lang ocpp -double -t 0 -vec"
       "-lang cpp -double -t 0 -ftz 2" "-lang ocpp -double -t 0 -ls")
 echo "A : $A"; "$A" --version | sed 's/^/    /'
