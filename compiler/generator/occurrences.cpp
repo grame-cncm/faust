@@ -216,8 +216,13 @@ void OccMarkup::incOcc(Tree env, int v, int r, int d, Tree xc, Tree t)
             incOcc(env, v, r, d, xc, z);
         } else if (isSigNeg(t, y)) {
             // neg(y) is compiled as -y, inline as -1*y : y is used in the
-            // context of the negation, for the same reason
-            incOcc(env, v, r, d, xc, y);
+            // context of the negation, for the same reason. But at delay 0 : d
+            // is the delay at which the negation itself is read, and a delayed
+            // negation is cached by both generators (generateNeg), in a delay
+            // line written with -y, which reads y at delay 0. Passed on, d gave
+            // y a second line, written at every sample and never read
+            // (saxophony : 8192 cells for the opposite of a delayed FIR).
+            incOcc(env, v, r, 0, xc, y);
         } else if (isSigDelay(t, x, y)) {
             Type g2 = getCertifiedSigType(y);
             int  d2 = checkDelayInterval(g2);
@@ -292,12 +297,13 @@ void OccMarkup::incOcc(Tree env, int v, int r, int d, Tree xc, Tree t)
         // Special case for -1*y and y*-1. Because the sharing of the product
         // will be ignored at code generation, we need to propagate its
         // sharing to y (the first visit marked y the same way) ; the sharing
-        // of a negation of the normal form is propagated to its operand too
+        // of a negation of the normal form is propagated to its operand too,
+        // at delay 0 as on the first visit
         Tree m, y;
         if (Tree z = negatedOperand(t, m)) {
             incOcc(env, v, r, d, xc, z);
         } else if (isSigNeg(t, y)) {
-            incOcc(env, v, r, d, xc, y);
+            incOcc(env, v, r, 0, xc, y);
         }
     }
 }
