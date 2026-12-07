@@ -27,6 +27,11 @@ factored-sum	d-factor-last.dsp	same
 fir-gain	b-before.dsp	same	
 fir-gain	c-after.dsp	same	
 fir-gain-sr	b-before.dsp	same	
+fir-opposite	b-opposite-taps.dsp	intervals	the sign of a FIR is not normalized : FIR(x; -c) and -FIR(x; c) stay two writings, shared in the compute form (oppositeFirs.hh)
+fir-opposite	c-difference.dsp	same	
+fir-sign	b-negative-taps.dsp	intervals	the sign of a FIR is not normalized : FIR(x; -c) and -FIR(x; c) stay two writings, shared in the compute form (oppositeFirs.hh)
+fir-sign	c-negated-input.dsp	intervals	the sign of a FIR is not normalized : FIR(x; -c) and -FIR(x; c) stay two writings, shared in the compute form (oppositeFirs.hh)
+fir-sign	d-zero-minus.dsp	same	
 fractional-delay	b-interpolation.dsp	same	
 fractional-delay	c-lib-interpolate.dsp	same	
 interpolation	b-from-a.dsp	same	

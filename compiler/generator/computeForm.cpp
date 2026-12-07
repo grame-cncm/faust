@@ -26,6 +26,7 @@
 #include "irmErrorForm.hh"
 #include "irm_weight.hh"
 #include "mixForm.hh"
+#include "oppositeFirs.hh"
 #include "ppsig.hh"
 #include "property.hh"
 #include "sigtransform.hh"
@@ -265,6 +266,15 @@ class Translation : public TransformAlgebra {
 ComputeForm::ComputeForm(Tree L, bool lower, LaneOrder order, bool families) : fSource(L)
 {
     fProgram = translate(L);
+    {
+        // a FIR and its opposite, two writings the normal form keeps, computed once : the
+        // second is the negation of the first (oppositeFirs.hh)
+        std::unordered_map<Tree, Tree> memo;
+        startTiming("shareOppositeFirs");
+        fProgram = shareOppositeFirs(fProgram, &memo);
+        composeImage(fImage, memo);
+        endTiming("shareOppositeFirs");
+    }
     if (lower && gGlobal->gFloatSize != 4) {
         this->lower(order, families);
     } else {
