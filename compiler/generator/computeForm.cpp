@@ -142,13 +142,13 @@ static bool approxRemainderBound(Tree sig, Tree x, Tree y, double& Q)
  * The approximation of fmod (round = false) or remainder (round = true) that -mapp writes :
  *
  *     fmod(x, y)      = x - y * T(int(x / y))
- *     remainder(x, y) = x - y * T(int(x / y + (x / y < 0 ? -0.5 : 0.5)))
+ *     remainder(x, y) = x - y * T(int(rint(x / y)))
  *
- * The conversion truncates toward 0 : the quotient of fmod, and the nearest integer for
- * remainder, ties away from 0 (remainder rounds them to even). The quotient is a division
- * rounded once, and the conversion moves the result by a whole y when that rounding crosses an
- * integer : an approximation, written only outside the cone of the decisions, where a value an
- * ulp off is an error of an ulp. In the cone, fmod and remainder stay the exact functions.
+ * The conversion truncates toward 0 : the quotient of fmod ; for remainder, rint gives the
+ * nearest integer with the ties to even, as the exact function, and the conversion keeps it.
+ * The quotient is a division rounded once, and the conversion moves the result by a whole y
+ * when that rounding crosses an integer (a tie for remainder) : an approximation, written
+ * only outside the cone of the decisions, where a value an ulp off is an error of an ulp. In the cone, fmod and remainder stay the exact functions.
  */
 static Tree approxRemainder(bool round, double Q, Tree x, Tree y, Tree xo, Tree yo)
 {
@@ -158,12 +158,7 @@ static Tree approxRemainder(bool round, double Q, Tree x, Tree y, Tree xo, Tree 
     const double        N  = std::ceil(Q) + 1;
     Tree                q  = typedNode(sigBinOp(kDiv, x, y), kReal, itv::interval(-Q, Q), {xo, yo});
     if (round) {
-        Tree zero  = sigReal(0.0);
-        Tree up    = sigReal(0.5);
-        Tree down  = sigReal(-0.5);
-        Tree neg   = typedNode(sigBinOp(kLT, q, zero), kInt, itv::interval(0, 1), {xo, yo});
-        Tree half  = typedNode(sigSelect2(neg, up, down), kReal, itv::interval(-0.5, 0.5), {xo, yo});
-        q          = typedNode(sigBinOp(kAdd, q, half), kReal, itv::interval(-Q - 0.5, Q + 0.5), {xo, yo});
+        q = typedNode(tree(gGlobal->gRintPrim->symbol(), q), kReal, itv::interval(-N, N), {xo, yo});
     }
     Tree n  = typedNode(sigIntCast(q), kInt, itv::interval(-N, N), {xo, yo});
     Tree fn = typedNode(sigFloatCast(n), kReal, itv::interval(-N, N), {xo, yo});

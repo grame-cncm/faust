@@ -2,7 +2,7 @@
 """Regression test: under -mapp, fmod and remainder stay exact where they reach a decision.
 
 -mapp writes fmod(x, y) as x - y * T(int(x / y)) and remainder(x, y) as
-x - y * T(int(x / y +- 0.5)). The quotient is a division rounded once, and the
+x - y * T(int(rint(x / y))). The quotient is a division rounded once, and the
 conversion moves the result by a whole y when that rounding crosses an integer.
 Written when the signals were built, the approximation reached the normal form,
 which distributes the division over a sum : the read index of table2,
@@ -18,7 +18,8 @@ Two checks, in cpp and ocpp, single and double :
   of fmod and of remainder) are the same, bit for bit, with and without -mapp,
   over 3000 samples ;
 - the code : an fmod or a remainder that reaches no decision is written without a
-  call under -mapp, and the same operation under int() keeps its exact function.
+  call to fmod or remainder under -mapp, and the same operation under int() keeps its
+  exact function.
 """
 
 import argparse

@@ -246,7 +246,8 @@ python3 tests/compile-tests/phase-decisions.py --faust build/bin/faust
 backends, single and double precision, the outputs must be the same bit for bit
 over 3000 samples, since in the cone of the decisions fmod and remainder stay the
 exact functions. It then checks the code under `-mapp` : an fmod or a remainder
-that reaches no decision is written without a call, and the same one under
+that reaches no decision is written without a call to fmod or remainder (the
+quotient of remainder is rounded by `rint`, ties to even), and the same one under
 `int()`, or by a divisor that may be 0, keeps its exact function:
 
 ```sh
