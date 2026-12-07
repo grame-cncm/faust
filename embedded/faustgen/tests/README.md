@@ -435,6 +435,28 @@ an error reported with its message, nothing opened; nothing drawn without
 source or draw path. `test_factory_core.py` (no `-svg` in the compile options),
 `test_factory_dictionary.py` (a restored patch draws again).
 
+### FG-020 — Max crashed when no DSP could be compiled
+
+**Symptom.** With a libfaust that cannot compile anything (here a faustgen~
+linked against two different LLVMs), opening a patch crashed Max in
+`create_dsp_instance`.
+
+**Cause.** When the cache, the source and `DEFAULT_CODE` all failed,
+`create_dsp_aux()` still called `create_dsp_instance()`, which dereferenced the
+null `fDSPfactory`.
+
+**Risk.** Max quits, unsaved patches are lost.
+
+**Verified fix.** `create_dsp_instance()` returns a `silent_dsp` (silent, with
+the current inputs and outputs, no control) when there is no factory, and
+`create_dsp_aux()` reports that even the default DSP cannot be compiled, with
+the libfaust error.
+
+**Test.** `test_factory_dsp.py`: the default DSP failing too gives a silent DSP
+with the current inputs and outputs, the failure is reported, and an instance
+asked later (polyphony) is silent without voices; the committed code crashes on
+this case.
+
 ## Important regressions covered
 
 The following behaviors did not all require a new fix, but they are explicitly

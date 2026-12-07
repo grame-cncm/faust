@@ -463,6 +463,12 @@ bool faustgen_factory::write_wasm(const std::string& folder, bool poly, std::str
 // Instantiate a DSP with optional polyphony and sample-format adaptation
 ::dsp* faustgen_factory::create_dsp_instance(int nvoices)
 {
+    // No code could be compiled (create_dsp_aux): a silent DSP keeping the current inputs and outputs
+    if (!fDSPfactory) {
+        fLastVoices = 0;
+        return new silent_dsp(m_siginlets, m_sigoutlets);
+    }
+    
     ::dsp* dsp = fDSPfactory->createDSPInstance();
     
     // Check 'nvoices' metadata
@@ -536,8 +542,16 @@ bool faustgen_factory::write_wasm(const std::string& folder, bool poly, std::str
     fDSPfactory = createDSPFactoryFromString("default", DEFAULT_CODE, 0, 0, getTarget(), error, 0);
 #endif
     
-    dsp = create_dsp_instance();
-    post("Allocation of default DSP succeeded, %i input(s), %i output(s)", dsp->getNumInputs(), dsp->getNumOutputs());
+    if (fDSPfactory) {
+        dsp = create_dsp_instance();
+        post("Allocation of default DSP succeeded, %i input(s), %i output(s)", dsp->getNumInputs(), dsp->getNumOutputs());
+    } else {
+        // libfaust cannot compile anything: the object stays silent instead of crashing Max
+        dsp = create_dsp_instance();
+        post("Even the default DSP cannot be compiled : %s", error.c_str());
+        post("The object stays silent, %i input(s), %i output(s) : check the libfaust and LLVM faustgen~ is built with",
+             dsp->getNumInputs(), dsp->getNumOutputs());
+    }
     
 end:
     assert(dsp);

@@ -28,6 +28,7 @@
 //===================
 // Faust DSP Factory
 //===================
+#include <algorithm>
 #include <iostream>
 #include <fstream>
 #include <sstream>
@@ -80,6 +81,40 @@
 #define DEFAULT_CODE "process = 0,0;"
 
 class faustgen;
+
+// The DSP of an object when no code can be compiled, not even DEFAULT_CODE (a libfaust or an
+// LLVM that cannot compile anything): silent, with the given inputs and outputs and no control,
+// so that the object and its patch stay usable instead of dereferencing a missing factory
+class silent_dsp : public ::dsp {
+
+    private:
+
+        int fInputs;
+        int fOutputs;
+        int fSampleRate;
+
+    public:
+
+        silent_dsp(int inputs, int outputs) : fInputs(inputs), fOutputs(outputs), fSampleRate(44100) {}
+
+        int getNumInputs() override { return fInputs; }
+        int getNumOutputs() override { return fOutputs; }
+        void buildUserInterface(UI* ui_interface) override {}
+        int getSampleRate() override { return fSampleRate; }
+        void init(int sample_rate) override { instanceInit(sample_rate); }
+        void instanceInit(int sample_rate) override { instanceConstants(sample_rate); }
+        void instanceConstants(int sample_rate) override { fSampleRate = sample_rate; }
+        void instanceResetUserInterface() override {}
+        void instanceClear() override {}
+        ::dsp* clone() override { return new silent_dsp(fInputs, fOutputs); }
+        void metadata(Meta* m) override {}
+        void compute(int count, FAUSTFLOAT** inputs, FAUSTFLOAT** outputs) override
+        {
+            for (int chan = 0; chan < fOutputs; chan++) {
+                std::fill(outputs[chan], outputs[chan] + count, FAUSTFLOAT(0));
+            }
+        }
+};
 
 class faustgen_factory {
     

@@ -78,6 +78,10 @@ struct mydsp_poly : dsp {
     ~mydsp_poly() override { delete owned; }
 };
 
+struct silent_dsp : dsp {
+    silent_dsp(int ins, int outs) : dsp(ins, outs) {}
+};
+
 struct MyMeta : Meta, map<string, string> {
     void declare(const char* key, const char* value) override { (*this)[key] = value; }
     const string get(const char* key, const char* fallback) {
@@ -259,6 +263,30 @@ int main() {
     assert(from_fallback->getNumInputs() == 0 && from_fallback->getNumOutputs() == 0);
     assert(failed.json_builds == 1);
     delete from_fallback;
+
+    // If not even the default DSP compiles, a silent DSP keeps the current inputs and
+    // outputs and the failure is reported, instead of dereferencing a null factory
+    default_factory = nullptr;
+    faustgen_factory nothing;
+    nothing.fSourceCodeSize = 20;
+    nothing.m_siginlets = 2;
+    nothing.m_sigoutlets = 3;
+    size_t posts_before = posts.size();
+    dsp* from_nothing = nothing.create_dsp_aux();
+    assert(!nothing.fDSPfactory && dynamic_cast<silent_dsp*>(from_nothing));
+    assert(from_nothing->getNumInputs() == 2 && from_nothing->getNumOutputs() == 3);
+    assert(nothing.m_siginlets == 2 && nothing.m_sigoutlets == 3 && nothing.json_builds == 1);
+    bool reported = false;
+    for (size_t i = posts_before; i < posts.size(); i++) {
+        reported |= posts[i].find("Even the default DSP cannot be compiled") == 0;
+    }
+    assert(reported);
+    delete from_nothing;
+    // An instance asked later (polyphony message) is silent too, without voices
+    nothing.fLastVoices = 4;
+    dsp* later = nothing.create_dsp_instance(8);
+    assert(dynamic_cast<silent_dsp*>(later) && nothing.fLastVoices == 0);
+    delete later;
 
     cout << "factory priority, fallback, format adaptation, and polyphony: OK\n";
 }
