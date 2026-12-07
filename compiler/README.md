@@ -1,4 +1,4 @@
-% man(1) Version 2.95.5 (28-November-2026) | Faust man page
+% man(1) Version 2.96.0 (07-December-2026) | Faust man page
 
 NAME
 ====
@@ -212,11 +212,21 @@ Code generation options:
 
   **-nost**       **--no-settled-regime**         compute at every sample what depends only on smoothed controls (by default, in C, C++ and ocpp, it is computed once per block while every smoother has reached its target).
 
+  **-norcp**      **--no-reciprocals**            keep the divisions (by default, outside the cone of the decisions, x / d is written x * (1 / d) when d is slower than the division or divides several signals).
+
+  **-nogt**       **--no-guarded-temps**          compute every temporary at each sample (by default in cpp, c and ocpp, a temporary read only in one branch of a select2 with a slow selector is computed under it).
+
   **-mcs** \<n>    **--min-certified-seconds** \<n> refuse a program certified for less than n seconds at 48000 Hz (default 10, 0 accepts any duration).
 
   **-nocert**     **--no-certification**          accept, with a warning, a delay whose lower bound may be negative and a soundfile part beyond its range, held within their range at run time, and a program certified for too short a time.
 
   **-nosl**       **--no-sum-lanes**              keep the long sums as chains (by default their sample-rate terms are added in 4 interleaved partial sums).
+
+  **-nolt**       **--no-late-taps**              keep the taps of the filters in their order (by default a real FIR adds its tap of delay 0 last, and an IIR its input).
+
+  **-nofam**      **--no-families**               (ocpp) keep the members of a family as scalar code (by default the identical computations on different data read by a sum are computed in one loop over arrays, their sum in lanes).
+
+  **-fam**-split \<n> **--family-split** \<n>       the loop of a family split in two (its terms, then their sum) from n nodes per member (default 24).
 
   **-noreprc**    **--no-reprc**                  (Rust only) Don't force dsp struct layout to follow C ABI.
 
@@ -328,7 +338,9 @@ Information options:
 Certification:
 ---------------------------------------
 
-  A program is accepted only when the interval analysis proves that its table indices, delays and integer conversions stay within their bounds (**-norm** prints the interval of each equation).
+  A program is accepted only when the interval analysis proves that its delays stay within their lines. Table indices and soundfile parts are held within their range at run time, a conversion to an integer saturates (NaN gives 0), and an integer remainder by 0 gives 0 (-2147483648 % -1 its exact value, 0). A signal without any valid value (always NaN or an undefined operation) is refused, even when the outputs do not depend on it (**-norm** prints the interval of each equation).
+
+  Under **-wall**, a second analysis checks that no signal computes NaN or an infinity when the audio inputs stay within [-1, 1] and the controls within their ranges : it names the sources it finds, the foreign functions, whose domain is unknown, and the recursions it does not prove contracting. It does not change the code.
 
   The proof assumes IEEE arithmetic rounded to nearest, the operations computed in the order the code is emitted, and the mathematical functions of the C library within 2 ulps. A C compiler may contract a product and a sum into a fused multiply**-add** : the bounds hold the contracted values too.
 
