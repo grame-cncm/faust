@@ -1469,12 +1469,16 @@ class LLVMInstVisitor : public InstVisitor, public LLVMTypeHelper {
         } else {
             LLVMValue value = fBuilder->CreateBinOp(
                 (llvm::Instruction::BinaryOps)gBinOpTable[opcode]->fLLVMFloatInst, arg1, arg2);
-            llvm::Instruction* inst = llvm::cast<llvm::Instruction>(value);
-            if (!gGlobal->isOpt("FAUST_LLVM_NO_FM")) {
-                inst->setMetadata(llvm::LLVMContext::MD_fpmath, fBuilder->getDefaultFPMathTag());
-                inst->setFastMathFlags(fBuilder->getFastMathFlags());
+            // With two constant operands (fConst0 = 1.0f - 0.99f for si.smooth(0.99)), the
+            // IRBuilder folds the operation, in the type of the operands, into a constant:
+            // it is not an instruction and takes no flag.
+            if (llvm::Instruction* inst = llvm::dyn_cast<llvm::Instruction>(value)) {
+                if (!gGlobal->isOpt("FAUST_LLVM_NO_FM")) {
+                    inst->setMetadata(llvm::LLVMContext::MD_fpmath, fBuilder->getDefaultFPMathTag());
+                    inst->setFastMathFlags(fBuilder->getFastMathFlags());
+                }
             }
-            return inst;
+            return value;
         }
     }
 
