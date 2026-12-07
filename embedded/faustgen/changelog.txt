@@ -7,6 +7,19 @@ http://www.grame.fr
 Copyright GRAME (c) 2012-2026
 
 ----------------------------------------------------
+Version 1.89 - 07/12/2026
+
+- keep in the cache the code of a source that declares library paths missing on this machine (a
+  source expanded elsewhere, with its 'declare library_pathN' lines): it was compiled again at each
+  opening.
+- draw the SVG diagram only when 'View SVG diagram' asks for it, without compiling the DSP, instead
+  of at each compilation: a diagram may take hundreds of megabytes in the temporary folder.
+- keep the object silent, and report the error, when no DSP can be compiled at all, instead of
+  crashing Max.
+- macOS build: link the system libraries of the LLVM embedded in libfaust (FAUST_PATH_IS_ABSOLUTE=1),
+  and sign the whole bundle after the build so that Max loads it.
+
+----------------------------------------------------
 Version 1.88 - 21/11/2026
 
 - add the 'report <ms>' message and '@report <ms>' attribute: the input controls that changed, whatever
