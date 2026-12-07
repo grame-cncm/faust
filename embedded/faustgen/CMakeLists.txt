@@ -128,7 +128,22 @@ else()
     set (CMAKE_CXX_FLAGS_RELEASE "-O3")
     
     if(DEFINED FAUST_PATH_IS_ABSOLUTE AND FAUST_PATH_IS_ABSOLUTE MATCHES "1")
-    set (FAUSTLIBS ${FAUSTLIB}/libfaustwithllvm.a ${FAUSTLIB}/libOSCFaust.a)
+    # libfaustwithllvm.a embeds LLVM but not the system libraries it needs (zlib, zstd,
+    # libxml2...): the faust-config next to FAUST, written by the build of that libfaust, gives
+    # them. Without them the link fails, and linking a libLLVM dylib instead puts a second,
+    # different LLVM in the object, where no DSP compiles any more.
+    cmake_path(GET FAUST PARENT_PATH FAUST_BIN_DIR)
+    set (FC_OUTPUT "")
+    if (EXISTS ${FAUST_BIN_DIR}/faust-config)
+        execute_process( COMMAND ${FAUST_BIN_DIR}/faust-config --system-libs OUTPUT_VARIABLE FC_OUTPUT RESULT_VARIABLE FC_RESULT)
+        string(STRIP "${FC_OUTPUT}" FC_OUTPUT)
+        separate_arguments(FC_OUTPUT UNIX_COMMAND "${FC_OUTPUT}")
+    endif()
+    message (STATUS "LLVM system libraries: ${FC_OUTPUT}")
+    set (FAUSTLIBS ${FAUSTLIB}/libfaustwithllvm.a ${FC_OUTPUT} ${FAUSTLIB}/libOSCFaust.a)
+    if (EXISTS /opt/local/lib)
+        list (APPEND FAUSTLIBS -L/opt/local/lib)
+    endif()
     else()
     execute_process( COMMAND faust-config --system-libs OUTPUT_VARIABLE FC_OUTPUT RESULT_VARIABLE FC_RESULT)
     string(REPLACE " " ";" FC_OUTPUT ${FC_OUTPUT})
@@ -167,6 +182,13 @@ if (APPLE)
     MACOSX_BUNDLE_INFO_PLIST ${ROOT}/Info.plist
     RESOURCE "${DSPLIBS}"
     OUTPUT_NAME faustgen~)
+
+    # The linker signs the binary only, ad hoc, before the libraries are copied in the bundle:
+    # the signature then no longer matches the bundle and Max refuses to load it. Sign the
+    # whole bundle, as the install step does for the package.
+    add_custom_command (TARGET faustgen POST_BUILD
+        COMMAND codesign --sign - --deep --force "$<TARGET_FILE_DIR:faustgen>/../.."
+        VERBATIM)
 
 elseif (WIN32)
     set_target_properties (faustgen PROPERTIES 
