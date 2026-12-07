@@ -218,6 +218,30 @@ class FAUST_API JSONUIReal : public PathBuilder, public Meta, public UIReal<REAL
         template <typename T>
         static bool readsBack(const std::string&, T) { return false; }
 
+        // JSON has no literal for the infinities nor for NaN, and a reader stops on "inf" or
+        // "nan". An infinite value (in single precision, a bound beyond the range of float) is
+        // written as the largest finite value of its sign, which reads back as a number of the
+        // same type ; a NaN, which the compiler refuses as a constant, as 0
+        template <typename T>
+        static T finiteAs(T v)
+        {
+            if (v != v) {
+                return T(0);
+            } else if (v > std::numeric_limits<T>::max()) {
+                return std::numeric_limits<T>::max();
+            } else if (v < -std::numeric_limits<T>::max()) {
+                return -std::numeric_limits<T>::max();
+            } else {
+                return v;
+            }
+        }
+        static float finite(float v) { return finiteAs(v); }
+        static double finite(double v) { return finiteAs(v); }
+        static long double finite(long double v) { return finiteAs(v); }
+        // Another type has no infinity known to the standard library : written as it is
+        template <typename T>
+        static T finite(T v) { return v; }
+
         // Writes a widget value. Extended : the default 6 significant digits when they read back
         // as the same REAL, more otherwise, up to max_digits10. A host then finds the exact value
         // the DSP holds, every digit of a computed default included (2 * cos(PI / 4)), without
@@ -225,6 +249,7 @@ class FAUST_API JSONUIReal : public PathBuilder, public Meta, public UIReal<REAL
         // (0.00999999978), which a UI would display or step with.
         void writeReal(std::ostream& out, REAL v)
         {
+            v = finite(v);
             if (!fExtended) {
                 out << v;
                 return;

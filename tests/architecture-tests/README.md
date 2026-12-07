@@ -36,3 +36,16 @@ in float and double, that each one is applied at its own sample in a later
 block, that events at a block boundary wait for the next callback, and that
 frame-relative timestamps still slice the block. On macOS the target links
 CoreAudio, which `timed-dsp.h` uses to read the clock (`TIMED_LDLIBS`).
+
+The JSON of infinite widget values runs with:
+
+```sh
+make -C tests/architecture-tests check-jsonui-nonfinite
+```
+
+JSON has no literal for the infinities, and the parser of the architectures
+stops on `inf`. A slider and a bargraph with infinite bounds (in single
+precision, any bound beyond the range of float) are written by `JSONUIReal`
+in float and double, plain and extended, and read back with `parseJson`: the
+bounds must be finite and extreme (exactly `-max` and `max` in the extended
+JSON), the finite values unchanged.
