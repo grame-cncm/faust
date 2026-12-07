@@ -1,4 +1,4 @@
-version := 2.96.0
+version := 2.96.1
 
 system	?= $(shell uname -s)
 
