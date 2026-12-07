@@ -136,9 +136,6 @@ ir/$(outdir)/control.cpp : dsp/control.dsp | ir/$(outdir)
 ir/$(outdir)/prefix.ir:
 	echo "todo fix bug #1071 to test dsp/prefix.dsp"
 
-ir/cpp/double/mapp/constant.ir:
-	echo "todo fix bug #1074 to test dsp/constant.dsp"
-
 # -os and -ec do not allow the foreign variable 'count' that bs.dsp reads : not tested there
 ifneq ($(filter -os -ec,$(FAUSTOPTIONS)),)
 ir/$(outdir)/bs.ir:

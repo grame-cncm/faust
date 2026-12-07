@@ -248,14 +248,13 @@ make -C tests/impulse-tests legs                                # list available
 parallel and the total stays bounded. A leg used by two families
 (`cpp/double` by `cpp` and `travis`, for one) is defined once.
 
-**Count what a leg produced.** Three programs are excluded by rules in
+**Count what a leg produced.** Two programs are excluded by rules in
 `Make.gcc` that succeed by printing a line, so the leg reports success
 and the program is simply never tested. The count is the only trace:
 
 | program | legs | reason |
 | :------ | :--- | :----- |
 | `prefix` | every leg run through `Make.gcc` (C++, ocpp, C) | issue #1071, whose title names only rust with `-vec` |
-| `constant` | `cpp/double/mapp` | issue #1074 |
 | `bs` | every leg whose options contain `-os` or `-ec` ; `rnbo` leaves it out of its list and prints `SKIP bs.dsp: ...` | these modes, and Codebox, do not allow the foreign variable `count` it reads |
 
 `osc_enable` is not tested at all : the `enable` and `control` primitives
