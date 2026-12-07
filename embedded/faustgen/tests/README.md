@@ -388,6 +388,28 @@ options, fields not confused, unwritable cache reported).
 compiled from source is stored), `test_factory_dictionary.py` (no machine code
 written, an older one ignored, options and `-pn` restored).
 
+### FG-018 — No cache entry for a source with foreign `library_pathN` declarations
+
+**Symptom.** A source expanded on another machine (`faust -e`, or converted from
+a compiled external) keeps its `declare library_pathN "/Users/..."` lines. Such a
+DSP was compiled again at each opening: no entry was ever written in the cache.
+
+**Cause.** When a source imports no library, the JSON of the factory has no
+`library_list`, and `JSONUIDecoder` takes the `library_pathN` metadata as the
+library list. `getLibraryList()` then returned paths of the other machine, which
+cannot be read here, and `faustgen_cache::write` refused an entry whose
+libraries it could not check later.
+
+**Risk.** A full compilation at each opening (minutes for large programs).
+
+**Verified fix.** A listed path where no file is is recorded as `absent <path>`:
+the entry is written, and stays valid as long as no file appears at that path.
+A library that is there but cannot be read still prevents the entry.
+
+**Test.** `test_cache.py`: an entry with a missing path is written, recorded as
+absent and read back; a file appearing there makes it stale; an unreadable
+library is not stored.
+
 ## Important regressions covered
 
 The following behaviors did not all require a new fix, but they are explicitly

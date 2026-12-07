@@ -33,6 +33,7 @@ STUBS = r'''
 #include <sys/stat.h>
 #include <utime.h>
 #include <dirent.h>
+#include <unistd.h>
 using namespace std;
 
 // Stand-in for libfaust's generateSHA1: any digest of the whole data (40 hex digits)
@@ -158,9 +159,21 @@ int main() {
     assert(faustgen_cache::write(key, "code of p2", {stdfaust, filters}));
     remove(filters.c_str());
     assert(!faustgen_cache::read(key, code) && !exists(dir + key + ".fgcache"));
-    // Code compiled with a library that cannot be read is not stored
-    assert(!faustgen_cache::write(key, "code of p2", {stdfaust, filters}) && !exists(dir + key + ".fgcache"));
+    // A listed path where no file is (the 'declare library_pathN' of a source expanded on
+    // another machine) is recorded as absent: stored, valid while no file appears there
+    string elsewhere = "/Users/someone-else/faust/libraries/stdfaust.lib";
+    assert(faustgen_cache::write(key, "code of p2", {stdfaust, filters, elsewhere}));
+    assert(read_text(dir + key + ".fgcache").find("absent " + filters + "\n") != string::npos);
+    assert(faustgen_cache::read(key, code) && code == "code of p2");
+    assert(faustgen_cache::read(key, code) && code == "code of p2");
     write_text(filters, "lowpass = _;");
+    assert(!faustgen_cache::read(key, code) && !exists(dir + key + ".fgcache"));
+    // Code compiled with a library that is there but cannot be read is not stored
+    if (geteuid() != 0) {
+        chmod(filters.c_str(), 0);
+        assert(!faustgen_cache::write(key, "code of p2", {stdfaust, filters}) && !exists(dir + key + ".fgcache"));
+        chmod(filters.c_str(), 0644);
+    }
 
     // A damaged entry (truncated, other format) is refused and removed
     assert(faustgen_cache::write(key, "0123456789", {stdfaust}));

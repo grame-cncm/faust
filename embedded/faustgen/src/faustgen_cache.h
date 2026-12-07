@@ -46,6 +46,9 @@
 // - The entry also records the content (SHA1) of each library file the DSP
 //   was compiled with (getLibraryList): a library changed or removed since
 //   makes the entry stale, it is then removed and the source compiled again.
+//   A listed path where no file is (the 'declare library_pathN' lines of a
+//   source expanded on another machine) is recorded as absent: the entry
+//   stays valid while no file appears there.
 //
 // - The cache directory is FAUSTGEN_CACHE_DIR if set, otherwise
 //   ~/Library/Caches/faustgen~ on macOS, %LOCALAPPDATA%\faustgen~ on Windows,

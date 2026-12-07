@@ -165,6 +165,13 @@ static string library_sha1(const string& path)
     return sha;
 }
 
+// Whether a file or a directory is at 'path'
+static bool file_exists(const string& path)
+{
+    struct stat info;
+    return stat(path.c_str(), &info) == 0;
+}
+
 // Mark an entry as used now, for the eviction
 static void touch(const string& path)
 {
@@ -183,7 +190,8 @@ bool faustgen_cache::read(const string& key, string& machine_code)
     string content;
     if (!read_file(path, content)) return false;
 
-    // "faustgen~ cache 1", then "library <sha1> <path>" lines, then "machinecode <size>" and the code
+    // "faustgen~ cache 1", then "library <sha1> <path>" and "absent <path>" lines, then
+    // "machinecode <size>" and the code
     istringstream in(content);
     string line;
     bool valid = getline(in, line) && (line == kHeader);
@@ -193,6 +201,10 @@ bool faustgen_cache::read(const string& key, string& machine_code)
             size_t space = line.find(' ', 8);
             if (space == string::npos || library_sha1(line.substr(space + 1)) != line.substr(8, space - 8)) {
                 valid = false;  // a library changed or disappeared since the compilation
+            }
+        } else if (line.compare(0, 7, "absent ") == 0) {
+            if (file_exists(line.substr(7))) {
+                valid = false;  // a file appeared since the compilation where no file was
             }
         } else if (line.compare(0, 12, "machinecode ") == 0) {
             size = atoll(line.c_str() + 12);
@@ -269,6 +281,12 @@ bool faustgen_cache::write(const string& key, const string& machine_code, const 
     ostringstream content;
     content << kHeader << "\n";
     for (const auto& library : libraries) {
+        if (!file_exists(library)) {
+            // A path where no file is: the 'library_pathN' declarations of a source expanded
+            // on another machine, which libfaust lists when the source imports no library
+            content << "absent " << library << "\n";
+            continue;
+        }
         string sha = library_sha1(library);
         if (sha.empty()) return false;  // a library that cannot be read cannot be checked later
         content << "library " << sha << " " << library << "\n";
