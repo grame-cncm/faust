@@ -66,3 +66,13 @@ check-smoothing-step:
 	  echo "Smoothing step ($$precision)"; \
 	  "$$tmp/test" || status=1; \
 	done; exit $$status
+
+.PHONY: check-mspui-shortnames
+check-mspui-shortnames:
+	@set -eu; status=0; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+	for precision in float double; do \
+	  $(CXX) $(CXXFLAGS) -std=c++11 -ffp-contract=off -DFAUSTFLOAT=$$precision \
+	    -I"$(ARCH)" mspui-shortnames.cpp -o "$$tmp/test"; \
+	  echo "mspUI shortnames ($$precision)"; \
+	  "$$tmp/test" || status=1; \
+	done; exit $$status

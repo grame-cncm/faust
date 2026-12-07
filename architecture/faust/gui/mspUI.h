@@ -345,7 +345,9 @@ class mspUI : public UI, public PathBuilder
             if (popLabel()) {
                 // Shortnames can be computed when all fullnames are known
                 computeShortNames();
-                // Fill 'shortname' map
+                // Fill 'shortname' map: the shortnames of the previous root groups may have changed
+                fInputShortnameTable.clear();
+                fOutputShortnameTable.clear();
                 for (const auto& path : fFullPaths) {
                     if (fInputPathTable.count(path)) {
                         fInputShortnameTable[fFull2Short[path]] = fInputPathTable[path];
