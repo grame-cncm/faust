@@ -194,8 +194,10 @@ void initFaustFloat()
 
         // Specific for D backend
     } else if (gGlobal->gOutputLang == "dlang") {
+        // An unsuffixed literal is a double in D, and float * double is a double: in single
+        // precision, the literals are float, so that the program computes in float
         numsuffix[0] = "";
-        numsuffix[1] = "";
+        numsuffix[1] = "f";
         numsuffix[2] = "";
         numsuffix[3] = "";
         numsuffix[4] = "";

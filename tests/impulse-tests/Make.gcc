@@ -83,27 +83,9 @@ filesCompare:
 #########################################################################
 # precision issues 
 
-# The tolerance of a program in single precision : one value, applied to every float leg
-# (the plain one and every option directory under it, -ftz 2, -vec, -sched, -omp...)
-FLOAT_TOLERANCES := \
-	carre_volterra:0.002 \
-	comb_delay1:0.065 \
-	comb_delay2:0.065 \
-	cubic_distortion:0.03 \
-	lfboost:5e-05 \
-	lowcut:1e-05 \
-	osc:0.002 \
-	osci:0.005 \
-	parametric_eq:0.015 \
-	phaser_flanger:0.005 \
-	spectral_tilt:0.003 \
-	tester:8e-05 \
-	tester2:3e-06 \
-	thru_zero_flanger:0.002 \
-	virtual_analog_oscillators:4e-05 \
-	zita_rev1:1e-05
-tolname = $(word 1,$(subst :, ,$(1)))
-tolval  = $(word 2,$(subst :, ,$(1)))
+# The tolerances of the programs in single precision (Make.float-tolerances) : one value,
+# applied to every float leg (the plain one and every option directory under it)
+include Make.float-tolerances
 $(foreach t,$(FLOAT_TOLERANCES),$(eval ir/$(lang)/float/$(call tolname,$(t)).ir: precision=$(call tolval,$(t))))
 $(foreach t,$(FLOAT_TOLERANCES),$(eval ir/$(lang)/float/%/$(call tolname,$(t)).ir: precision=$(call tolval,$(t))))
 

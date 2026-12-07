@@ -39,6 +39,13 @@ filesCompare:
 	$(MAKE) filesCompare
 
 #########################################################################
+# precision issues : the float legs (outdir dlang/float...) compare a float response with
+# the double references, with the tolerances of the C++ float legs
+include Make.float-tolerances
+$(foreach t,$(FLOAT_TOLERANCES),$(eval ir/dlang/float/$(call tolname,$(t)).ir: precision=$(call tolval,$(t))))
+$(foreach t,$(FLOAT_TOLERANCES),$(eval ir/dlang/float/%/$(call tolname,$(t)).ir: precision=$(call tolval,$(t))))
+
+#########################################################################
 # output directories
 ir/$(outdir):
 	mkdir -p ir/$(outdir)

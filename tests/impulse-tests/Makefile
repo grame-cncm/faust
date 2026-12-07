@@ -92,7 +92,7 @@ help:
 	@echo " 'rust'   : check double output with rust backend and various options"
 	@echo " 'cmajor' : check double output with cmajor backend and various options"
 	@echo " 'rnbo'   : check double output with rnbo backend and various options"
-	@echo " 'dlang'  : check double output with D backend and various options"
+	@echo " 'dlang'  : check double and float outputs with D backend and various options"
 	@echo " 'nnx'    : check double output with NNX backend and various options"
 	@echo " 'linen'  : check double output with Linen backend and various options"
 	@echo " 'julia'  : check double output with Julia backend and various options"
@@ -663,6 +663,8 @@ dlang:
 	$(MAKE) -f Make.dlang outdir=dlang/double     FAUSTOPTIONS="-I dsp -double"
 	$(MAKE) -f Make.dlang outdir=dlang/double/lp  FAUSTOPTIONS="-I dsp -double -fp"
 	$(MAKE) -f Make.dlang outdir=dlang/double/vec FAUSTOPTIONS="-I dsp -double -vec"
+	$(MAKE) -f Make.dlang outdir=dlang/float      FAUSTOPTIONS="-I dsp -single"
+	$(MAKE) -f Make.dlang outdir=dlang/float/vec  FAUSTOPTIONS="-I dsp -single -vec"
 
 #########################################################################
 # NNX backend
