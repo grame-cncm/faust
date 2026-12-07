@@ -169,10 +169,21 @@ awk -v fam="$FAM" '$0 ~ "^"fam":" {on=1; next} on && /^[^ \t#]/ {on=0}
     on && /^[ \t]+\$\(MAKE\) -f / {sub(/^[ \t]+\$\(MAKE\) /, ""); print}' Makefile |
 while read -r leg; do
     out=$(eval "make $leg -k -j 8 FAUST=<binary under test>" 2>&1)
-    echo "$leg : $(printf '%s\n' "$out" | grep -o '\*\*\* \[ir/[^]]*\.ir\]' |
-        sed 's|.*/||; s|\.ir\]||' | tr '\n' ' ')"
+    dir=$(printf '%s\n' "$leg" | sed -nE 's/.*(outdir|wasmdir|wastdir)=([^ ]*).*/\2/p')
+    echo "$leg : $(ls ir/$dir/*.ir 2>/dev/null | wc -l) responses : $(printf '%s\n' "$out" |
+        grep -o '\*\*\* \[ir/[^]]*\]' | sed 's|.*/||; s|\]$||; s|\.[^.]*$||' |
+        sort -u | tr '\n' ' ')"
 done
 ```
+
+A program can fail before its response : `llvm1` first writes an object
+file with `dynamic-faust` (`ir/<leg>/<program>.o`), `interp1` a `.fbc`.
+Make reports that intermediate target (`*** [ir/.../prefix.o]
+Segmentation fault: 11`), and the response is only "not remade because
+of errors", with no `***` line of its own : a count that looks for the
+`.ir` targets alone misses the program. The script takes every target
+under `ir/`, and prints the number of responses : programs of the leg
+minus failures must give it.
 
 `impulsellvm` keeps the machine code of a program in
 `/var/tmp/<program>-llvm-factory-machine`: two runs of the `llvm` family at
@@ -1016,7 +1027,11 @@ expected:
     - `bs` in every `llvm` leg : diverges from frame 75001 ;
     - `subcontainer1` in `llvm/double/it` (fixed in `1eb2fede2`) ;
     - `prefix` in the `-vec` legs of `llvm`, and of `llvm1` but
-      `lv0/fun`, `lv1/fun` and `gfun` ;
+      `lv0/fun`, `lv1/fun` and `gfun` : in those three, `dynamic-faust`
+      crashes (signal 11) while it writes `prefix.o`, and the count, on
+      the `.ir` targets only, missed it (2026-12-07, `463065630`, the
+      same Mac : `prefix` fails in every `-vec` leg of `llvm1`, the three
+      legs give 108, 109 and 109 responses of 110) ;
     - `table2` in the `-vec -lv 0` legs of `llvm` and `llvm1`, and in
       `llvm/double/mapp` up to `f1bd542b6` (see `table2` in
       `cpp/double/mapp` above) ;
@@ -1064,6 +1079,20 @@ expected:
       leg, `prefix` and `sound` in the `-vec` legs ;
     - `interp1` : `subcontainer1` (fixed in `db965ef60`) in every leg,
       `prefix` and `sound` in the `-vec` legs.
+  - The float legs of the D backend, observed 2026-12-07 with the
+    literals in float of `65336ba85` (Apple M5, ldc2 1.43.0, dub 1.42.0,
+    each leg alone and with `-j 1`, "Known harness defects" 12 ; `sound`
+    is not tested, 109 programs) :
+    - `dlang/float` : `bells`, `grain3`, `lazyselect_sharesums`,
+      `long_convolution`, `math`, `modulations`, `pow`, `priority`,
+      `table`, `table2`, `vocal_impulse_train` beyond the tolerance (98
+      responses), each in the list of the C or C++ float legs above ;
+    - `dlang/float/vec` : the same, and `prefix`, which does not compile
+      (`undefined identifier pfTemp3`, `pfTemp4`) (97 responses).
+    The D code of before, its literals in double, failed besides
+    `int_bool_left`, `int_power`, `neg_int_min` and `zita_rev1` in
+    `dlang/float`, and `math` did not compile (`atan2` called with
+    `(float, double)` matches two overloads) (94 responses).
   - Gate 2, observed 2026-11-30 (rizen, `libraries` d02cd24, 2629
     references) : `ac15_jump_test` and `bassman_middle_jump_test` fail
     in the four legs with `master-dev` `ba7873735` and with the branch.
@@ -1296,6 +1325,16 @@ does not protect it.
     `GCCOPTIONS="-O3 -I../../architecture -Iarchs -pthread -std=c++11
     -no-pie"`. *Fix:* have `dynamic-faust` write position-independent
     code, or add `-no-pie` where the toolchain needs it.
+12. **The D legs cannot run with `-j`.** The D backend names the dub
+    package of every program after its class, `/+ dub.sdl: name "mydsp"
+    +/`, and `dub run --single` builds each one in the same cache
+    directory (`~/.dub/cache/mydsp/~master/build/...`). Two programs built
+    at once overwrite each other's object (`ld: file is empty`), or one
+    runs the executable of the other, whose response is then compared
+    with the wrong reference (`input1 : 0 different from input2 : 10` on
+    the header) : with `-j 6`, 16 responses of 109 in `dlang/float`
+    (observed 2026-12-07). Run the D legs with `-j 1`. *Fix:* a package
+    name of its own for each program.
 
 ## Still to be settled
 
