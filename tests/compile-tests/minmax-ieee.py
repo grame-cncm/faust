@@ -16,12 +16,14 @@ arm64, every form is fmax and fmin (fmaxnm and fminnm, this value for any operan
    x and y in {1.5, -2, +0, -0, +inf, -inf, 0.25} : sixteen max and min of a, b, x, y and the
    constants 0.5 and 0 in both orders, compared bit for bit with the model computed here, in
    single and double precision, for cpp, ocpp and C, compiled by g++ and gcc and, when
-   installed, by clang. min(a, 0) and min(0, a) are proven zero, of unknown sign : the compiler
-   replaces such a value by +0.
+   installed, by clang. min(a, 0) and min(0, a) are proven zero, of unknown sign : the
+   constant propagation of the generators replaces such a value by +0.
 3. The constant folding, done once in the normal form : max and min of -0 and +0 in both
    orders fold to +0 and -0 (read in the cpp code, which writes every output).
 4. The interpreter of the signals, when the static libfaust of the build exists (--libfaust) :
-   the same values in double precision.
+   the same values in double precision. It evaluates the signals without the constant
+   propagation of the generators : min(a, 0) and min(0, a) keep their IEEE value, -0 for
+   a = -0.
 """
 
 import argparse
@@ -42,11 +44,13 @@ OUTPUTS = [
     ("max(b, a)", lambda x, y, a, b: rmax(b, a)), ("min(b, a)", lambda x, y, a, b: rmin(b, a)),
     ("max(a, 0.5)", lambda x, y, a, b: rmax(a, 0.5)), ("min(a, 0.5)", lambda x, y, a, b: rmin(a, 0.5)),
     ("max(0.5, a)", lambda x, y, a, b: rmax(0.5, a)), ("min(0.5, a)", lambda x, y, a, b: rmin(0.5, a)),
-    ("max(a, 0.0)", lambda x, y, a, b: rmax(a, 0.0)), ("min(a, 0.0)", lambda x, y, a, b: proven_zero(rmin(a, 0.0))),
-    ("max(0.0, a)", lambda x, y, a, b: rmax(0.0, a)), ("min(0.0, a)", lambda x, y, a, b: proven_zero(rmin(0.0, a))),
+    ("max(a, 0.0)", lambda x, y, a, b: rmax(a, 0.0)), ("min(a, 0.0)", lambda x, y, a, b: rmin(a, 0.0)),
+    ("max(0.0, a)", lambda x, y, a, b: rmax(0.0, a)), ("min(0.0, a)", lambda x, y, a, b: rmin(0.0, a)),
     ("max(x, y)", lambda x, y, a, b: rmax(x, y)), ("min(x, y)", lambda x, y, a, b: rmin(x, y)),
     ("max(a, y)", lambda x, y, a, b: rmax(a, y)), ("min(y, a)", lambda x, y, a, b: rmin(y, a)),
 ]
+# the outputs proven zero, of unknown sign
+PROVEN_ZERO = {"min(a, 0.0)", "min(0.0, a)"}
 VALUES_DSP = ("process(x, y) = " + ", ".join(e for e, _ in OUTPUTS) +
               "\nwith { a = sqrt(x); b = sqrt(y); };\n")
 
@@ -85,7 +89,8 @@ def f32(v):
     return struct.unpack("f", struct.pack("f", v))[0]
 
 
-def model(prec):
+def model(prec, folded=True):
+    """The expected rows ; folded : the values proven zero replaced by +0, as the generators do"""
     rows = []
     for x in VALUES:
         for y in VALUES:
@@ -95,7 +100,8 @@ def model(prec):
             if y == 0: b = y
             if prec == "single":
                 a, b = f32(a), f32(b)
-            rows.append([f(x, y, a, b) for _, f in OUTPUTS])
+            rows.append([proven_zero(f(x, y, a, b)) if folded and e in PROVEN_ZERO else f(x, y, a, b)
+                         for e, f in OUTPUTS])
     return rows
 
 
@@ -290,7 +296,8 @@ def check_interpreter(args, work):
         return ["interpreter build"]
     out = run([work / "interp", VALUES_DSP], work).stdout
     rows = [line.split() for line in out.split("\n") if line.strip()]
-    return [] if check_rows("values interpreter double", rows, model("double")) else ["interpreter"]
+    expected = model("double", folded=False)
+    return [] if check_rows("values interpreter double", rows, expected) else ["interpreter"]
 
 
 def main():
