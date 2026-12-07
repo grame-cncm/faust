@@ -34,6 +34,8 @@ fir-sign	c-negated-input.dsp	intervals	the sign of a FIR is not normalized : FIR
 fir-sign	d-zero-minus.dsp	same	
 fractional-delay	b-interpolation.dsp	same	
 fractional-delay	c-lib-interpolate.dsp	same	
+integer-toggle	b-xor.dsp	intervals	the toggle is not normalized : IIR(1; -1), the exclusive or and the count modulo 2 stay three writings, with the same interval
+integer-toggle	c-modulo.dsp	intervals	the toggle is not normalized : IIR(1; -1), the exclusive or and the count modulo 2 stay three writings, with the same interval
 interpolation	b-from-a.dsp	same	
 interpolation	c-from-b.dsp	same	
 interpolation	d-commuted.dsp	same	

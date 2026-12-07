@@ -1735,6 +1735,12 @@ class HorizonAlgebra : public itv::AffineOps<SignalAlgebra<AffItv>> {
         if (gain.isEmpty() || def.isEmpty()) return itv::aempty();
         const interval ig = itv::toItv(gain, fT), id = itv::toItv(def, fT);
         const bool     gb = ig.isBounded(), db = id.isBounded();
+        // the definition bounded, fixed and without a wrap holds at every sample : the
+        // recursion never wraps, whatever a gain that moves or overflows says (a pole of
+        // modulus 1, (1 - _) ~ _ : its gain bounds nothing, its definition [0, 1])
+        if (db && !def.moving() && !def.mayOverflow && (!gb || gain.moving() || gain.mayOverflow)) {
+            return def.withInvalid(gain.mayBeInvalid && def.mayBeInvalid);
+        }
         // the recursion may wrap when either reading says so
         const bool overflow = gain.mayOverflow || def.mayOverflow;
         if (!gb && !db) return def.withInvalid(gain.mayBeInvalid && def.mayBeInvalid).withOverflow(overflow);
