@@ -23,7 +23,7 @@ WORST = ["examples/smartKeyboard/violin2.dsp", "examples/physicalModeling/violin
          "examples/reverb/fdnRev.dsp", "examples/reverb/reverbDesigner.dsp",
          "examples/physicalModeling/mi-faust/13_Construction/construction.dsp",
          "examples/physicalModeling/mi-faust/12_TriangleMesh/triangleMesh.dsp",
-         "examples/misc/guitarix.dsp"]
+         "examples/misc/guitarix.dsp", "tests/compile-time-tests/long-fir.dsp"]
 
 def version(b):
     out = subprocess.run([b, "--version"], capture_output=True, text=True).stdout.splitlines()
