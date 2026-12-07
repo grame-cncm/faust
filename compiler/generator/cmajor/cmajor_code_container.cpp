@@ -305,18 +305,21 @@ void CmajorCodeContainer::produceClass()
     // Generate gub containers
     generateSubContainers();
 
-    // Missing math functions
+    // Missing math functions. round moves halfway values away from zero, as in C : Cmajor's
+    // roundToInt moves them to even and saturates to an integer. a - floor(a) is exact.
     tab(n + 1, *fOut);
     if (gGlobal->gFloatSize == 1) {
         *fOut << "float32 copysign(float32 x, float32 y) { return abs(x) * ((y < 0.0f) ? -1.0f : "
                  "1.0f); }";
         tab(n + 1, *fOut);
-        *fOut << "float32 round(float32 x) { return float32(roundToInt(x)); }";
+        *fOut << "float32 round(float32 x) { float32 a = abs(x); float32 f = floor(a); "
+                 "return copysign((a - f >= 0.5f) ? f + 1.0f : f, x); }";
     } else if (gGlobal->gFloatSize == 2) {
         *fOut << "float64 copysign(float64 x, float64 y) { return abs(x) * ((y < 0.0) ? -1.0 : "
                  "1.0); }";
         tab(n + 1, *fOut);
-        *fOut << "float64 round(float64 x) { return float64(roundToInt(x)); }";
+        *fOut << "float64 round(float64 x) { float64 a = abs(x); float64 f = floor(a); "
+                 "return copysign((a - f >= 0.5) ? f + 1.0 : f, x); }";
     }
     // Faust's isnan and isinf return an int; Cmajor's a bool, which an int32 does not take
     tab(n + 1, *fOut);
