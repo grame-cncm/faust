@@ -27,6 +27,7 @@
 #include <map>
 
 #include "aterm.hh"
+#include "double_double.hh"
 #include "valueOrder.hh"
 #include "global.hh"
 #include "sigs-state.hh"
@@ -376,6 +377,73 @@ const aterm& aterm::operator-=(Tree t)
     return *this;
 }
 
+// The value of a number node, an int or a double
+static bool coefValue(Tree n, double& v)
+{
+    const Node& x = n->node();
+    if (x.type() == kDoubleNode) {
+        v = x.getDouble();
+        return true;
+    }
+    if (x.type() == kIntNode) {
+        v = double(x.getInt());
+        return true;
+    }
+    return false;
+}
+
+// k (c s + d) distributed is w s + k d, w and k d each rounded once : at the root r = -d/c of
+// the sum, which k (c s + d) computes as an exact 0, the program computes fl(w r) + fl(k d),
+// not always 0 (a comparison of the sum with 0 then changes its answer). When r is a number
+// of the program's precision, the constant is written -fl(w r) : the distributed writing is
+// then 0 at r as well, and it depends only on w and r, so every writing of the same affine
+// function keeps one normal form. products are the terms k c s and k d, in the order of inner.
+static void keepAffineRoot(const std::map<Tree, mterm, NormalFormTreeLess>& inner, std::vector<mterm>& products)
+{
+    const int precision = gGlobal->gFloatSize;
+    if (precision != 1 && precision != 2) return;
+    int    symbol = -1, number = -1, i = 0;
+    for (const auto& q : inner) {
+        if (q.second.isNotZero()) {
+            if (q.second.factors().empty()) {
+                if (number >= 0) return;
+                number = i;
+            } else {
+                if (symbol >= 0) return;
+                symbol = i;
+            }
+        }
+        i++;
+    }
+    if (symbol < 0 || number < 0) return;
+    auto at = [&](int j) -> const mterm& { auto it = inner.begin(); std::advance(it, j); return it->second; };
+    const mterm& cs = at(symbol);
+    const mterm& dn = at(number);
+    if (cs.factors().size() != 1 || cs.factors().begin()->second != 1) return;
+    // only a real sum : the products of an integer sum are exact, and a real constant would
+    // turn its computation into a real one
+    auto isReal = [](const mterm& m) { return m.coefficient()->node().type() == kDoubleNode; };
+    if (!isReal(products[symbol]) || !isReal(products[number])) return;
+    double c, d;
+    if (!coefValue(cs.coefficient(), c) || !coefValue(dn.coefficient(), d) || c == 0.0) return;
+    const itv::DoubleDouble cc{c, cs.coefLo()}, md{-d, -dn.coefLo()};
+    const itv::DoubleDouble r = itv::ddDiv(md, cc);
+    if (!std::isfinite(r.hi) || r.lo != 0.0) return;
+    const itv::DoubleDouble back = itv::ddMul({r.hi, 0.0}, cc);
+    if (back.hi != md.hi || back.lo != md.lo) return;
+    double w;
+    if (!coefValue(products[symbol].writtenCoef(), w)) return;
+    double kr;
+    if (precision == 1) {
+        const float rf = static_cast<float>(r.hi), wf = static_cast<float>(w);
+        if (double(rf) != r.hi) return;
+        kr = double(static_cast<float>(double(wf) * double(rf)));  // the float product, rounded once
+    } else {
+        kr = w * r.hi;
+    }
+    products[number] = mterm(-kr);
+}
+
 /**
  * Add in place an mterm
  */
@@ -387,13 +455,16 @@ const aterm& aterm::operator+=(const mterm& m)
     Tree sum;
     if (numberOverSum(m, sum)) {
         // a number times a sum : the number is distributed, it duplicates no symbol
-        Tree  k = m.coefficient();
-        aterm inner(sum);
+        Tree               k = m.coefficient();
+        aterm              inner(sum);
+        std::vector<mterm> products;
         for (const auto& q : inner.fSig2MTerms) {
             mterm kq = q.second;
             kq *= k;
-            *this += kq;
+            products.push_back(kq);
         }
+        keepAffineRoot(inner.fSig2MTerms, products);
+        for (const mterm& kq : products) *this += kq;
         return *this;
     }
     Tree signature = m.signatureTree();

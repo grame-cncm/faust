@@ -93,6 +93,7 @@ class mterm : public virtual Garbageable {
 
     int  complexity() const;  ///< return an evaluation of the complexity
     Tree writtenCoef() const;  ///< the coefficient as written into the program, rounded once
+    double coefLo() const { return fLo; }  ///< the error of a real coefficient (fCoef + fLo)
     Tree normalizedTree(bool sign = false,
                         bool neg  = false) const;  ///< return the normalized tree of the mterm
     Tree signatureTree() const;                   ///< return a signature (a normalized tree)
