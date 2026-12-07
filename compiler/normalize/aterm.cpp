@@ -1322,10 +1322,28 @@ mterm aterm::greatestDivisor() const
         return g;
     };
 
+    // A pair without a common factor has a gcd without symbols (complexity 0), which is never
+    // chosen : only the pairs that share a factor are visited, in the order of the loop over
+    // every pair (i, then j > i, increasing), so the divisor chosen is the same. A sum of
+    // n distinct taps (a FIR) no longer costs n^2 gcds per normalization.
+    // (keyed like the factors, so that a factor is found as gcd's find finds it)
+    std::map<Tree, std::vector<size_t>, NormalFormTreeLess> termsOfFactor;
+    for (size_t i = 0; i < terms.size(); i++) {
+        for (const auto& f : terms[i]->factors()) termsOfFactor[f.first].push_back(i);
+    }
+    std::vector<size_t> partners;
+
     int   maxComplexity = 0;
     mterm maxGCD(1);
     for (size_t i = 0; i < terms.size(); i++) {
-        for (size_t j = i + 1; j < terms.size(); j++) {
+        partners.clear();
+        for (const auto& f : terms[i]->factors()) {
+            const std::vector<size_t>& sharing = termsOfFactor[f.first];
+            partners.insert(partners.end(), std::upper_bound(sharing.begin(), sharing.end(), i), sharing.end());
+        }
+        std::sort(partners.begin(), partners.end());
+        partners.erase(std::unique(partners.begin(), partners.end()), partners.end());
+        for (size_t j : partners) {
             mterm g = gcd(*terms[i], *terms[j]);
             // only symbols are factored : a number duplicates none (its coefficient is dropped,
             // not divided out : an infinite coefficient divided by itself is NaN)
