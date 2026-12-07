@@ -20,6 +20,24 @@ static interval withOperandThroughNaN(const interval& z, const interval& xInput,
     return r;
 }
 
+// A comparison gives the integer 0 or 1 whatever its operands : a real operand that may be
+// NaN makes it false (true for !=). That value joins the enclosure and no alert reaches the
+// result, so a delay or a table index decided on a comparison stays certified. The alert of
+// an integer operand (an undefined integer computation) still reaches it.
+static interval comparisonThroughNaN(const interval& z, const interval& x, const interval& y, bool nanValue)
+{
+    const bool xNaN  = x.mayBeInvalid() && x.lsb() < 0;
+    const bool yNaN  = y.mayBeInvalid() && y.lsb() < 0;
+    const bool alert = (x.mayBeInvalid() && x.lsb() >= 0) || (y.mayBeInvalid() && y.lsb() >= 0);
+    interval   r     = z;
+    if (xNaN || yNaN) {
+        const double   v = nanValue ? 1 : 0;
+        const interval n(v, v, 0);
+        r = r.isEmpty() ? n : reunion(r, n);
+    }
+    return r.withInvalid(alert);
+}
+
 // Public API: validity-aware transfers. Numeric kernels retain their existing
 // enclosure algorithms. Sticky alerts are attached AFTER every early return,
 // including an empty result, and domain checks use the original operands.
@@ -286,7 +304,7 @@ interval interval_algebra::Enable(const interval& x, const interval& control) co
 interval interval_algebra::Eq(const interval& xInput, const interval& yInput) const
 {
     if (movesAny(xInput, yInput)) return withMotionFrom(Eq(still(xInput), still(yInput)), Eq(forAllTime(xInput), forAllTime(yInput)));
-    return flushedToZero(numericEq(xInput, yInput).withInvalid(detail::inputInvalid(xInput, yInput)));
+    return flushedToZero(comparisonThroughNaN(numericEq(xInput, yInput), xInput, yInput, false));
 }
 
 // Public API: Exp encloses valid numeric results and conservatively retains
@@ -381,7 +399,7 @@ interval interval_algebra::ForeignVar(int declaredNature, const interval& name, 
 interval interval_algebra::Ge(const interval& xInput, const interval& yInput) const
 {
     if (movesAny(xInput, yInput)) return withMotionFrom(Ge(still(xInput), still(yInput)), Ge(forAllTime(xInput), forAllTime(yInput)));
-    return flushedToZero(numericGe(xInput, yInput).withInvalid(detail::inputInvalid(xInput, yInput)));
+    return flushedToZero(comparisonThroughNaN(numericGe(xInput, yInput), xInput, yInput, false));
 }
 
 // Public API: Gen encloses valid numeric results and conservatively retains
@@ -397,7 +415,7 @@ interval interval_algebra::Gen(const interval& x) const
 interval interval_algebra::Gt(const interval& xInput, const interval& yInput) const
 {
     if (movesAny(xInput, yInput)) return withMotionFrom(Gt(still(xInput), still(yInput)), Gt(forAllTime(xInput), forAllTime(yInput)));
-    return flushedToZero(numericGt(xInput, yInput).withInvalid(detail::inputInvalid(xInput, yInput)));
+    return flushedToZero(comparisonThroughNaN(numericGt(xInput, yInput), xInput, yInput, false));
 }
 
 // Public API: HBargraph encloses valid numeric results and conservatively retains
@@ -484,7 +502,7 @@ interval interval_algebra::Label(const std::string& x) const
 interval interval_algebra::Le(const interval& xInput, const interval& yInput) const
 {
     if (movesAny(xInput, yInput)) return withMotionFrom(Le(still(xInput), still(yInput)), Le(forAllTime(xInput), forAllTime(yInput)));
-    return flushedToZero(numericLe(xInput, yInput).withInvalid(detail::inputInvalid(xInput, yInput)));
+    return flushedToZero(comparisonThroughNaN(numericLe(xInput, yInput), xInput, yInput, false));
 }
 
 // Public API: Log encloses valid numeric results and conservatively retains
@@ -540,7 +558,7 @@ interval interval_algebra::Lsh(const interval& input, const interval& counts) co
 interval interval_algebra::Lt(const interval& xInput, const interval& yInput) const
 {
     if (movesAny(xInput, yInput)) return withMotionFrom(Lt(still(xInput), still(yInput)), Lt(forAllTime(xInput), forAllTime(yInput)));
-    return flushedToZero(numericLt(xInput, yInput).withInvalid(detail::inputInvalid(xInput, yInput)));
+    return flushedToZero(comparisonThroughNaN(numericLt(xInput, yInput), xInput, yInput, false));
 }
 
 // Public API: Max encloses valid numeric results and conservatively retains
@@ -590,7 +608,7 @@ interval interval_algebra::Mul(const interval& xIn, const interval& yIn) const
 interval interval_algebra::Ne(const interval& xInput, const interval& yInput) const
 {
     if (movesAny(xInput, yInput)) return withMotionFrom(Ne(still(xInput), still(yInput)), Ne(forAllTime(xInput), forAllTime(yInput)));
-    return flushedToZero(numericNe(xInput, yInput).withInvalid(detail::inputInvalid(xInput, yInput)));
+    return flushedToZero(comparisonThroughNaN(numericNe(xInput, yInput), xInput, yInput, true));
 }
 
 // Public API: Neg encloses valid numeric results and conservatively retains
