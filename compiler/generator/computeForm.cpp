@@ -12,6 +12,7 @@
 
 #include "computeForm.hh"
 
+#include <cstdint>
 #include <cstdlib>
 #include <iostream>
 #include <unordered_set>
@@ -167,6 +168,152 @@ static Tree approxRemainder(bool round, double Q, Tree x, Tree y, Tree xo, Tree 
     return typedNode(sigBinOp(kSub, x, yn), kReal, itv::interval(ix.lo() - Y * N, ix.hi() + Y * N), {xo, yo});
 }
 
+//------------------------- The powers of integers as their products -------------------------
+// pow(x, k) of two integers is the product of k factors wrapping on 32 bits, as the folding
+// of a constant power (powprim.hh, computeSigOutput) and the signal interpreter
+// (PowPrim::compute) compute it (issue #1421) : every backend computes it by integer products,
+// none by the real power of the libm converted to int, which saturates (wasm, Rust, Java) or
+// is undefined beyond the integers. The normal form keeps the power, whose interval is exact
+// (numericiPow) : the analysis of a delay 2^n reads it. The computation writes its products
+// by squaring, a constant k multiplying the squares of x for the bits it sets, a variable k
+// selecting them by its bits. The power keeps its certified type ; each product, square, bit
+// and selection built is typed with a bound computed exactly on 64-bit integers, so that a
+// product wraps in the code (binOpWraps) only where its value may leave the 32-bit integers.
+
+/// m^e, saturated above INT32_MAX : the largest magnitude of x^e when |x| <= m
+static int64_t powerBound(int64_t m, int64_t e)
+{
+    if (e == 0) {
+        return 1;
+    }
+    if (m <= 1) {
+        return m;
+    }
+    int64_t r = 1;
+    for (int64_t i = 0; i < e; i++) {
+        r *= m;
+        if (r > INT32_MAX) {
+            return int64_t(INT32_MAX) + 1;
+        }
+    }
+    return r;
+}
+
+/// the interval of x^e for an exponent e or less, |x| <= m (x >= 0 when positive) : every
+/// 32-bit integer when the bound leaves them (the product then wraps)
+static itv::interval powerInterval(int64_t m, bool positive, int64_t e)
+{
+    const int64_t b = powerBound(m, e);
+    if (b > INT32_MAX) {
+        return itv::interval(double(INT32_MIN), double(INT32_MAX), 0);
+    }
+    // 1 when e = 0 ; a selection between exponents also covers x^0 = 1
+    const double hi = double(std::max<int64_t>(b, 1));
+    return itv::interval(positive ? 0.0 : -hi, hi, 0);
+}
+
+/// the integer constant v, typed : a constant the translation creates is read by the code
+/// generator like any other node, and the same constant elsewhere already holds its type
+static Tree typedInt(int v)
+{
+    Tree c = sigInt(v);
+    if (!getSigType(c)) {
+        setSigType(c, makeSimpleType(kInt, kKonst, kComp, kVect, kNum, itv::interval(v, v)));
+    }
+    return c;
+}
+
+/// the product of two integers wrapped on 32 bits, folded when both are constants ; a
+/// product built typed with the interval i
+static Tree wrappedProduct(Tree a, Tree b, const itv::interval& i, const tvec& operands)
+{
+    int x, y;
+    if (isSigInt(a, &x) && isSigInt(b, &y)) {
+        return typedInt(int(int32_t(uint32_t(x) * uint32_t(y))));
+    }
+    if (isSigInt(a, &x) && x == 1) {
+        return b;
+    }
+    if (isSigInt(b, &y) && y == 1) {
+        return a;
+    }
+    Tree p = sigBinOp(kMul, a, b);
+    return typedNode(p, kInt, i, operands);
+}
+
+/// pow(x, k), x and k integers, k >= 0 when constant, written as its products by squaring :
+/// xo and ko are the operands of the power, x and k their translations
+static Tree integerPower(Tree x, Tree k, Tree xo, Tree ko)
+{
+    const itv::interval ix = getCertifiedSigType(xo)->getInterval();
+    const itv::interval ik = getCertifiedSigType(ko)->getInterval();
+    const tvec          ops{xo, ko};
+    // the magnitude of x, every 32-bit integer when its interval says nothing
+    int64_t m        = int64_t(INT32_MAX) + 1;
+    bool    positive = false;
+    if (ix.isValid() && ix.lo() >= double(INT32_MIN) && ix.hi() <= double(INT32_MAX)) {
+        m        = std::max<int64_t>(std::llabs(int64_t(ix.lo())), std::llabs(int64_t(ix.hi())));
+        positive = ix.lo() >= 0;
+    }
+    int c;
+    if (isSigInt(k, &c)) {
+        faustassert(c >= 0);
+        Tree    p  = typedInt(1);
+        Tree    s  = x;
+        int64_t ep = 0, es = 1;  // the exponents of p and s
+        for (unsigned int e = unsigned(c); e != 0; e >>= 1) {
+            if (e & 1) {
+                ep += es;
+                p = wrappedProduct(p, s, powerInterval(m, positive, ep), ops);
+            }
+            if (e > 1) {
+                // a square : an even power, positive while it does not wrap
+                es *= 2;
+                s = wrappedProduct(s, s, powerInterval(m, true, es), ops);
+            }
+        }
+        return p;
+    }
+    // the bits of k : as many as its interval needs when it is valid and does not move,
+    // the 31 low ones otherwise
+    int     bits = 31;
+    int64_t hk   = int64_t(INT32_MAX);
+    if (ik.isValid() && !ik.hiMoves() && ik.hi() >= 0 && ik.hi() < 2147483648.0) {
+        hk   = int64_t(ik.hi());
+        bits = 0;
+        for (int64_t h = hk; h != 0; h >>= 1) {
+            bits++;
+        }
+    }
+    const double klo = (ik.isValid() && ik.lo() >= double(INT32_MIN)) ? ik.lo() : double(INT32_MIN);
+    const double khi = (ik.isValid() && ik.hi() <= double(INT32_MAX)) ? ik.hi() : double(INT32_MAX);
+    Tree         one = typedInt(1);
+    Tree         p   = one;
+    Tree         s   = x;
+    for (int b = 0; b < bits; b++) {
+        // the bit b of k, in [0, 1]
+        Tree shifted = k;
+        if (b > 0) {
+            Tree   count = typedInt(b);
+            Tree   sh    = sigBinOp(kARsh, k, count);
+            double d     = std::ldexp(1.0, b);
+            shifted      = typedNode(sh, kInt, itv::interval(std::floor(klo / d), std::floor(khi / d), 0), ops);
+        }
+        Tree bt  = sigBinOp(kAND, shifted, one);
+        Tree bit = typedNode(bt, kInt, itv::interval(0, 1, 0), ops);
+        // the product is computed whatever the bit : its exponent may reach 2^(b+1) - 1 ;
+        // the selection holds x^(k mod 2^(b+1)), whose exponent is at most k
+        const int64_t full = (int64_t(1) << (b + 1)) - 1;
+        Tree          q    = wrappedProduct(p, s, powerInterval(m, positive, full), ops);
+        Tree          sel  = sigSelect2(bit, p, q);
+        p                  = typedNode(sel, kInt, powerInterval(m, positive, std::min(full, hk)), ops);
+        if (b < bits - 1) {
+            s = wrappedProduct(s, s, powerInterval(m, true, int64_t(1) << (b + 1)), ops);
+        }
+    }
+    return p;
+}
+
 /// The translation : the operations whose code the certification decides, with their
 /// decision ; every other one rebuilt as it is
 class Translation : public TransformAlgebra {
@@ -246,6 +393,16 @@ class Translation : public TransformAlgebra {
     /// -mapp, outside the cone of the decisions (approxRemainder)
     XSig xtdApp(Tree orig, xtended* prim, const std::vector<XSig>& c) const override
     {
+        if (int v; prim == gGlobal->gPowPrim && c.size() == 2 &&
+                   getCertifiedSigType(orig->branch(0))->nature() == kInt &&
+                   getCertifiedSigType(orig->branch(1))->nature() == kInt && (!isSigInt(c[1].out, &v) || v >= 0)) {
+            // the power keeps its certified type, the exact interval the analysis read
+            Tree r = integerPower(c[0].out, c[1].out, orig->branch(0), orig->branch(1));
+            if (!isNum(r) && r != c[0].out) {
+                setSigType(r, getCertifiedSigType(orig));
+            }
+            return o(r);
+        }
         if (double Q; (prim == gGlobal->gFmodPrim || prim == gGlobal->gRemainderPrim) &&
                       approxRemainderBound(orig, orig->branch(0), orig->branch(1), Q) && !reachesDecision(orig)) {
             return o(approxRemainder(prim == gGlobal->gRemainderPrim, Q, c[0].out, c[1].out, orig->branch(0),
@@ -680,8 +837,11 @@ void ComputeForm::annotate()
         if (dst == src) {
             continue;
         }
-        // the type of the source : the same value
-        if (src->getType() != nullptr && dst->getType() == nullptr) {
+        // the type of the source : the same value. A node the translation rebuilds may be a
+        // tree an earlier stage built, with the type of a typing that deferred its intervals
+        // (typedAttributes.hh) : it takes the certified type of its source as well
+        if (src->getType() != nullptr &&
+            (dst->getType() == nullptr || getSigType(dst)->hasDeferredInterval())) {
             setSigType(dst, getSigType(src));
         }
     }

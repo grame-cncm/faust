@@ -27,8 +27,8 @@
 #include "xtendedCodegen.hh"
 
 /*
- A power of two integers never reaches the code : the normal form writes it as its products
- by squaring, which wrap on 32 bits (signalIntegerPowerPromote), for every backend.
+ A power of two integers never reaches the code : the computation form writes it as its
+ products by squaring, which wrap on 32 bits (computeForm.cpp, integerPower), for every backend.
  When argument is kReal and exponent is kInt (or kReal without decimal part),
  an explicit mydsp_faustpowerXX_f(..) is generated.
  Otherwise pow[f||l](argument,exponent) is generated.
@@ -167,7 +167,7 @@ class PowPrim : public xtendedCodegen {
         faustassert(args.size() == arity());
         faustassert(types.size() == arity());
 
-        // a power of integers is written as its products before the code (signalIntegerPowerPromote)
+        // a power of integers is written as its products before the code (computeForm.cpp, integerPower)
         faustassert(result->nature() != kInt);
 
         ValuesIt it = args.begin();
@@ -275,7 +275,7 @@ class PowPrim : public xtendedCodegen {
         // one, left by the constant propagation, would never reach its base cases)
         int  exponent = -1;
         bool konst    = (types[1]->variability() == kKonst) && (types[1]->computability() == kComp);
-        // a power of integers is written as its products before the code (signalIntegerPowerPromote)
+        // a power of integers is written as its products before the code (computeForm.cpp, integerPower)
         faustassert(!((types[0]->nature() == kInt) && (types[1]->nature() == kInt)));
         if (konst && (types[0]->nature() == kReal) &&
                    ((gGlobal->gFloatSize == 1) || (gGlobal->gFloatSize == 2)) &&

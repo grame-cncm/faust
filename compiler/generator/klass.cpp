@@ -288,7 +288,7 @@ void Klass::printAdditionalCode(ostream& fout)
         fout << "#define FAUSTPOWER" << endl;
         fout << "#include <cmath>" << endl;
 
-        // the powers of integers are products before the code (signalIntegerPowerPromote)
+        // the powers of integers are products before the code (computeForm.cpp, integerPower)
         if (gGlobal->gFloatSize == 1) {
             fout << "template <int N> inline float faustpower(float x)            { return "
                     "faustpower<N/2>(x) * "
