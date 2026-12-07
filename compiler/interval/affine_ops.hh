@@ -158,7 +158,9 @@ class AffineOps : public Base {
         // relative margin instead : rounding to nearest keeps a value s >= b >= 0 above
         // b (1 - u), so a lower bound 0 stays 0 (an accumulator of positive values stays
         // positive). Every other bound widens by a quantum.
-        constexpr double kKeep = 1 - 0x1p-53;
+        // static : the lambda scaled reads it without a capture, which MSVC refuses (C3493)
+        // for a local constexpr
+        static constexpr double kKeep = 1 - 0x1p-53;
         const double     m     = 0x1p-1022;
         auto normalOrZero = [m](double v0, double v1, double vT) {
             auto ok = [m](double v) { return v == 0 || std::abs(v) >= m; };
