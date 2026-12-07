@@ -26,9 +26,11 @@
 #define __QTUI__
 
 #include <cassert>
+#include <cfloat>
 #include <cmath>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <list>
 #include <map>
 #include <set>
@@ -1190,6 +1192,128 @@ public:
     }
 };
 
+/**
+ * The number of a bargraph with [style:numerical]: a read-only QDoubleSpinBox that shows the
+ * value with the precision of FAUSTFLOAT (digits10 significant digits: 6 for float, 15 for
+ * double), whatever the range of the bargraph. Decimals derived from the range, as for a
+ * numerical entry, left none for a wide range: 0.000123 was shown as 0 in [-1e6, 1e6].
+ */
+class QValueDisplay : public QDoubleSpinBox
+{
+
+public:
+
+    QValueDisplay()
+    {
+        // QDoubleSpinBox rounds the value to its decimals: keep it whole
+        setDecimals(DBL_MAX_10_EXP + DBL_DIG);
+        setReadOnly(true);
+    }
+
+    // in the locale of the widget, as the numerical entries
+    virtual QString textFromValue(double value) const
+    {
+        QLocale loc = locale();
+        loc.setNumberOptions(loc.numberOptions() | QLocale::OmitGroupSeparator);
+        return loc.toString(value, 'g', std::numeric_limits<FAUSTFLOAT>::digits10);
+    }
+
+    // a display: its text is never read back (Return would interpret it again)
+    virtual double valueFromText(const QString&) const { return value(); }
+    virtual QValidator::State validate(QString&, int&) const { return QValidator::Acceptable; }
+
+    virtual QSize sizeHint() const { return widen(QDoubleSpinBox::sizeHint()); }
+    virtual QSize minimumSizeHint() const { return widen(QDoubleSpinBox::minimumSizeHint()); }
+
+private:
+
+    int textWidth(const QFontMetrics& fm, const QString& text) const
+    {
+        // the box adds its prefix, its suffix and a space, as QAbstractSpinBox::sizeHint
+        const QString box = text + prefix() + suffix() + ' ';
+#if QT_VERSION >= 0x050B00
+        return fm.horizontalAdvance(box);
+#else
+        return fm.width(box);
+#endif
+    }
+
+    // The widest text of the values of magnitude mlo..mhi with the given sign. Within a power
+    // of ten, the texts of the values with all their digits have the same width: one such
+    // value per power of ten is enough, and in scientific notation, one per number of digits
+    // of the exponent. A range that reaches 0 has values down to the smallest denormal.
+    int widest(const QFontMetrics& fm, double mlo, double mhi, double sign) const
+    {
+        // an infinite bound (FAUSTFLOAT(INFINITY) for a bound beyond FAUSTFLOAT, -INFINITY for
+        // log(0)) has finite values: the conversion of log10(inf) to int is undefined
+        mlo = qMin(mlo, double(std::numeric_limits<FAUSTFLOAT>::max()));
+        mhi = qMin(mhi, double(std::numeric_limits<FAUSTFLOAT>::max()));
+        if (mlo == 0) mlo = std::numeric_limits<FAUSTFLOAT>::denorm_min();
+        const int digits = std::numeric_limits<FAUSTFLOAT>::digits10;
+        const int elo = int(std::floor(std::log10(mlo)));
+        int w = 0;
+        for (int e = elo; e <= int(std::floor(std::log10(mhi))); e++) {
+            // 'g' writes 10^e in scientific notation below 10^-4 and from 10^digits on: there,
+            // the text changes only with the number of digits of the exponent
+            if (e > elo && (e < -5 || e > digits)
+                && QString::number(qAbs(e)).size() == QString::number(qAbs(e - 1)).size()) continue;
+            const double a = qMax(mlo, std::pow(10.0, e));
+            const double b = qMin(mhi, std::pow(10.0, e + 1));
+            // not a round value, a round one loses its trailing zeros: an irrational fraction
+            // of the interval (computed, to have all the digits of a double)
+            const double v = (b > a) ? a + (b - a) * (std::sqrt(2.0) - 1.0) : a;
+            w = qMax(w, textWidth(fm, textFromValue(sign * v)));
+        }
+        return w;
+    }
+
+    // QDoubleSpinBox sizes itself after the texts of its minimum and maximum (cut at 18
+    // characters), which can be much shorter than the one of a value between them (-100 and
+    // 100 for 0.000123457): widen it to the widest text that a value of the range can have.
+    QSize widen(QSize size) const
+    {
+        ensurePolished();  // the style sheet sets the font
+        const QFontMetrics fm(fontMetrics());
+        const double lo = minimum();
+        const double hi = maximum();
+        const int used = qMax(textWidth(fm, textFromValue(lo).left(18)), textWidth(fm, textFromValue(hi).left(18)));
+        int needed = used;
+        if (lo < 0) needed = qMax(needed, widest(fm, (hi < 0) ? -hi : 0, -lo, -1));
+        if (hi > 0) needed = qMax(needed, widest(fm, (lo > 0) ? lo : 0, hi, 1));
+        if (needed > used) size.setWidth(size.width() + needed - used);
+        return size;
+    }
+};
+
+/**
+ * Reflects the value of a zone in a QValueDisplay.
+ */
+class uiValueDisplay : public uiItem
+{
+
+protected:
+
+    QValueDisplay* fDisplay;
+
+public:
+
+    uiValueDisplay(GUI* ui, FAUSTFLOAT* zone, QValueDisplay* display, FAUSTFLOAT init)
+    : uiItem(ui, zone), fDisplay(display)
+    {
+        // a bargraph zone is only written by compute: until then, show init
+        // rather than whatever the zone holds
+        fDisplay->setValue(init);
+        *fZone = init;
+    }
+
+    virtual void reflectZone()
+    {
+        FAUSTFLOAT v = *fZone;
+        fCache = v;
+        fDisplay->setValue(v);
+    }
+};
+
 /******************************************************************************
  *******************************************************************************
  
@@ -1688,12 +1812,9 @@ public:
         clearMetadata();
     }
     
-    // special num entry without buttons
-    virtual void addNumDisplay(const char* label, FAUSTFLOAT* zone, FAUSTFLOAT init, FAUSTFLOAT min, FAUSTFLOAT max, FAUSTFLOAT step)
+    // the look of the number boxes (addNumDisplay, addValueDisplay)
+    static void setNumDisplayStyle(QDoubleSpinBox* w)
     {
-        //insert(label, new QDoubleSpinBox());
-        if (label && label[0]) openVerticalBox(label);
-        QDoubleSpinBox* w = new QDoubleSpinBox();
         w->setAlignment(Qt::AlignHCenter);
 #if 1
         // With a border and NoButtons, some styles (Qt 6 on macOS) still reserve the
@@ -1712,15 +1833,39 @@ public:
                          "}"
                          );
 #endif
+        w->setButtonSymbols(QAbstractSpinBox::NoButtons);
+    }
+
+    // special num entry without buttons
+    virtual void addNumDisplay(const char* label, FAUSTFLOAT* zone, FAUSTFLOAT init, FAUSTFLOAT min, FAUSTFLOAT max, FAUSTFLOAT step)
+    {
+        //insert(label, new QDoubleSpinBox());
+        if (label && label[0]) openVerticalBox(label);
+        QDoubleSpinBox* w = new QDoubleSpinBox();
+        setNumDisplayStyle(w);
         uiNumEntry* c = new uiNumEntry(this, zone, w, init, min, max, step);
         insert(label, w);
-        w->setButtonSymbols(QAbstractSpinBox::NoButtons);
         std::string suffix = " " + fUnit[zone];
         w->setSuffix(suffix.c_str());
         QObject::connect(w, SIGNAL(valueChanged(double)), c, SLOT(setValue(double)));
         if (label && label[0]) closeBox();
         checkForTooltip(zone, w);
         // Metadata is not cleared here, since it will be by the enclosing element calling addNumDisplay
+    }
+
+    // the number of a bargraph with [style:numerical], read-only, with the precision of
+    // FAUSTFLOAT whatever the range (see QValueDisplay)
+    virtual void addValueDisplay(FAUSTFLOAT* zone, FAUSTFLOAT min, FAUSTFLOAT max)
+    {
+        QValueDisplay* w = new QValueDisplay();
+        setNumDisplayStyle(w);
+        w->setRange(min, max);
+        new uiValueDisplay(this, zone, w, min);
+        insert(0, w);
+        std::string suffix = " " + fUnit[zone];
+        w->setSuffix(suffix.c_str());
+        checkForTooltip(zone, w);
+        // Metadata is not cleared here, since it will be by the enclosing bargraph
     }
     
     //////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1879,7 +2024,7 @@ public:
         if (MetaDataUI::isHidden(zone)) return;
         openVerticalBox(label);
         if (isNumerical(zone)) {
-            addNumDisplay(0, zone, min, min, max, (max-min)/pow(10, FLT_DIG));
+            addValueDisplay(zone, min, max);
         } else {
             AbstractDisplay* bargraph;
             bool db = (fUnit[zone] == "dB");
@@ -1910,7 +2055,7 @@ public:
         if (MetaDataUI::isHidden(zone)) return;
         openVerticalBox(label);
         if (isNumerical(zone)) {
-            addNumDisplay(0, zone, min, min, max, (max-min)/pow(10, FLT_DIG));
+            addValueDisplay(zone, min, max);
         } else {
             AbstractDisplay* bargraph;
             bool db = (fUnit[zone] == "dB");
