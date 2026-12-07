@@ -99,7 +99,7 @@ class faustgen : public MspCpp5<faustgen> {
         // Display the module parameters alongside their default values
         void display_dsp_params();
         
-        // Compile the DSP with -svg and show the rendered control layout
+        // Draw the block diagram of the DSP (on demand) and open it
         void display_svg();
         
         // Show the bundled PDF documentation inside Max

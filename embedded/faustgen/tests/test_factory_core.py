@@ -174,8 +174,8 @@ int main() {
     assert(factory.fSampleFormat == faustgen_factory::kDouble);
     assert(factory.fOptLevel == LLVM_OPTIMIZATION);
     assert((factory.fCompileOptions == vector<string>{
-        "-svg", "-I", "/a/", "-I", "/z/", "-O", "/draw/",
-        "-vec", "-vs", "32", "-double"}));
+        "-I", "/a/", "-I", "/z/",
+        "-vec", "-vs", "32", "-double"}));  // no -svg: the diagram is drawn on demand only
 
     factory.fOptions = {"-single", "-opt", "4"};
     factory.default_compile_options();

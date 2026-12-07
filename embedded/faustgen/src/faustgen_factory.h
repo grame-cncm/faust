@@ -105,6 +105,7 @@ class faustgen_factory {
         std::set<std::string> fLibraryPath;  // Path towards the Faust libraries
         std::string fResourcePath;           // Path of the resource folder
         std::string fDrawPath;               // Path where to put SVG files
+        bool fSVGReady;                      // The SVG diagram of the current DSP is drawn
         
         std::vector<std::string> fOptions;   // Options set in the 'compileoptions' message
         
@@ -259,13 +260,16 @@ class faustgen_factory {
         // Attempt to open an existing SVG rendering of the DSP
         bool try_open_svg();
         
-        // Generate SVG files for the current DSP
+        // Open the SVG diagram of the current DSP
         void open_svg();
         
         // Remove generated SVG files
         void remove_svg();
         
-        // Compile DSP with -svg option and display the SVG files
+        // Draw the SVG diagram of the current source, without compiling it
+        bool generate_svg();
+
+        // Draw the SVG diagram if needed, then display it
         void display_svg();
         
         // Display the bundled Faust documentation

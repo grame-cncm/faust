@@ -410,6 +410,31 @@ A library that is there but cannot be read still prevents the entry.
 absent and read back; a file appearing there makes it stale; an unreadable
 library is not stored.
 
+### FG-019 — An SVG diagram was drawn at each compilation
+
+**Symptom.** Each compilation from source drew the block diagram in
+`<temporary folder>/faustgen-<n>-svg`, never removed when Max quits: hundreds of
+megabytes for one large program, gigabytes for a patch of such programs. The
+diagram was drawn as well by each codebox generation.
+
+**Cause.** `-svg` and `-O <draw path>` were part of the default compile options.
+
+**Risk.** A full disk; slower compilations.
+
+**Verified fix.** The default options no longer draw. *View SVG diagram* calls
+`generate_svg()`, which draws the diagram of the current source with
+`generateAuxFilesFromString` and `-svg -e`: libfaust stops after the evaluation
+of `process`, where the diagram is drawn, without compiling (the expanded source
+written by `-e` is removed at once). The diagram is kept until the DSP changes
+(`free_dsp_factory`, `getfromdictionary`), then drawn again when asked.
+
+**Test.** `test_factory_commands.py`: drawn only when asked, with `-e`, the
+library paths and the options but `-opt`; the expanded source removed; opened
+as it is when asked again; drawn again when removed or when the DSP changed;
+an error reported with its message, nothing opened; nothing drawn without
+source or draw path. `test_factory_core.py` (no `-svg` in the compile options),
+`test_factory_dictionary.py` (a restored patch draws again).
+
 ## Important regressions covered
 
 The following behaviors did not all require a new fix, but they are explicitly

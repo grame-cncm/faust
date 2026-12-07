@@ -202,6 +202,7 @@ faustgen_factory::faustgen_factory(const string& name)
     fOptLevel = LLVM_OPTIMIZATION;
     fSoundUI = nullptr;
     fSampleFormat = kNone;
+    fSVGReady = false;
     
 #ifdef __APPLE__
     // OSX only : access to the fautgen~ bundle
@@ -299,6 +300,8 @@ void faustgen_factory::free_dsp_factory()
     #endif
         fDSPfactory = nullptr;
     }
+    // The diagram drawn for this DSP, if any, is drawn again when asked
+    fSVGReady = false;
     unlock_ui();
     unlock_audio();
 }
@@ -334,9 +337,6 @@ dsp_factory* faustgen_factory::create_factory_from_sourcecode()
 {
     char name_app[64];
     snprintf(name_app, 64, "faustgen-%d", fFaustNumber);
-    
-    // To be sure we get a correct SVG diagram...
-    remove_svg();
     
     default_compile_options();
     print_compile_options();
@@ -602,16 +602,10 @@ void faustgen_factory::default_compile_options()
     fSampleFormat = kNone;
     fOptLevel = LLVM_OPTIMIZATION;
     
-    // Add -svg to current compile options
-    add_compile_option("-svg");
-    
-    // All library paths
+    // All library paths (the SVG diagram is drawn on demand only, by generate_svg)
     for (const auto& it1 : fLibraryPath) {
         add_compile_option("-I", it1);
     }
-    
-    // Draw path
-    add_compile_option("-O", fDrawPath);
     
     // All options set in the 'compileoptions' message
     StringVectorIt it;
@@ -744,8 +738,9 @@ void faustgen_factory::load_source_code(t_dictionary* d)
 void faustgen_factory::getfromdictionary(t_dictionary* d)
 {
     // A dictionary may be applied repeatedly to an existing named factory:
-    // never keep the code compiled for the previous one
+    // never keep the code compiled for the previous one, nor its diagram
     free_bitcode();
+    fSVGReady = false;
     fSampleFormat = kNone;
 
     load_compile_options(d);
@@ -898,23 +893,64 @@ void faustgen_factory::remove_svg()
     system(command);
 }
 
-// Ensure an SVG exists (compiling if needed) then open it
+// Draw the block diagram of the current source in '<fDrawPath>faustgen-<n>-svg', without
+// compiling it: with '-e', libfaust stops after the evaluation of 'process', where the diagram
+// is drawn, and writes the expanded source, removed at once. A diagram may take hundreds of
+// megabytes, so it is drawn only when asked (display_svg), never at each compilation
+bool faustgen_factory::generate_svg()
+{
+    if (fDrawPath.empty() || !isSafePathSegment(fDrawPath)) {
+        post("Unsafe or missing draw path, cannot generate SVG");
+        return false;
+    }
+    if (!fSourceCode || fSourceCodeSize == 0) {
+        post("No DSP source code to draw");
+        return false;
+    }
+    // The name of the compilations (create_factory_from_sourcecode), which names the folder
+    char name_app[64];
+    snprintf(name_app, 64, "faustgen-%d", fFaustNumber);
+    string expanded = string(name_app) + "-expanded.dsp";
+
+    // The library paths and the 'compileoptions' options, but those only LLVM reads
+    vector<string> options = {"-svg", "-e", "-O", fDrawPath, "-o", expanded};
+    for (const auto& path : fLibraryPath) {
+        options.push_back("-I");
+        options.push_back(path);
+    }
+    for (size_t i = 0; i < fOptions.size(); i++) {
+        if (fOptions[i] == "-opt") {
+            i++;
+            continue;
+        }
+        options.push_back(fOptions[i]);
+    }
+    vector<const char*> argv;
+    for (const auto& option : options) argv.push_back(option.c_str());
+    argv.push_back(nullptr);
+
+    string error;
+    generateAuxFilesFromString(name_app, *fSourceCode, int(options.size()), argv.data(), error);
+    remove((fDrawPath + expanded).c_str());
+
+    // With '-e' libfaust returns no factory: the diagram itself tells whether it was drawn
+    if (!ifstream(fDrawPath + name_app + "-svg/process.svg")) {
+        post("SVG diagram cannot be generated : %s", error.c_str());
+        return false;
+    }
+    return true;
+}
+
+// Draw the SVG diagram if it is not drawn yet for the current DSP, then open it
 void faustgen_factory::display_svg()
 {
-    // Try to open SVG svg diagram file inside a web browser
-    if (!try_open_svg()) {
-        
-        post("SVG diagram not available, recompile to produce it");
-        
-        // Force recompilation to produce it
-        dsp_factory* factory = create_factory_from_sourcecode();
-    #ifdef INTERP_BACKEND
-        deleteInterpreterDSPFactory(static_cast<interpreter_dsp_factory*>(factory));
-    #else
-        deleteDSPFactory(static_cast<llvm_dsp_factory*>(factory));
-    #endif
-        
-        // Open the SVG diagram file inside a web browser
+    // Drawn for this DSP and still there: opened as it is
+    if (fSVGReady && try_open_svg()) {
+        return;
+    }
+    remove_svg();
+    fSVGReady = generate_svg();
+    if (fSVGReady) {
         open_svg();
     }
 }

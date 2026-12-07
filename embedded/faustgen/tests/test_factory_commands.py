@@ -9,6 +9,10 @@ from cpp_test_support import FACTORY_SOURCE, compile_and_run, definitions
 STUBS = r'''
 #include <cassert>
 #include <cstdarg>
+#include <cstdio>
+#include <fstream>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
@@ -39,6 +43,35 @@ int test_system(const char* command) {
 }
 #define system test_system
 
+// Stand-in for libfaust's generateAuxFilesFromString: records its call, draws the diagram
+// ('-O' folder, '<name>-svg/process.svg') when 'draw_succeeds', writes the '-o' file, and
+// returns false with no message, as libfaust does with '-e'
+int aux_calls = 0;
+bool draw_succeeds = true;
+string aux_name, aux_source;
+vector<string> aux_argv;
+bool generateAuxFilesFromString(const string& name, const string& source, int argc, const char* argv[], string& error) {
+    ++aux_calls;
+    aux_name = name;
+    aux_source = source;
+    aux_argv.assign(argv, argv + argc);
+    assert(argv[argc] == nullptr);
+    string folder, output;
+    for (int i = 0; i + 1 < argc; ++i) {
+        if (string(argv[i]) == "-O") folder = argv[i + 1];
+        if (string(argv[i]) == "-o") output = argv[i + 1];
+    }
+    ofstream(folder + "/" + output) << "expanded";
+    if (draw_succeeds) {
+        mkdir((folder + name + "-svg").c_str(), 0755);
+        ofstream(folder + name + "-svg/process.svg") << "<svg/>";
+    } else {
+        error = "ERROR : undefined symbol : foo";
+    }
+    return false;
+}
+static bool exists(const string& path) { struct stat info; return stat(path.c_str(), &info) == 0; }
+
 const char* TEXT_APPL_LIST[] = {
     "Visual\\ Studio\\ Code", "Atom", "Smultron", "TextWrangler", "TextExit", ""
 };
@@ -59,21 +92,21 @@ public:
     string fDrawPath;
     int fFaustNumber = 0;
     set<string> fLibraryPath;
-    int source_compilations = 0;
+    vector<string> fOptions;
+    char** fSourceCode = nullptr;
+    long fSourceCodeSize = 0;
+    bool fSVGReady = false;
 
     bool try_open_svg();
     void open_svg();
     void remove_svg();
+    bool generate_svg();
     bool open_file(const char*);
     bool open_file(const char*, const char*);
     void display_svg();
     void display_documentation();
     void display_libraries_aux(const char*);
     void display_libraries();
-    dsp_factory* create_factory_from_sourcecode() {
-        ++source_compilations;
-        return new dsp_factory();
-    }
 };
 '''
 
@@ -133,20 +166,60 @@ int main() {
     factory.display_documentation();
     assert(commands.back().find("https://faustdoc.grame.fr/manual/introduction") != string::npos);
 
-    // Existing SVGs open directly; missing ones trigger one temporary compilation.
-    factory.fDrawPath = "/tmp/";
-    command_results = {0};
-    int compilations_before = factory.source_compilations;
+    // The diagram is drawn only when asked, without compiling: '-e' and the expanded source
+    // removed at once, the library paths and the options but '-opt'; then it is opened
+    char cwd[1024];
+    assert(getcwd(cwd, sizeof(cwd)));
+    string draw = string(cwd) + "/draw/";
+    mkdir(draw.c_str(), 0755);
+    factory.fDrawPath = draw;
+    factory.fLibraryPath = {"/libs/"};
+    factory.fOptions = {"-pn", "p2", "-opt", "3", "-single"};
+    char source[] = "process = _;";
+    char* handle = source;
+    factory.fSourceCode = &handle;
+    factory.fSourceCodeSize = long(strlen(source));
+    command_results.clear();
     factory.display_svg();
-    assert(factory.source_compilations == compilations_before);
-    command_results = {1, 0};
-    factory.display_svg();
-    assert(factory.source_compilations == compilations_before + 1);
-#ifdef INTERP_BACKEND
-    assert(interpreter_deletions == 1 && llvm_deletions == 0);
+    assert(aux_calls == 1 && factory.fSVGReady);
+    assert(aux_name == "faustgen-7" && aux_source == "process = _;");
+    assert((aux_argv == vector<string>{"-svg", "-e", "-O", draw, "-o", "faustgen-7-expanded.dsp",
+                                       "-I", "/libs/", "-pn", "p2", "-single"}));
+    assert(exists(draw + "faustgen-7-svg/process.svg") && !exists(draw + "faustgen-7-expanded.dsp"));
+#ifdef WIN32
+    assert(commands.back() == "start \"\" \"file:///" + draw + "faustgen-7-svg/process.svg\"");
 #else
-    assert(llvm_deletions == 1 && interpreter_deletions == 0);
+    assert(commands.back() == "open \"file://" + draw + "faustgen-7-svg/process.svg\"");
 #endif
+    // Asked again for the same DSP: opened as it is
+    factory.display_svg();
+    assert(aux_calls == 1);
+    // Removed meanwhile (cannot be opened), or the DSP changed: drawn again
+    command_results = {1};
+    factory.display_svg();
+    assert(aux_calls == 2 && factory.fSVGReady);
+    factory.fSVGReady = false;
+    factory.display_svg();
+    assert(aux_calls == 3 && factory.fSVGReady);
+    // Not drawn (an error in the source): reported with the message, nothing opened
+    factory.fFaustNumber = 9;
+    factory.fSVGReady = false;
+    draw_succeeds = false;
+    size_t before_failure = commands.size();
+    factory.display_svg();
+    assert(aux_calls == 4 && !factory.fSVGReady);
+    assert(posts.back() == "SVG diagram cannot be generated : ERROR : undefined symbol : foo");
+    assert(commands.size() == before_failure + 1 && commands.back().find("faustgen-9-svg") != string::npos);  // remove_svg only
+    assert(!exists(draw + "faustgen-9-expanded.dsp"));
+    // No source, or no draw path: nothing drawn
+    factory.fSourceCodeSize = 0;
+    factory.display_svg();
+    assert(aux_calls == 4 && !factory.fSVGReady);
+    factory.fSourceCodeSize = long(strlen(source));
+    factory.fDrawPath = "";
+    factory.display_svg();
+    assert(aux_calls == 4 && !factory.fSVGReady);
+    factory.fFaustNumber = 7;
 
     // The complete bundled library list is traversed, from all.lib to webaudio.lib.
     commands_before = commands.size();
@@ -178,6 +251,7 @@ class FactoryCommandsTest(unittest.TestCase):
                 "bool faustgen_factory::try_open_svg",
                 "void faustgen_factory::open_svg",
                 "void faustgen_factory::remove_svg",
+                "bool faustgen_factory::generate_svg",
                 "void faustgen_factory::display_svg",
                 "bool faustgen_factory::open_file(const char* file)",
                 "bool faustgen_factory::open_file(const char* appl",

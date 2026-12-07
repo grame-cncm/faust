@@ -116,6 +116,7 @@ public:
     vector<string> fCompileOptions;
     int fOptLevel = LLVM_OPTIMIZATION;
     int fFaustNumber = 1;
+    bool fSVGReady = true;
     ~faustgen_factory() {
         if (fSourceCode) sysmem_freehandle(fSourceCode);
         if (fBitCode) sysmem_freehandle(fBitCode);
@@ -159,6 +160,8 @@ int main() {
         assert(string(factory.get_sourcecode()) == source);
         assert(factory.fSourceCodeSize == long(source.size()));
         assert(!factory.fBitCode && factory.fBitCodeSize == 0);
+        // The diagram of the previous DSP, if any, is drawn again when asked
+        assert(!factory.fSVGReady);
         // The sample format comes from the options (-double by default), not from 'sample_format'
         assert(factory.fSampleFormat == faustgen_factory::kDouble);
         assert(factory.fLibraryPath.count("/custom/faust-libraries"));
