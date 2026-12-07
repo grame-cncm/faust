@@ -300,8 +300,8 @@ var faust_round = function(x) { return Math.sign(x) * Math.round(Math.abs(x)); }
 var faust_remainder = function(x, y) {
     var p = Math.abs(y);
     var r = Math.abs(x);
-    // Exact; NaN for y = 0, y = NaN or x = inf.
-    if (!(p > 8.98846567431158e307) || p === Infinity) r = r % (p + p);
+    // Exact; r % Infinity is r when p + p overflows, and NaN for y = 0, y = NaN or x = inf.
+    r = r % (p + p);
     if (p < 4.450147717014403e-308) {
         if (r + r > p) { r -= p; if (r + r >= p) r -= p; }
     } else {
