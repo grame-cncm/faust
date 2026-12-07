@@ -867,37 +867,37 @@ class AffineOps : public Base {
     // Public API: enclose Gt over the horizon, retaining possible invalidity.
     AffItv Gt(const AffItv& x, const AffItv& y) const override
     {
-        return ftz(numericGt(x, y).withInvalid(x.mayBeInvalid || y.mayBeInvalid));
+        return ftz(numericGt(x, y).withInvalid(comparisonAlert(x, y)));
     }
 
     // Public API: enclose Lt over the horizon, retaining possible invalidity.
     AffItv Lt(const AffItv& x, const AffItv& y) const override
     {
-        return ftz(numericLt(x, y).withInvalid(x.mayBeInvalid || y.mayBeInvalid));
+        return ftz(numericLt(x, y).withInvalid(comparisonAlert(x, y)));
     }
 
     // Public API: enclose Ge over the horizon, retaining possible invalidity.
     AffItv Ge(const AffItv& x, const AffItv& y) const override
     {
-        return ftz(numericGe(x, y).withInvalid(x.mayBeInvalid || y.mayBeInvalid));
+        return ftz(numericGe(x, y).withInvalid(comparisonAlert(x, y)));
     }
 
     // Public API: enclose Le over the horizon, retaining possible invalidity.
     AffItv Le(const AffItv& x, const AffItv& y) const override
     {
-        return ftz(numericLe(x, y).withInvalid(x.mayBeInvalid || y.mayBeInvalid));
+        return ftz(numericLe(x, y).withInvalid(comparisonAlert(x, y)));
     }
 
     // Public API: enclose Eq over the horizon, retaining possible invalidity.
     AffItv Eq(const AffItv& x, const AffItv& y) const override
     {
-        return ftz(numericEq(x, y).withInvalid(x.mayBeInvalid || y.mayBeInvalid));
+        return ftz(numericEq(x, y).withInvalid(comparisonAlert(x, y)));
     }
 
     // Public API: enclose Ne over the horizon, retaining possible invalidity.
     AffItv Ne(const AffItv& x, const AffItv& y) const override
     {
-        return ftz(numericNe(x, y).withInvalid(x.mayBeInvalid || y.mayBeInvalid));
+        return ftz(numericNe(x, y).withInvalid(comparisonAlert(x, y)));
     }
 
     // Public API: enclose Not over the horizon, retaining possible invalidity.
@@ -1332,6 +1332,15 @@ class AffineOps : public Base {
         out.loDrifts = r.isEmpty() || all.lo() < r.lo();
         out.hiDrifts = r.isEmpty() || all.hi() > r.hi();
         return out.withOverflow(all.mayOverflow());
+    }
+
+    // A comparison is 0 or 1 whatever its operands : the value of a real operand that may be NaN
+    // is already in the interval enclosure (itv comparisons), so only the alert of an integer
+    // operand (an undefined integer computation), or of an operand that is never valid, reaches it.
+    static bool comparisonAlert(const AffItv& x, const AffItv& y)
+    {
+        auto alert = [](const AffItv& a) { return a.mayBeInvalid && (a.lsb >= 0 || a.isEmpty()); };
+        return alert(x) || alert(y);
     }
 
     template <typename F>
