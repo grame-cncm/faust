@@ -107,7 +107,10 @@ Tree BoxIdentity::transformation(Tree box)
     } else if (isBoxDownsampling(box, x)) {
         return boxDownsampling(self(x));
     } else if (isBoxFramed(box, x, y, z)) {
-        return boxFramed(self(x), self(y), self(z));
+        Tree a = self(x);
+        Tree b = self(y);
+        Tree c = self(z);
+        return boxFramed(a, b, c);
     }
 
     // PRIMITIVE OPERATIONS

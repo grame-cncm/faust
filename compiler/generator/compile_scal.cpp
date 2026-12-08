@@ -7229,8 +7229,7 @@ string ScalarCompiler::generateCode(Tree sig)
         const string frame = generateExit(sig);
         const string index = CS(phase);
         return generateCacheCode(sig, subst("$0[$1]", frame, index));
-    } else if (isSigDelay(sig, x, y) && fZones && isZero(y) &&
-               fZones->signalClock(x) != fZones->signalClock(sig)) {
+    } else if (isSigDelay(sig, x, y) && fZones && isZero(y) && !fZones->sameClock(x, sig)) {
         // the view of a signal from a clock (insertViews) : the signal itself, kept at the
         // instants of the clock in a variable, or in a line of that clock
         return forceCacheCode(sig, CS(x));

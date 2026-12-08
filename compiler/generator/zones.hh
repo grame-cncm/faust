@@ -92,6 +92,13 @@ class Zones {
 
     /// The clock of a signal, such as the clock rules give it
     Tree signalClock(Tree sig) const;
+    /// true when two signals are on the same clock
+    bool sameClock(Tree a, Tree b) const
+    {
+        Tree ca = signalClock(a);
+        Tree cb = signalClock(b);
+        return ca == cb;
+    }
 
     /// rg(sig), the rank of a signal in the clock clk
     int rank(Tree sig, Tree clk);

@@ -1113,7 +1113,11 @@ static Tree preparePattern(Tree box)
     } else if (isBoxDownsampling(box, t1)) {
         return boxDownsampling(preparePattern(t1));
     } else if (isBoxFramed(box, t1, t2, t3)) {
-        return boxFramed(preparePattern(t1), preparePattern(t2), preparePattern(t3));
+        // the operands create trees : in separate statements, left to right
+        Tree p1 = preparePattern(t1);
+        Tree p2 = preparePattern(t2);
+        Tree p3 = preparePattern(t3);
+        return boxFramed(p1, p2, p3);
     }
 
     // Iterative block diagram construction

@@ -708,7 +708,9 @@ static Tree realeval(Tree exp, Tree visited, Tree localValEnv)
         if (i / n == 1) {
             return c;  // frames of one sample : framed(n, m, C) is C
         }
-        return boxFramed(boxInt(n), boxInt(m), c);
+        Tree bn = boxInt(n);
+        Tree bm = boxInt(m);
+        return boxFramed(bn, bm, c);
 
     } else if (isBoxRoute(exp, ins, outs, routes)) {
         // Evaluate the route description
