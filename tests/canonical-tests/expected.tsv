@@ -80,3 +80,6 @@ unit-target-smoother	d-lib-smooth.dsp	same
 unit-target-weight	b-weight-first.dsp	same	
 unit-target-weight	c-gain-first.dsp	same	
 unit-target-weight	d-gap.dsp	same	
+zero-term	b-added-zero-recursion.dsp	same	
+zero-term	c-subtracted-zero-recursion.dsp	same	
+zero-term	d-ground.dsp	same	
