@@ -618,7 +618,7 @@ class AffineOps : public Base {
     }
     AffItv numericSoundFileBuffer(const AffItv& arg0, const AffItv& arg1, const AffItv& arg2, const AffItv& arg3) const
     {
-        return fromItv(interval(-1, 1));
+        return fromItv(interval(-HUGE_VAL, HUGE_VAL));  // a sample has no assumed range
     }
 
     //--- foreign entities: retain an unknown typed hull, not numeric bottom.
