@@ -384,6 +384,17 @@ LES-TABLES-DU-PROGRAMME in faust-migration.
 python3 tests/compile-tests/tables-read-by-generators.py --faust build/bin/faust
 ```
 
+### A soundfile sample has no assumed range
+
+`soundfile-sample-range.py` compiles two programs that scale or compare a sample of a
+soundfile, in float and double, runs them on a soundfile whose samples are all 1000 and checks
+that they output 3. A float or double sound file stores any value, and an architecture may fill
+the buffers with any data : the intervals must not fold a computation by the range [-1, 1].
+
+```sh
+python3 tests/compile-tests/soundfile-sample-range.py --faust build/bin/faust
+```
+
 ### The sine and the cosine of one argument
 
 `inline-math-pairs.py` reads the code of twelve programs in cpp, ocpp and c.

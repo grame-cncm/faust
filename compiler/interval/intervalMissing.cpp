@@ -27,7 +27,8 @@ interval interval_algebra::numericFixPointUpdate(const interval& x, const interv
 }
 // An audio input has no assumed range : a host may send any value through it (a control
 // voltage, a frequency, a phase), and the intervals state what is guaranteed, never a
-// convention. Sound files, normally bounded, keep [-1, 1] (SoundFileBuffer).
+// convention. A sound file has none either : a float or double file stores any value, and an
+// architecture may fill its buffers with any data (SoundFileBuffer).
 interval interval_algebra::numericInput(const interval& c) const
 {
     return interval(-HUGE_VAL, HUGE_VAL);
@@ -143,7 +144,7 @@ interval interval_algebra::numericSoundFileLength(const interval& sf, const inte
 interval interval_algebra::numericSoundFileBuffer(const interval& sf, const interval& x, const interval& y,
                                            const interval& z) const
 {
-    return interval(-1, 1);  // the declared soundfile sample domain
+    return interval(-HUGE_VAL, HUGE_VAL);  // a sample has no assumed range
 }
 interval interval_algebra::numericWaveform(const std::vector<interval>& w) const
 {
