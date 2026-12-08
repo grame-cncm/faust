@@ -146,8 +146,9 @@ define WRAP_one
 process = ondemand(component("$(1)"))(1);
 endef
 
-# half : the cadence is 1, 0, 1, 0... The comparison makes it a proved cadence : the
-# interval of the recursion alone, [0, 1], is only known to hold over a horizon.
+# half : the cadence is 1, 0, 1, 0... The recursion alone is a proved cadence since the
+# interval of an integer IIR whose definition holds at every sample keeps its bound ; the
+# comparison, needed before, is kept so that the wrapped programs do not change.
 define WRAP_half
 process = ondemand(component("$(1)"))((1-_)~_ : !=(0));
 endef

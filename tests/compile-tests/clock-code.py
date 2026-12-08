@@ -174,6 +174,16 @@ def model_nested_recursions(runs, inner=lambda s: s):
     return out
 
 
+def model_toggle():
+    # ondemand(ramp)((1-_)~_) : the toggle is 1 at the even samples, the region counts them
+    r, out = 0, []
+    for t in range(N):
+        if t % 2 == 0:
+            r += 1
+        out.append(r)
+    return out
+
+
 def model_two_clocks():
     # ondemand(ramp)(every(2)) + ondemand(ramp)(every(3)) : the same circuit under two clocks
     a = b = 0
@@ -434,6 +444,7 @@ PROGRAMS = [
     ("two recursions that read each other through a downsampling", "process = ramp : (+ : downsampling(+ ~ *(0.5))(2)) ~ *(0.1);",
      lambda: model_nested_recursions(lambda t: 1 if t % 2 == 0 else 0)),
     ("the same circuit under two clocks", "process = ondemand(ramp)(every(2)) + ondemand(ramp)(every(3));", model_two_clocks),
+    ("a toggle as a demand, proved in [0, 1]", "process = ondemand(ramp)((1-_)~_);", model_toggle),
     ("a button as a demand", 'process = ondemand(ramp)(button("go"));', model_button),
     ("frames, given back as they are", "process = ramp : framed(1, 1, par(i, 4, _));", model_frame_identity),
     ("frames reversed", "process = ramp : framed(1, 1, route(4, 4, (1,4), (2,3), (3,2), (4,1)));", model_frame_reversed),

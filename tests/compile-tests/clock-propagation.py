@@ -252,13 +252,13 @@ def main():
         # of the demand in the normal form, and the compilation fails when it fails.
         errors = []
         for demand in ('button("a")', 'hslider("h", 0, 0, 1, 1)', "_ > 0", 'button("a") != 0', "0", "0.5",
-                       "_ : max(0) : min(1)", "int(_) : max(0) : min(1)", "(1-_)~_ : !=(0)"):
+                       "_ : max(0) : min(1)", "int(_) : max(0) : min(1)", "(1-_)~_ : !=(0)", "(1-_)~_"):
             r = run(faust, ["-lang", "ocpp", "-o", "t.cpp"], f"process = ondemand(_')({demand});", fresh())
             if r.returncode != 0:
                 errors.append(f"{demand} : expected a proved demand, got {r.stderr.strip()[:160]!r}")
         for demand, why in (("_", "is not proved to be in [0, 1]"), ("int(_)", "is not proved to be in [0, 1]"),
                             ('hslider("h", 0, 0, 2, 1)', "is not proved to be in [0, 1]"),
-                            ("(1-_)~_", "is not proved to be in [0, 1]"), ("2", "it is the constant 2")):
+                            ("2", "it is the constant 2")):
             r = run(faust, [], f"process = ondemand(_')({demand});", fresh())
             if (r.returncode == 0 or "the demand of an 'ondemand' must be a signal in [0, 1]" not in r.stderr
                     or why not in r.stderr):
