@@ -562,10 +562,10 @@ propagated, and refused by the default backend, `-lang cpp`, which does not
 compile a region. The first input of an `upsampling` or of a `downsampling` is
 its factor, a constant integer: a signal there is refused by the propagation.
 
-It checks `framed(n, m, C)` in the same way: `n` inputs and `m` outputs for
+It checks `interleaved(n, m, C)` in the same way: `n` inputs and `m` outputs for
 a body of `k*n` inputs and `k*m` outputs, a body of other arities refused,
-`framed(n, m, C)` being `C` itself when `k` is 1, and the reserved word. A
-framed circuit is propagated, and refused as an `ondemand` is by the default
+`interleaved(n, m, C)` being `C` itself when `k` is 1, and the reserved word. A
+interleaved circuit is propagated, and refused as an `ondemand` is by the default
 backend.
 
 ```sh
@@ -594,7 +594,7 @@ The samples are computed by
 blocks of several sizes, the state being kept from a call to the next. Needs a
 C++ compiler (`--cxx`, `g++` by default).
 
-Six programs check `framed(n, m, C)`: `C` receives, once per frame of `k`
+Six programs check `interleaved(n, m, C)`: `C` receives, once per frame of `k`
 instants, the `k` samples of each input, and its `k` results per output are
 unrolled over the `k` instants that follow, a latency of `k - 1`. Its two
 operations are `Unbraid`, the sample `j` of the frame of an input (the input

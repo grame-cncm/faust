@@ -178,14 +178,14 @@ const char* isBoxClockRegion(Tree t, Tree& body)
     return nullptr;
 }
 
-Tree boxFramed(Tree n, Tree m, Tree body)
+Tree boxInterleaved(Tree n, Tree m, Tree body)
 {
-    return tree(gGlobal->BOXFRAMED, n, m, body);
+    return tree(gGlobal->BOXINTERLEAVED, n, m, body);
 }
 
-bool isBoxFramed(Tree t, Tree& n, Tree& m, Tree& body)
+bool isBoxInterleaved(Tree t, Tree& n, Tree& m, Tree& body)
 {
-    return isTree(t, gGlobal->BOXFRAMED, n, m, body);
+    return isTree(t, gGlobal->BOXINTERLEAVED, n, m, body);
 }
 
 /*****************************************************************************
@@ -1112,12 +1112,12 @@ static Tree preparePattern(Tree box)
         return boxUpsampling(preparePattern(t1));
     } else if (isBoxDownsampling(box, t1)) {
         return boxDownsampling(preparePattern(t1));
-    } else if (isBoxFramed(box, t1, t2, t3)) {
+    } else if (isBoxInterleaved(box, t1, t2, t3)) {
         // the operands create trees : in separate statements, left to right
         Tree p1 = preparePattern(t1);
         Tree p2 = preparePattern(t2);
         Tree p3 = preparePattern(t3);
-        return boxFramed(p1, p2, p3);
+        return boxInterleaved(p1, p2, p3);
     }
 
     // Iterative block diagram construction

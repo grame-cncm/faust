@@ -759,7 +759,7 @@ static schema* generateInsideSchema(Tree t, const StepContext* ctx)
     } else if (isBoxDownsampling(t, a)) {
         return makeClockRegionSchema(generateDiagramSchema(a), "downsampling", "rate");
 
-    } else if (isBoxFramed(t, a, b, c)) {
+    } else if (isBoxInterleaved(t, a, b, c)) {
         // each input feeds the k inputs of its frame, each output reads the k results of its frame
         int n, m;
         if (isBoxInt(a, &n) && isBoxInt(b, &m)) {
@@ -781,11 +781,11 @@ static schema* generateInsideSchema(Tree t, const StepContext* ctx)
             return makeClockRegionSchema(
                 makeSeqSchema(makeRouteSchema(n, n * k, in),
                               makeSeqSchema(body, makeRouteSchema(m * k, m, out))),
-                "framed", "");
+                "interleaved", "");
         } else {
             stringstream error;
             error << "ERROR : file " << __FILE__ << ':' << __LINE__
-                  << ", invalid framed expression : " << boxpp(t) << endl;
+                  << ", invalid interleaved expression : " << boxpp(t) << endl;
             throw faustexception(error.str());
         }
 

@@ -84,7 +84,7 @@ class FaustAlgebra : public FaustCoreAlgebra<T>
     //   Delay(clk, x, y) = x(n - y(n))
     virtual T Mem(const Clock<T>& clk, const T& x) const               = 0;
     virtual T Delay(const Clock<T>& clk, const T& x, const T& y) const = 0;
-    // The entry of a framed circuit : clk is the clock of the frames, of k instants of its
+    // The entry of an interleaved circuit : clk is the clock of the frames, of k instants of its
     // parent, x a signal of that parent, and the signal is worth, at each instant of clk, the
     // sample number j of the frame that ends there : x delayed by k-1-j instants of the
     // parent, seen from clk. phase is the signal of the parent that numbers the instants of

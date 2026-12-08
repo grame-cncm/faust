@@ -110,7 +110,7 @@ class Zones {
     /// piece, at the place of its node in the zone that contains it
     std::vector<Tree> order();
 
-    /// The entry key of the entry of a framed circuit, Unbraid(c, phase, x, j, k) : the
+    /// The entry key of the entry of an interleaved circuit, Unbraid(c, phase, x, j, k) : the
     /// writing of a sample of x in the buffer of the frame, at each instant of the parent
     /// of c. The k entries of one input have one entry key.
     static Tree entryKey(Tree unbraid);

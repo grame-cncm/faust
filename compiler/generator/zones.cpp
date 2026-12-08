@@ -88,7 +88,7 @@ static Sym exitSym()
     return s;
 }
 
-/// The exit of a region, Up(c, y), or of a framed circuit, Braid(c, phase, ys) : its clock,
+/// The exit of a region, Up(c, y), or of an interleaved circuit, Braid(c, phase, ys) : its clock,
 /// and the signals of the region that it brings out
 static bool isExit(Tree sig, Tree& clk, tvec& ys)
 {
@@ -100,7 +100,7 @@ static bool isExit(Tree sig, Tree& clk, tvec& ys)
     return isSigBraid(sig, clk, phase, ys);
 }
 
-// The entry key of the entries of an input of a framed circuit : ENTRY(clock, phase, input)
+// The entry key of the entries of an input of an interleaved circuit : ENTRY(clock, phase, input)
 static Sym entrySym()
 {
     static Sym s = symbol("ENTRY");
@@ -249,7 +249,7 @@ vector<Tree> Zones::needs(Tree node) const
         ds.push_back(exitKey(node));  // the exit is read once it is assigned
         Tree bclk, phase;
         if (isSigBraid(node, bclk, phase, ys)) {
-            ds.push_back(phase);  // and, for a framed circuit, by its phase
+            ds.push_back(phase);  // and, for an interleaved circuit, by its phase
         }
     } else if (fGraph.nodes().count(node) > 0) {
         for (const auto& d : fGraph.destinations(node)) {

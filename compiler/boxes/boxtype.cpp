@@ -373,7 +373,7 @@ static bool inferBoxType(Tree box, int* inum, int* onum)
     } else if (isBoxRoute(box, ins, outs, lroutes)) {
         return isBoxInt(ins, inum) && isBoxInt(outs, onum);
 
-    } else if (isBoxFramed(box, ins, outs, a)) {
+    } else if (isBoxInterleaved(box, ins, outs, a)) {
         // n inputs and m outputs : the arities of the body were checked when it was evaluated
         return isBoxInt(ins, inum) && isBoxInt(outs, onum);
 

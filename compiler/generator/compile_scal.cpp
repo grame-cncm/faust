@@ -1496,7 +1496,7 @@ string ScalarCompiler::generateExit(Tree up)
     string ctype, vname, vperm;
     Type   t = getCertifiedSigType(up);
     if (Tree bclk, phase; isSigBraid(up)) {
-        // The exit of a framed circuit : the results of a frame are kept in an array of the
+        // The exit of an interleaved circuit : the results of a frame are kept in an array of the
         // object, the buffer of the frame, written in the region once per frame and read by
         // the phase outside. It is 0 as long as no frame is complete.
         tvec ys;
@@ -1529,7 +1529,7 @@ string ScalarCompiler::generateExit(Tree up)
 }
 
 /**
- * The entries of an input of a framed circuit : the samples of a frame are kept in an array
+ * The entries of an input of an interleaved circuit : the samples of a frame are kept in an array
  * of the object, the buffer of the frame of the input. A sample is written at each instant of
  * the parent of the frames, at the cell that the phase names ; the region reads the cells.
  */
@@ -6514,7 +6514,7 @@ void ScalarCompiler::compileMultiSignalAux(Tree L)
     fGuardEmission = false;
     buildZones(L);
     if (fZones && (gGlobal->gSchedulerSwitch || gGlobal->gOpenMPSwitch)) {
-        throw faustexception("ERROR : a clock region (ondemand, upsampling, downsampling, framed) is not compiled "
+        throw faustexception("ERROR : a clock region (ondemand, upsampling, downsampling, interleaved) is not compiled "
                              "yet by the scheduler and OpenMP modes\n");
     }
     censusAdjacentReads(L);
@@ -7214,7 +7214,7 @@ string ScalarCompiler::generateCode(Tree sig)
     } else if (Tree uc, uy; isSigUp(sig, uc, uy)) {
         return generateUp(sig, uy);
     } else if (isSigUnbraid(sig)) {
-        // The entry of a framed circuit : a cell of the buffer of the frame of the input. The
+        // The entry of an interleaved circuit : a cell of the buffer of the frame of the input. The
         // sample j of the frame was written when the phase was (j + 1) mod k.
         Tree uclk, uphase, ux;
         int  uj, uk;
@@ -7222,7 +7222,7 @@ string ScalarCompiler::generateCode(Tree sig)
         const string frame = generateEntry(Zones::entryKey(sig));
         return generateCacheCode(sig, subst("$0[$1]", frame, T((uj + 1) % uk)));
     } else if (isSigBraid(sig)) {
-        // the exit of a framed circuit : the cell of the buffer of the frame that the phase names
+        // the exit of an interleaved circuit : the cell of the buffer of the frame that the phase names
         Tree bclk, phase;
         tvec ys;
         isSigBraid(sig, bclk, phase, ys);

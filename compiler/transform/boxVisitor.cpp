@@ -99,7 +99,7 @@ void BoxVisitor::visit(Tree box)
     else if (isBoxClockRegion(box, x)) {
         self(x);
         return;
-    } else if (isBoxFramed(box, x, y, z)) {
+    } else if (isBoxInterleaved(box, x, y, z)) {
         self(x);
         self(y);
         self(z);

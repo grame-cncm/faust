@@ -154,7 +154,7 @@ class FaustCoreAlgebra
     // instant of that parent, y at the current instant of clk -- the last of its instants
     // that took place -- and 0 as long as clk has not started. It reads the cadence of clk.
     virtual T Up(const Clock<T>& clk, const T& y) const = 0;
-    // The exit of a framed circuit : clk is the clock of the frames, phase a signal of its
+    // The exit of an interleaved circuit : clk is the clock of the frames, phase a signal of its
     // parent, and the signal is worth, at each instant of that parent, the exit of the
     // result number phase, Up(clk, ys[phase]). Its meaning is the one of its definition :
     // one of the exits, chosen by a signal. An algebra that builds terms overrides it.

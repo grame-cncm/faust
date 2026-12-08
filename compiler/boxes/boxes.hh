@@ -113,16 +113,18 @@ bool isBoxDownsampling(Tree t, Tree& body);
 const char* isBoxClockRegion(Tree t, Tree& body);
 
 /*****************************************************************************
-                                Framed circuits
-    framed(n, m, C)
-    C has k.n inputs and k.m outputs : the result has n inputs and m outputs,
-    each one carrying k interleaved signals. C is computed once every k
-    instants, on a frame of k samples of each input, and its k.m results are
-    given back one per instant. k is deduced from the arities of C.
+                                Interleaved circuits
+    interleaved(n, m, C)
+    A version of C that works on interleaved signals. C has k.n inputs and k.m
+    outputs : the result has n inputs and m outputs, each one carrying k
+    signals interleaved in time, the sample t belonging to the signal t mod k.
+    C is computed once every k instants, on a frame of k samples of each input,
+    and its k.m results are given back one per instant, a latency of k - 1.
+    k is deduced from the arities of C.
 *****************************************************************************/
 
-Tree boxFramed(Tree n, Tree m, Tree body);
-bool isBoxFramed(Tree t, Tree& n, Tree& m, Tree& body);
+Tree boxInterleaved(Tree n, Tree m, Tree body);
+bool isBoxInterleaved(Tree t, Tree& n, Tree& m, Tree& body);
 
 /*****************************************************************************
                                 Wire and Cut

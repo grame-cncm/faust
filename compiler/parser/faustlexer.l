@@ -227,7 +227,7 @@ NSID     {ID}("::"{ID})*
 "ondemand"     return ONDEMAND;
 "upsampling"   return UPSAMPLING;
 "downsampling" return DOWNSAMPLING;
-"framed"       return FRAMED;
+"interleaved"  return INTERLEAVED;
 "enable"      return ENABLE;
 "control"     return CONTROL;
 

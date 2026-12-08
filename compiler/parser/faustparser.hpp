@@ -137,7 +137,7 @@
      ONDEMAND = 353,
      UPSAMPLING = 354,
      DOWNSAMPLING = 355,
-     FRAMED = 356,
+     INTERLEAVED = 356,
      ENABLE = 357,
      CONTROL = 358,
      IPAR = 359,
@@ -281,7 +281,7 @@
 #define ONDEMAND 353
 #define UPSAMPLING 354
 #define DOWNSAMPLING 355
-#define FRAMED 356
+#define INTERLEAVED 356
 #define ENABLE 357
 #define CONTROL 358
 #define IPAR 359

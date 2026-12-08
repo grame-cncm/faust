@@ -957,8 +957,8 @@ static siglist realPropagate(Tree clk, Tree slotenv, Tree path, Tree box, const 
         }
         return outs;
 
-    } else if (isBoxFramed(box, t1, t2, t3)) {
-        // The rule of the frames. framed(n, m, C) gives to C, once per frame of k instants,
+    } else if (isBoxInterleaved(box, t1, t2, t3)) {
+        // The rule of the frames. interleaved(n, m, C) gives to C, once per frame of k instants,
         // the k samples of each input, and unrolls the k results of each output over the k
         // instants that follow : a latency of k - 1. The clock of C is the current clock
         // extended by the cadence of the frames, 1 at the last instant of each frame.

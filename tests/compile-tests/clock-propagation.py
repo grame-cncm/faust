@@ -222,9 +222,9 @@ def main():
                 errors.append(f"{program} : expected ({expected}), got {got!r} {out.stderr.strip()[:120]}")
         verdict("cadence simplified to 1", errors, "the exit of the region disappears with its clock")
 
-        # framed(n, m, C) : the entries of a frame, Unbraid, and its exit, Braid, on the clock of
+        # interleaved(n, m, C) : the entries of a frame, Unbraid, and its exit, Braid, on the clock of
         # the frames, whose cadence is read on a phase that the rule writes
-        out = run(faust, ["-norm"], "process = framed(1, 1, (_,_));", fresh())
+        out = run(faust, ["-norm"], "process = interleaved(1, 1, (_,_));", fresh())
         got, _ = equation(out.stdout, "process")
         phase  = next((l.split("//")[0].strip() for l in out.stdout.splitlines() if l.startswith("R0 = ")), "")
         expected = "(Braid(S.(R0==0)#1, R0; Unbraid(S.(R0==0)#1, IN[0], 0, 2),Unbraid(S.(R0==0)#1, IN[0], 1, 2)))"

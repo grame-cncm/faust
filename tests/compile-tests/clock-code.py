@@ -13,7 +13,7 @@ The corpus of tests/impulse-tests (Make.od) checks the regions on real programs,
 wrapped in one region. The programs here are the cases it does not reach : a
 region in a region, a path that leaves a region and comes back in the same instant,
 an exit delayed outside, a signal of the outside delayed inside, a long delay ;
-framed(n, m, C), that gives to C the samples of a frame and unrolls its results ;
+interleaved(n, m, C), that gives to C the samples of a frame and unrolls its results ;
 upsampling(C)(N), a loop over the N instants of C in a sample, and downsampling(C)(N),
 with the sampling rate that each one sees.
 """
@@ -212,7 +212,7 @@ def model_button():
 
 
 def frames(k, xs, body, n=N):
-    """framed(len(xs), m, C) over n instants : C receives, once per frame of k instants, the k
+    """interleaved(len(xs), m, C) over n instants : C receives, once per frame of k instants, the k
     samples of each input, and gives k results per output ; the result j of the last frame
     is read at the instants t such that (t + 1) mod k = j. xs[i](t) is the input i at the
     instant t ; body(frame) gives the list of the k*m results, frame being the k samples of
@@ -231,22 +231,22 @@ def ramp(t):
 
 
 def model_frame_identity():
-    # ramp : framed(1, 1, par(i, 4, _)) : a latency of 3 instants
+    # ramp : interleaved(1, 1, par(i, 4, _)) : a latency of 3 instants
     return [o[0] for o in frames(4, [ramp], lambda f: f)]
 
 
 def model_frame_reversed():
-    # ramp : framed(1, 1, route(4, 4, (1,4), (2,3), (3,2), (4,1))) : each frame is reversed
+    # ramp : interleaved(1, 1, route(4, 4, (1,4), (2,3), (3,2), (4,1))) : each frame is reversed
     return [o[0] for o in frames(4, [ramp], lambda f: f[::-1])]
 
 
 def model_frame_two_inputs():
-    # (ramp, ramp*10) : framed(2, 1, (+, +)) : the two samples of the first input, then those of the second
+    # (ramp, ramp*10) : interleaved(2, 1, (+, +)) : the two samples of the first input, then those of the second
     return [o[0] for o in frames(2, [ramp, lambda t: 10 * ramp(t)], lambda f: [f[0] + f[1], f[2] + f[3]])]
 
 
 def model_frame_state():
-    # ramp : framed(1, 1, (+ : + ~ _ <: _, _)) : the body runs once per frame, and keeps a state
+    # ramp : interleaved(1, 1, (+ : + ~ _ <: _, _)) : the body runs once per frame, and keeps a state
     state = [0]
 
     def body(f):
@@ -257,7 +257,7 @@ def model_frame_state():
 
 
 def model_frame_in_region():
-    # ramp : ondemand(framed(1, 1, par(i, 2, _)))(every(2)) : the frames count the instants of the region
+    # ramp : ondemand(interleaved(1, 1, par(i, 2, _)))(every(2)) : the frames count the instants of the region
     seen, u, out = [], 0, []
     for t in range(N):
         if every(2, t):
@@ -269,7 +269,7 @@ def model_frame_in_region():
 
 
 def model_region_in_frame():
-    # ramp : framed(1, 1, \(a0, a1).(ondemand(*(2))(a0 > 6, a1), a1)) : a region in the body of a
+    # ramp : interleaved(1, 1, \(a0, a1).(ondemand(*(2))(a0 > 6, a1), a1)) : a region in the body of a
     # frame. The body receives the two samples a0, a1 of a frame ; its region runs when a0 > 6
     u = [0]
 
@@ -446,11 +446,11 @@ PROGRAMS = [
     ("the same circuit under two clocks", "process = ondemand(ramp)(every(2)) + ondemand(ramp)(every(3));", model_two_clocks),
     ("a toggle as a demand, proved in [0, 1]", "process = ondemand(ramp)((1-_)~_);", model_toggle),
     ("a button as a demand", 'process = ondemand(ramp)(button("go"));', model_button),
-    ("frames, given back as they are", "process = ramp : framed(1, 1, par(i, 4, _));", model_frame_identity),
-    ("frames reversed", "process = ramp : framed(1, 1, route(4, 4, (1,4), (2,3), (3,2), (4,1)));", model_frame_reversed),
-    ("frames of two inputs", "process = ramp, ramp*10 : framed(2, 1, (+, +));", model_frame_two_inputs),
-    ("a state in the body of a frame", "process = ramp : framed(1, 1, (+ : + ~ _ <: _, _));", model_frame_state),
-    ("frames in a region", "process = ramp : ondemand(framed(1, 1, par(i, 2, _)))(every(2));", model_frame_in_region),
+    ("frames, given back as they are", "process = ramp : interleaved(1, 1, par(i, 4, _));", model_frame_identity),
+    ("frames reversed", "process = ramp : interleaved(1, 1, route(4, 4, (1,4), (2,3), (3,2), (4,1)));", model_frame_reversed),
+    ("frames of two inputs", "process = ramp, ramp*10 : interleaved(2, 1, (+, +));", model_frame_two_inputs),
+    ("a state in the body of a frame", "process = ramp : interleaved(1, 1, (+ : + ~ _ <: _, _));", model_frame_state),
+    ("frames in a region", "process = ramp : ondemand(interleaved(1, 1, par(i, 2, _)))(every(2));", model_frame_in_region),
     ("an upsampling, a state in its body", "process = ramp : upsampling(+ ~ *(0.5))(3);", model_up_state),
     ("an upsampling, a signal of the outside delayed inside", "process = ramp : upsampling(\\(x).(x + x@2))(2);", model_up_view),
     ("a downsampling", "process = ramp : downsampling(_ <: _, mem : +)(3);", model_down),
@@ -463,7 +463,7 @@ PROGRAMS = [
     ("the past of a signal of two upsamplings", "process = upsampling(ramp)(2) : (+ ~ *(0.5)) : upsampling(\\(f).(ramp@(1 + (f > 100))))(2);", model_up_past),
     ("a coefficient read in a table, in an upsampling", TABULATED + "process = impulse : upsampling(lowpass(coefTable(9)))(2);", model_tabulated),
     ("a coefficient tabulated or computed, the same filter", TABULATED + "process = impulse <: upsampling(lowpass(coefTable(9)))(2) - upsampling(lowpass(coef(9)))(2);", model_zero),
-    ("a region in the body of a frame", "process = ramp : framed(1, 1, \\(a0, a1).(ondemand(*(2))(a0 > 6, a1), a1));", model_region_in_frame),
+    ("a region in the body of a frame", "process = ramp : interleaved(1, 1, \\(a0, a1).(ondemand(*(2))(a0 > 6, a1), a1));", model_region_in_frame),
 ]
 
 

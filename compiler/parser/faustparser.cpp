@@ -172,7 +172,7 @@
      ONDEMAND = 353,
      UPSAMPLING = 354,
      DOWNSAMPLING = 355,
-     FRAMED = 356,
+     INTERLEAVED = 356,
      ENABLE = 357,
      CONTROL = 358,
      IPAR = 359,
@@ -316,7 +316,7 @@
 #define ONDEMAND 353
 #define UPSAMPLING 354
 #define DOWNSAMPLING 355
-#define FRAMED 356
+#define INTERLEAVED 356
 #define ENABLE 357
 #define CONTROL 358
 #define IPAR 359
@@ -957,7 +957,7 @@ static const char *const yytname[] =
   "LAMBDA", "WIRE", "CUT", "ENDDEF", "VIRG", "LPAR", "RPAR", "LBRAQ",
   "RBRAQ", "LCROC", "RCROC", "WHERE", "DEF", "LAPPLY", "IMPORT",
   "COMPONENT", "LIBRARY", "ENVIRONMENT", "WAVEFORM", "ROUTE", "ONDEMAND",
-  "UPSAMPLING", "DOWNSAMPLING", "FRAMED", "ENABLE", "CONTROL", "IPAR",
+  "UPSAMPLING", "DOWNSAMPLING", "INTERLEAVED", "ENABLE", "CONTROL", "IPAR",
   "ISEQ", "ISUM", "IPROD", "INPUTS", "OUTPUTS", "STRING", "FSTRING",
   "IDENT", "EXTRA", "DECLARE", "CASE", "ARROW", "ASSERTBOUNDS", "LOWEST",
   "HIGHEST", "FLOATMODE", "DOUBLEMODE", "QUADMODE", "FIXEDPOINTMODE",
@@ -3121,7 +3121,7 @@ yyreduce:
 
   case 174:
 #line 630 "faustparser.y"
-    { (yyval.exp) = boxFramed((yyvsp[(3) - (8)].exp), (yyvsp[(5) - (8)].exp), (yyvsp[(7) - (8)].exp)); ;}
+    { (yyval.exp) = boxInterleaved((yyvsp[(3) - (8)].exp), (yyvsp[(5) - (8)].exp), (yyvsp[(7) - (8)].exp)); ;}
     break;
 
   case 175:

@@ -94,12 +94,12 @@ SIGS_API Tree sigUp(Tree clk, Tree y);
 SIGS_API bool isSigUp(Tree s);
 SIGS_API bool isSigUp(Tree s, Tree& clk, Tree& y);
 
-/// The exit of a framed circuit : Braid(clk, phase, ys) is the signal of the parent of clk
+/// The exit of an interleaved circuit : Braid(clk, phase, ys) is the signal of the parent of clk
 /// that is worth, at each of its instants, the exit of the result number phase of the last
 /// frame, Up(clk, ys[phase]). The results are read one per instant from one array.
 SIGS_API Tree sigBraid(Tree clk, Tree phase, const tvec& ys);
 
-/// The entry of a framed circuit : Unbraid(clk, phase, x, j, k) is the signal of clk that is
+/// The entry of an interleaved circuit : Unbraid(clk, phase, x, j, k) is the signal of clk that is
 /// worth, at each of its instants, the sample number j of the frame of k samples of x that
 /// ends there. The samples of a frame are written, one per instant of the parent, in one
 /// array, at the cell that the phase names.

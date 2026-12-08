@@ -143,14 +143,14 @@ int getSubSignals(Tree sig, tvec& vsigs, bool visitgen)
     }
 
     else if (isSigUnbraid(sig)) {
-        // the entry of a framed circuit reads its phase and its input
+        // the entry of an interleaved circuit reads its phase and its input
         vsigs.push_back(sig->branch(1));
         vsigs.push_back(sig->branch(2));
         return 2;
     }
 
     else if (Tree bclk, phase; isSigBraid(sig, bclk, phase, subsBraid)) {
-        // the exit of a framed circuit reads the cadence of its clock, its phase, then the
+        // the exit of an interleaved circuit reads the cadence of its clock, its phase, then the
         // results of a frame
         vsigs.push_back(clkCadence(bclk));
         vsigs.push_back(phase);

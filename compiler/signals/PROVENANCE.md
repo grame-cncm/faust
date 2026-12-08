@@ -23,7 +23,7 @@ brought back to the library when the calculus is settled.
 - `sigclockrules.hh` and `sigclockrules.cpp` are new : the clock rules, that verify the
   clocks of a list of signals (`checkClockRules`).
 - `Up`, the exit of a clock region, and `Braid` and `Unbraid`, the exit and the entry of a
-  framed circuit, are new operations : opcodes, symbols, constructors, dispatch, tree and
+  interleaved circuit, are new operations : opcodes, symbols, constructors, dispatch, tree and
   transformation algebras, sub-signals, printing.
 - `Mem`, `Delay`, `Prefix`, the kernels `Fir`, `Iir` and `Irm` (with its computation
   form), `Waveform` and the table that is written, `WRTbl`, carry their clock as their

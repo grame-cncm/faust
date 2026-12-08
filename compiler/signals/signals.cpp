@@ -191,7 +191,7 @@ SIGS_API Tree sigUp(Tree clk, Tree y)
 SIGS_API Tree sigUnbraid(Tree clk, Tree phase, Tree x, int j, int k)
 {
     if (isClkRoot(clk) || j < 0 || j >= k) {
-        tlib::error("ERROR : the entry of a framed circuit has no clock, or no sample of that number\n");
+        tlib::error("ERROR : the entry of an interleaved circuit has no clock, or no sample of that number\n");
     }
     return A().Unbraid(clkOf(clk), phase, x, j, k);
 }
@@ -217,7 +217,7 @@ SIGS_API bool isSigUnbraid(Tree s, Tree& clk, Tree& phase, Tree& x, int& j, int&
 SIGS_API Tree sigBraid(Tree clk, Tree phase, const tvec& ys)
 {
     if (isClkRoot(clk) || ys.empty()) {
-        tlib::error("ERROR : the exit of a framed circuit has no clock, or no result\n");
+        tlib::error("ERROR : the exit of an interleaved circuit has no clock, or no result\n");
     }
     return A().Braid(clkOf(clk), phase, ys);
 }
