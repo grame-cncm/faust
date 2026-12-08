@@ -311,10 +311,23 @@ Tree simplifyCompound(Tree sig)
         if (terms.size() == 1) return terms[0];
         bool numbers = true;
         for (Tree t : terms) numbers = numbers && isNum(t);
-        if (!numbers) return sig;
-        Tree acc = tree(0);
-        for (Tree t : terms) acc = addNums(acc, t);
-        return acc;
+        if (numbers) {
+            Tree acc = tree(0);
+            for (Tree t : terms) acc = addNums(acc, t);
+            return acc;
+        }
+        // a zero among other terms (a term the constant propagation cut to its value,
+        // float(R) for a recursion that stays 0) is not a term of the normal form : it hides
+        // the other terms from the passes that read the form (y + 0.0 is no FIR, and not
+        // the opposite of -y). Adding -0 is exact ; adding +0 only turns a -0 sum into +0,
+        // and the lowering of the sums already leaves every zero out. The terms of a sum
+        // have the nature of the sum, the zero included, so the sum keeps its nature.
+        tvec kept;
+        for (Tree t : terms) {
+            if (!isZero(t)) kept.push_back(t);
+        }
+        if (kept.size() == terms.size()) return sig;
+        return (kept.size() == 1) ? kept[0] : sigSum(kept);
     }
     // an IIR whose last coefficients are 0 (coefficients the constant propagation cut) is
     // the IIR of the others : its delay line is sized by the last nonzero coefficient.
