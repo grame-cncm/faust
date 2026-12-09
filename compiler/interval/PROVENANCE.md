@@ -7,7 +7,7 @@ directories `interval/` and `FaustAlgebra/` of the interval library :
 | :--- | :--- |
 | repository | https://github.com/grame-cncm/interval |
 | branch | compound-nodes |
-| commit | 0aec48b32b55f353c36fc946133c7eec73c729e9 |
+| commit | 7ae441cc8d49738776d11af8be920dab3e6f0c00 |
 
 A change is made and tested there first, then copied here ; this file names the commit the
 copy was taken from, and changes with every copy.
