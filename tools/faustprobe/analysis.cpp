@@ -8,6 +8,7 @@
  ************************************************************************/
 
 #include "analysis.h"
+#include "bs1770.h"
 
 #include <algorithm>
 #include <cmath>
@@ -383,8 +384,20 @@ std::string Descriptor::name() const
             return "sustain:" + range.value.text();
         case Kind::Centroid:
             return range ? "centroid:" + range.value.text() : "centroid";
-        default:
+        case Kind::Width:
             return range ? "width:" + range.value.text() : "width";
+        case Kind::Lufs:
+            return "lufs";
+        case Kind::LufsMomentary:
+            return "lufs-momentary";
+        case Kind::LufsShort:
+            return "lufs-short";
+        case Kind::Lra:
+            return "lra";
+        case Kind::SamplePeak:
+            return "sample-peak";
+        default:
+            return "true-peak";
     }
 }
 
@@ -394,9 +407,27 @@ bool Descriptor::operator==(const Descriptor& other) const
     return name() == other.name();
 }
 
+bool Descriptor::isBs1770Loudness() const
+{
+    return kind == Kind::Lufs || kind == Kind::LufsMomentary || kind == Kind::LufsShort || kind == Kind::Lra;
+}
+
 // For the messages.
 static const char* kAcceptedDescriptors =
-    "loudness, attack, decay[:DB], sustain:A..B, centroid[:A..B], width[:A..B]";
+    "loudness, attack, decay[:DB], sustain:A..B, centroid[:A..B], width[:A..B], lufs, lufs-momentary, "
+    "lufs-short, lra, sample-peak, true-peak";
+
+// The descriptors that take no parameter, by name.
+static const std::vector<std::pair<std::string, Descriptor::Kind>> kPlainDescriptors = {
+    {"loudness", Descriptor::Kind::Loudness},
+    {"attack", Descriptor::Kind::Attack},
+    {"lufs", Descriptor::Kind::Lufs},
+    {"lufs-momentary", Descriptor::Kind::LufsMomentary},
+    {"lufs-short", Descriptor::Kind::LufsShort},
+    {"lra", Descriptor::Kind::Lra},
+    {"sample-peak", Descriptor::Kind::SamplePeak},
+    {"true-peak", Descriptor::Kind::TruePeak},
+};
 
 // A..B in seconds, with 0 <= A < B.
 static DescribeRange parseDescribeRange(const std::string& item, const std::string& parameter)
@@ -429,12 +460,16 @@ static Descriptor parseDescriptor(const std::string& item)
     std::string name         = item.substr(0, colon);
     std::string parameter    = hasParameter ? item.substr(colon + 1) : "";
     Descriptor  descriptor;
-    if (name == "loudness" || name == "attack") {
-        if (hasParameter) {
-            throw Failure("`" + name + "` takes no parameter, got `" + item + "`");
+    for (const auto& plain : kPlainDescriptors) {
+        if (plain.first == name) {
+            if (hasParameter) {
+                throw Failure("`" + name + "` takes no parameter, got `" + item + "`");
+            }
+            descriptor.kind = plain.second;
+            return descriptor;
         }
-        descriptor.kind = name == "attack" ? Descriptor::Kind::Attack : Descriptor::Kind::Loudness;
-    } else if (name == "decay") {
+    }
+    if (name == "decay") {
         descriptor.kind = Descriptor::Kind::Decay;
         if (hasParameter) {
             if (!parseDouble(parameter, descriptor.db)) {
@@ -486,6 +521,72 @@ static std::pair<size_t, size_t> framesWithin(size_t from, size_t to, size_t hop
     return std::make_pair((from + hop - 1) / hop, to / hop);
 }
 
+// The BS.1770 part of checkDescriptors(): a window shorter than a block (400 ms, or 3 s
+// for lufs-short and lra), a sample rate at or below twice the K-weighting shelf, more
+// than 3 outputs without weights, weights that are not one finite non-negative number per
+// output with one positive, weights without a BS.1770 loudness.
+static void checkLoudness(const std::vector<Descriptor>& descriptors, const DescribeSettings& settings,
+                          size_t outputs, size_t window, double sr)
+{
+    std::vector<Descriptor> loudness;
+    for (const Descriptor& descriptor : descriptors) {
+        if (descriptor.isBs1770Loudness()) {
+            loudness.push_back(descriptor);
+        }
+    }
+    if (loudness.empty()) {
+        if (settings.weights) {
+            throw Failure(
+                "--lufs-weights weights the BS.1770 loudness descriptors (lufs, lufs-momentary, lufs-short, "
+                "lra); none is asked");
+        }
+        return;
+    }
+    if (sr <= 2.0 * bs1770::kShelfHz) {
+        throw Failure("`" + loudness[0].name() + "` needs a sample rate above " +
+                      plainNumber(round(2.0 * bs1770::kShelfHz)) + " Hz, twice the K-weighting shelf; got " +
+                      plainNumber(sr));
+    }
+    if (!settings.weights) {
+        if (outputs > 3) {
+            throw Failure("`" + loudness[0].name() +
+                          "` sums the outputs with the weights of BS.1770, which depend on what each output is; "
+                          "this program has " +
+                          str(outputs) +
+                          ": give one weight per output with --lufs-weights (5.1 as L,R,C,LFE,Ls,Rs is "
+                          "1,1,1,0,1.41,1.41)");
+        }
+    } else {
+        const std::vector<double>& weights = settings.weights.value;
+        if (weights.size() != outputs) {
+            throw Failure("--lufs-weights gives " + str(weights.size()) + " weight(s); this program has " +
+                          str(outputs) + " output(s)");
+        }
+        bool positive = false;
+        for (double g : weights) {
+            if (!(std::isfinite(g) && g >= 0.0)) {
+                throw Failure("--lufs-weights: `" + plainNumber(g) + "` is not a finite non-negative weight");
+            }
+            positive = positive || g > 0.0;
+        }
+        if (!positive) {
+            throw Failure("--lufs-weights: every weight is zero");
+        }
+    }
+    size_t step = bs1770::stepSamples(sr);
+    for (const Descriptor& descriptor : loudness) {
+        bool        block  = descriptor.kind == Descriptor::Kind::Lufs ||
+                     descriptor.kind == Descriptor::Kind::LufsMomentary;
+        size_t      steps  = block ? bs1770::kBlockSteps : bs1770::kShortTermSteps;
+        const char* length = block ? "400 ms" : "3 s";
+        if (window < steps * step) {
+            throw Failure("`" + descriptor.name() + "` needs a window of at least " + length + " (" +
+                          str(steps * step) + " frames at " + plainNumber(sr) + " Hz); the window has " +
+                          str(window));
+        }
+    }
+}
+
 // See analysis.h. Each descriptor needs a stretch inside the window and enough of it.
 void checkDescriptors(const std::vector<Descriptor>& descriptors, const DescribeSettings& settings, size_t outputs,
                       size_t window, double sr)
@@ -494,6 +595,7 @@ void checkDescriptors(const std::vector<Descriptor>& descriptors, const Describe
         throw Failure("--describe-hop must be a positive number of seconds");
     }
     size_t hop = secondsToSamples(settings.hopSeconds, sr);
+    checkLoudness(descriptors, settings, outputs, window, sr);
     if (hop == 0) {
         throw Failure("--describe-hop " + plainNumber(settings.hopSeconds) + " is shorter than one sample at " +
                       plainNumber(sr) + " Hz");
@@ -554,6 +656,9 @@ void checkDescriptors(const std::vector<Descriptor>& descriptors, const Describe
                     within(descriptor, descriptor.range.value);
                 }
                 break;
+            default:
+                // the BS.1770 descriptors, checked by checkLoudness()
+                break;
         }
     }
 }
@@ -603,7 +708,16 @@ std::vector<double> describe(const Channels& channels, double sr, const std::vec
         }
         mid[i] = sum / double(channels.size());
     }
-    size_t              hop = secondsToSamples(settings.hopSeconds, sr);
+    // the K-weighted power of every output, once for every loudness
+    std::vector<double> power;
+    if (std::any_of(descriptors.begin(), descriptors.end(),
+                    [](const Descriptor& descriptor) { return descriptor.isBs1770Loudness(); })) {
+        std::vector<double> weights =
+            settings.weights ? settings.weights.value : std::vector<double>(channels.size(), 1.0);
+        power = bs1770::weightedPower(channels, sr, weights);
+    }
+    size_t              step = bs1770::stepSamples(sr);
+    size_t              hop  = secondsToSamples(settings.hopSeconds, sr);
     // mean of the mid's square over whole frames: a last partial frame is left out
     std::vector<double> envelope;
     for (size_t start = 0; start + hop <= length; start += hop) {
@@ -688,6 +802,24 @@ std::vector<double> describe(const Channels& channels, double sr, const std::vec
                 value = energyDb(side) - energyDb(center);
                 break;
             }
+            case Descriptor::Kind::Lufs:
+                value = bs1770::integrated(power, sr);
+                break;
+            case Descriptor::Kind::LufsMomentary:
+                value = bs1770::maxSliding(power, bs1770::kBlockSteps * step);
+                break;
+            case Descriptor::Kind::LufsShort:
+                value = bs1770::maxSliding(power, bs1770::kShortTermSteps * step);
+                break;
+            case Descriptor::Kind::Lra:
+                value = bs1770::loudnessRange(power, sr);
+                break;
+            case Descriptor::Kind::SamplePeak:
+                value = bs1770::samplePeak(channels);
+                break;
+            case Descriptor::Kind::TruePeak:
+                value = bs1770::truePeak(channels, sr);
+                break;
         }
         values.push_back(value);
     }

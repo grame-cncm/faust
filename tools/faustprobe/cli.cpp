@@ -78,7 +78,12 @@ Sweeps and measures:
                                sfdr, thd
   --f0 HZ                      Fundamental of --reduce sfdr / thd
   --describe LIST              loudness, attack, decay[:DB], sustain:A..B,
-                               centroid[:A..B], width[:A..B]
+                               centroid[:A..B], width[:A..B], and the BS.1770 /
+                               EBU R 128 measures lufs, lufs-momentary,
+                               lufs-short, lra, sample-peak, true-peak
+  --lufs-weights G0,G1,...     BS.1770 weight of each output for lufs,
+                               lufs-momentary, lufs-short and lra [default: 1
+                               for each of 1 to 3 outputs]
   --describe-hop SECONDS       Envelope frame of --describe [default: 0.01]
   --describe-fft N             Transform length of centroid [default: 2048]
 
@@ -450,6 +455,15 @@ class Parser {
         text("--describe", "LIST", a.describe);
         number("--describe-hop", "SECONDS", a.describeHop);
         size("--describe-fft", "N", a.describeFft);
+        valued("--lufs-weights", "G0,G1,...", [this, &a](const std::string& value) {
+            for (const std::string& item : split(value, ',')) {
+                double weight;
+                if (!parseDouble(item, weight)) {
+                    invalid(item, "invalid float literal");
+                }
+                a.lufsWeights.push_back(weight);
+            }
+        });
         list("--note", "PITCH[:VEL]@ON[..OFF]", a.notes);
         list("--chord", "P1,P2,...[:VEL]@ON[..OFF]", a.chords);
         valued("--protocol", "PROTOCOL", [&a](const std::string& value) {
@@ -577,6 +591,7 @@ class Parser {
         }
         needs("--describe-hop", "--describe");
         needs("--describe-fft", "--describe");
+        needs("--lufs-weights", "--describe");
         for (const char* name : {"--fold", "--fold-complexity", "--max-name-size", "--simplify-diagrams",
                                  "--scaled-svg", "--shadow-blur", "--draw-route-frame"}) {
             needs(name, "--svg");
@@ -590,6 +605,7 @@ class Parser {
                   "--out",       "--compare",      "--ref",         "--tolerance",        "--rel-tolerance",
                   "--compare-outputs", "--check",  "--fail-above",  "--sweep",            "--points",
                   "--reduce",    "--f0",           "--describe",    "--describe-hop",     "--describe-fft",
+                  "--lufs-weights",
                   "--at",        "--note",         "--chord",       "--nvoices",          "--effect",
                   "--voice-stop-level", "--train", "--loss-lane",   "--grad-lane",        "--optimizer",
                   "--lr",        "--blocks",       "--reset-per-block", "--fd-check",     "--fd-step",

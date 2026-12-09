@@ -23,7 +23,7 @@ else
 DEADSTRIP := -Wl,--gc-sections
 endif
 
-SOURCES := faustprobe.cpp analysis.cpp audio.cpp cli.cpp engine.cpp eval.cpp json.cpp mode_freqresp.cpp \
+SOURCES := faustprobe.cpp analysis.cpp audio.cpp bs1770.cpp cli.cpp engine.cpp eval.cpp json.cpp mode_freqresp.cpp \
            mode_poly.cpp mode_render.cpp mode_svg.cpp mode_train.cpp poly.cpp report.cpp text.cpp train.cpp
 OBJECTS := $(SOURCES:%.cpp=build/%.o)
 
@@ -36,7 +36,7 @@ build/%.o: %.cpp $(wildcard *.h)
 	@mkdir -p build
 	$(CXX) -std=c++17 $(CXXFLAGS) -Wall -I$(INCDIR) -c $< -o $@
 
-UNITSOURCES := tests/unit.cpp analysis.cpp audio.cpp json.cpp text.cpp
+UNITSOURCES := tests/unit.cpp analysis.cpp audio.cpp bs1770.cpp json.cpp text.cpp
 
 tests/unit: $(UNITSOURCES) $(wildcard *.h)
 	$(CXX) -std=c++17 $(CXXFLAGS) -Wall $(UNITSOURCES) -o $@

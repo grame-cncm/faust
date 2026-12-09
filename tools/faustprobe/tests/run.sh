@@ -83,6 +83,20 @@ check reduce 0 "0.5,0.5" --double -n 8 --in dc --sweep gain=0.5 --reduce rms $DS
 printf 'gain\n0.25\n0.75\n' >$OUT/points.csv
 check points 0 "0.75,0.75" --double -n 8 --in dc --points $OUT/points.csv --reduce peak $DSP/gain.dsp
 check describe 0 "# describe loudness=-6.0205999132796" --double --quiet -n 4410 --in dc --describe loudness $DSP/gain.dsp
+# BS.1770: a -20 dBFS sine in one output is -20 - 3.01 dB of mean square, K-weighting adds
+# 0.007 dB at 1 kHz; a sample falls on its peak at 48 kHz (48 samples per period)
+check lufs 0 "# describe lufs=-23.00" --double --quiet --sr 48000 -n 19200 --in sine:1000 --set gain=0.1 --describe lufs $DSP/gain.dsp
+check true_peak 0 "true-peak=-20.0" --double --quiet --sr 48000 -n 19200 --in sine:1000 --set gain=0.1 --describe sample-peak,true-peak $DSP/gain.dsp
+check lufs_weights 0 "lufs=-3.00" --double --quiet --sr 48000 -n 19200 --in sine:1000 --describe lufs --lufs-weights 1,0,0,0 $DSP/quad.dsp
+check lufs_silent 0 "# note: lufs is -inf: every 400 ms block is below the absolute gate" --double --quiet -n 132300 --in zero --describe lufs,lra $DSP/gain.dsp
+check lra_silent 0 "# note: lra is NaN: no 3 s block is above its gates" --double --quiet -n 132300 --in zero --describe lufs,lra $DSP/gain.dsp
+check lufs_quad 1 "give one weight per output with --lufs-weights" --double --describe lufs $DSP/quad.dsp
+check lufs_quad_weights 0 "# describe lufs=" --double --quiet -n 17640 --in sine:1000 --describe lufs --lufs-weights 1,1,1,1.41 $DSP/quad.dsp
+check lufs_short_window 1 "needs a window of at least 3 s (132300 frames at 44100 Hz)" --double -n 44100 --describe lufs-short $DSP/gain.dsp
+check lufs_weights_count 1 "--lufs-weights gives 2 weight(s); this program has 1 output(s)" --double --describe lufs --lufs-weights 1,1 $DSP/gain.dsp
+check lufs_weights_negative 1 "\`-1\` is not a finite non-negative weight" --double --describe lufs --lufs-weights 1,-1,1,1 $DSP/quad.dsp
+check lufs_weights_no_loudness 1 "none is asked" --double --describe true-peak --lufs-weights 1 $DSP/gain.dsp
+check lufs_weights_needs_describe 2 "--describe <LIST>" --double --lufs-weights 1 $DSP/gain.dsp
 
 # --eval: a geometric impulse response, read in a library that has no process
 check eval 0 "3,0.125" --double -n 4 --eval 'onepole(0.5)' $DSP/small.lib

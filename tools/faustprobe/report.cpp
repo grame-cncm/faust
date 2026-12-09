@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 
 // ---------------------------------------------------------------- setup
 
@@ -769,6 +770,9 @@ Measures::Measures(const Args& args, size_t outputs, size_t window, int sampleRa
     }
     fSettings.hopSeconds = args.describeHop;
     fSettings.fft        = args.describeFft;
+    if (!args.lufsWeights.empty()) {
+        fSettings.weights = args.lufsWeights;
+    }
     if (args.describe) {
         fDescriptors = parseDescriptors(*args.describe);
         checkDescriptors(fDescriptors, fSettings, outputs, window, fSampleRate);
@@ -891,19 +895,37 @@ void Measures::addDescribed(Json& entry, const Measured& measured) const
     entry.set("describe", object);
 }
 
-// Why a descriptor has no value.
-static const char* whyNan(const Descriptor& descriptor)
+// Why a descriptor has no value: NaN, or the -inf of an integrated loudness that no block
+// reaches (a gate, not a level). False when it has one.
+static bool whyNoValue(const Descriptor& descriptor, double value, std::string& what, std::string& why)
 {
+    if (descriptor.kind == Descriptor::Kind::Lufs && value == -std::numeric_limits<double>::infinity()) {
+        what = "-inf";
+        why  = "every 400 ms block is below the absolute gate (-70 LUFS)";
+        return true;
+    }
+    if (!std::isnan(value)) {
+        return false;
+    }
+    what = "NaN";
     switch (descriptor.kind) {
         case Descriptor::Kind::Decay:
-            return "not reached before the window ends (or the window is silent)";
+            why = "not reached before the window ends (or the window is silent)";
+            break;
         case Descriptor::Kind::Centroid:
-            return "its stretch holds no energy above the second bin";
+            why = "its stretch holds no energy above the second bin";
+            break;
         case Descriptor::Kind::Width:
-            return "both outputs are silent over its stretch";
+            why = "both outputs are silent over its stretch";
+            break;
+        case Descriptor::Kind::Lra:
+            why = "no 3 s block is above its gates (-70 LUFS, then -20 LU)";
+            break;
         default:
-            return "the window is silent";
+            why = "the window is silent";
+            break;
     }
+    return true;
 }
 
 std::vector<std::string> Measures::lines(const Measured& measured, const NumberFormat& fmt) const
@@ -918,8 +940,9 @@ std::vector<std::string> Measures::lines(const Measured& measured, const NumberF
     }
     lines.push_back("# describe " + join(pairs, " "));
     for (size_t k = 0; k < fDescriptors.size(); k++) {
-        if (std::isnan(measured.described[k])) {
-            lines.push_back("# note: " + fDescriptors[k].name() + " is NaN: " + whyNan(fDescriptors[k]));
+        std::string what, why;
+        if (whyNoValue(fDescriptors[k], measured.described[k], what, why)) {
+            lines.push_back("# note: " + fDescriptors[k].name() + " is " + what + ": " + why);
         }
     }
     return lines;
@@ -929,15 +952,21 @@ std::vector<std::string> Measures::sweepNotes(const std::vector<Measured>& all) 
 {
     std::vector<std::string> notes;
     for (size_t k = 0; k < fDescriptors.size(); k++) {
-        size_t count = 0;
+        // the first point without a value says what and why
+        size_t      count = 0;
+        std::string what, why;
         for (const Measured& measured : all) {
-            if (std::isnan(measured.described[k])) {
-                count++;
+            std::string thisWhat, thisWhy;
+            if (whyNoValue(fDescriptors[k], measured.described[k], thisWhat, thisWhy)) {
+                if (count++ == 0) {
+                    what = thisWhat;
+                    why  = thisWhy;
+                }
             }
         }
         if (count > 0) {
-            notes.push_back("# note: " + fDescriptors[k].name() + " is NaN at " + str(count) + " of " +
-                            str(all.size()) + " point(s): " + whyNan(fDescriptors[k]));
+            notes.push_back("# note: " + fDescriptors[k].name() + " is " + what + " at " + str(count) + " of " +
+                            str(all.size()) + " point(s): " + why);
         }
     }
     return notes;

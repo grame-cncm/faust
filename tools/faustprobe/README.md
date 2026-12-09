@@ -24,7 +24,7 @@ benchmark tools, against the library of the build tree, and `make devinstall`
 installs it.
 
 `make test` runs `tests/unit` (the text of numbers, JSON, audio files, the
-analyses) and `tests/run.sh` (the command line, on small programs in `tests/dsp`
+analyses, the EBU loudness test signals) and `tests/run.sh` (the command line, on small programs in `tests/dsp`
 whose outputs are known). Neither needs the Faust standard libraries.
 
 ## Using it
@@ -54,6 +54,9 @@ faustprobe --double -n 8192 --quiet --check all file.dsp
 
 # a polyphonic instrument
 faustprobe --double --nvoices 8 --note 60:100@0..22050 -n 44100 --quiet file.dsp
+
+# BS.1770 / EBU R 128 loudness, loudness range and true peak of a stereo render
+faustprobe --double --in sine:1000 -n 441000 --quiet --describe lufs,lufs-short,lra,true-peak file.dsp
 
 # fit controls by descent: a program whose outputs are a loss and its gradients
 faustprobe --double --in white:1 --block 256 --train g1,g2 --fd-check=both tests/dsp/gain_fit.dsp
@@ -133,6 +136,29 @@ optimisation: it saves about 20 ms of compilation on a 4-operator FM voice, and
 renders 2.5 times (that voice) to eight times (a small filter) slower, so a
 `--time` figure at 0 says little about the program.
 
+## Loudness: ITU-R BS.1770 and EBU R 128
+
+`--describe` takes, besides `loudness` (unweighted, on the mid), the measures of
+ITU-R BS.1770-5 and EBU Tech 3341/3342. They read every output, K-weighted from
+the window's first frame, summed with the weights of `--lufs-weights` (1 for each
+of 1 to 3 outputs by default; a program of more outputs must give them, 5.1 as
+L,R,C,LFE,Ls,Rs being `1,1,1,0,1.41,1.41`):
+
+- `lufs`: integrated loudness, 400 ms blocks every 100 ms, gates -70 LUFS and
+  -10 LU; `-inf` when no block passes, with a note;
+- `lufs-momentary`, `lufs-short`: the largest 400 ms and 3 s loudness at any
+  frame, ungated;
+- `lra`: the loudness range of Tech 3342, LU, percentiles by nearest rank;
+- `sample-peak`, `true-peak`: the largest sample of any output, dBFS, and the same
+  oversampled 4x below 96 kHz, 2x below 192 kHz, dBTP.
+
+Two equal outputs read 3.01 LU above one: `--lufs-weights 1,0` measures the first
+alone. The module is `bs1770.cpp`, a port of `probe::bs1770` of faust-rs; on the
+same samples the two tools give the same values to the bit (`bs1770.cpp` turns off
+the contraction to fused multiply-adds, which Rust never does). `tests/unit`
+synthesizes the test signals of Tech 3341 (cases 1 to 6, 9, 10, 12, 13, 15 to 23)
+and Tech 3342 (cases 1 to 4).
+
 ## How it was checked
 
 - the 306 hand-written commands of the faust-rs snapshot test, run through both
@@ -157,6 +183,7 @@ renders 2.5 times (that voice) to eight times (a small filter) slower, so a
 | `train` | the descent, the grid, the finite differences |
 | `eval` | `--eval` |
 | `analysis` | comparison, spectrum, descriptors, frequency response, timing: no DSP |
+| `bs1770` | BS.1770 loudness, loudness range and true peak: no DSP |
 | `audio` | `.wav`, `.npy`, raw samples |
 | `text`, `json` | how a number and a document are written |
 | `mode_*.cpp` | one mode each |

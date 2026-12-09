@@ -89,10 +89,13 @@ double thdDb(const std::vector<double>& samples, double sampleRate, double f0);
 
 // ---------------------------------------------------------------- --describe
 
-// The parameters every descriptor shares.
+// The parameters the descriptors share.
 struct DescribeSettings {
     double hopSeconds = 0.01;  // envelope frame, --describe-hop
     size_t fft        = 2048;  // transform length of centroid, --describe-fft
+    // The BS.1770 weight of each output, --lufs-weights; absent is 1 for each of 1 to 3
+    // outputs.
+    Optional<std::vector<double>> weights;
 };
 
 // A stretch of the window, in seconds from its first frame.
@@ -103,9 +106,24 @@ struct DescribeRange {
     std::string               text() const;
 };
 
-// One descriptor of --describe.
+// One descriptor of --describe. loudness is not BS.1770 loudness: it is unweighted and
+// reads the mid. The kinds from Lufs on are, and are defined in bs1770.h: they read every
+// output, K-weighted from the window's first frame, summed with --lufs-weights.
 struct Descriptor {
-    enum class Kind { Loudness, Attack, Decay, Sustain, Centroid, Width };
+    enum class Kind {
+        Loudness,
+        Attack,
+        Decay,
+        Sustain,
+        Centroid,
+        Width,
+        Lufs,           // integrated loudness, LUFS; -inf when no block passes the gates
+        LufsMomentary,  // largest 400 ms loudness at any frame, LUFS
+        LufsShort,      // the same over 3 s
+        Lra,            // loudness range of EBU Tech 3342, LU
+        SamplePeak,     // largest sample of any output, dBFS
+        TruePeak        // the same oversampled, dBTP
+    };
     Kind                    kind = Kind::Loudness;
     double                  db   = 30.0;  // the fall of Decay
     Optional<DescribeRange> range;
@@ -113,6 +131,8 @@ struct Descriptor {
     // The canonical spelling, which heads the descriptor's column.
     std::string name() const;
     bool        operator==(const Descriptor& other) const;
+    // Whether --lufs-weights weights it.
+    bool        isBs1770Loudness() const;
 };
 
 // Parses --describe. checkDescriptors() refuses, before any render, what cannot be
