@@ -161,9 +161,9 @@ faustgen::~faustgen()
     fReportClock = nullptr;
     
     // Stop audio work before removing the instance
-    fDSPfactory->lock_audio();
+    lock_audio();
     free_dsp();
-    fDSPfactory->unlock_audio();
+    unlock_audio();
     
     if (fEditor) {
         object_free(fEditor);
@@ -180,7 +180,7 @@ faustgen::~faustgen()
 // Fill the Max assist strings for inlets/outlets
 void faustgen::assist(void* b, long msg, long a, char* dst)
 {
-    fDSPfactory->lock_audio();
+    lock_audio();
     fDSPfactory->lock_ui();
     {
         if (m_is_mc) {
@@ -218,7 +218,7 @@ void faustgen::assist(void* b, long msg, long a, char* dst)
         }
     }
     fDSPfactory->unlock_ui();
-    fDSPfactory->unlock_audio();
+    unlock_audio();
 }
 
 // Release DSP, UI, MIDI, and OSC resources
@@ -413,7 +413,7 @@ void faustgen::polyphony(long inlet, t_symbol* s, long ac, t_atom* av)
         post("polyphony requires a long argument (voices)");
     } else {
         
-        fDSPfactory->lock_audio();
+        lock_audio();
         fDSPfactory->lock_ui();
         {
             free_dsp();
@@ -434,7 +434,7 @@ void faustgen::polyphony(long inlet, t_symbol* s, long ac, t_atom* av)
             fReported.clear();
         }
         fDSPfactory->unlock_ui();
-        fDSPfactory->unlock_audio();
+        unlock_audio();
         
         // Mono and polyphonic voices are not the same wasm (internal or external memory)
         announce_dsp();
@@ -612,7 +612,7 @@ void faustgen::osc(long inlet, t_symbol* s, long ac, t_atom* av)
             return;
         }
         
-        fDSPfactory->lock_audio();
+        lock_audio();
         fDSPfactory->lock_ui();
         {
             // OSCUI participates in GUI's process-wide registry and owns a
@@ -657,7 +657,7 @@ void faustgen::osc(long inlet, t_symbol* s, long ac, t_atom* av)
             post(fOSCUI->getInfos().c_str());
         }
         fDSPfactory->unlock_ui();
-        fDSPfactory->unlock_audio();
+        unlock_audio();
     } else {
         post("Should be : osc 'IP inport outport xmit(0|1|2) bundle(0|1)'");
     }
@@ -837,8 +837,9 @@ inline void faustgen::perform(int vs, t_sample** inputs, long numins, t_sample**
         memset(outputs[chan], 0, sizeof(t_sample) * vs);
     }
     
-    // Possibly compute DSP
-    if (!fMute && fDSPfactory->try_lock_audio()) {
+    // Possibly compute DSP: the mutex of this object only, as the other objects of the factory
+    // may compute at the same time on other threads (poly~ @parallel 1)
+    if (!fMute && fAudioMutex.try_lock()) {
         // Has to be tested again when the lock has been taken...
         if (fDSP) {
             if (m_is_mc) {
@@ -868,7 +869,7 @@ inline void faustgen::perform(int vs, t_sample** inputs, long numins, t_sample**
                 }
             }
         }
-        fDSPfactory->unlock_audio();
+        unlock_audio();
     }
 }
 
@@ -966,7 +967,7 @@ void faustgen::init_controllers()
 // Create and initialize a new DSP instance, wiring up audio and UI
 void faustgen::create_dsp(bool init)
 {
-    fDSPfactory->lock_audio();
+    lock_audio();
     fDSPfactory->lock_ui();
     {
         fDSP = fDSPfactory->create_dsp_aux();
@@ -1007,7 +1008,7 @@ void faustgen::create_dsp(bool init)
         fReported.clear();
     }
     fDSPfactory->unlock_ui();
-    fDSPfactory->unlock_audio();
+    unlock_audio();
     
     // Outside the locks: the wasm compilation must not hold the audio back
     announce_dsp();

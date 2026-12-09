@@ -286,7 +286,11 @@ void faustgen_factory::free_bitcode()
 // Free all DSP instances and delete the current DSP factory
 void faustgen_factory::free_dsp_factory()
 {
-    lock_audio();
+    // No object may compute while the factory goes: all their audio mutexes, then the UI one,
+    // in the order of every other user (an object's audio, then the UI)
+    for (const auto& it : fInstances) {
+        it->lock_audio();
+    }
     lock_ui();
     {
         // Free all instances
@@ -303,7 +307,9 @@ void faustgen_factory::free_dsp_factory()
     // The diagram drawn for this DSP, if any, is drawn again when asked
     fSVGReady = false;
     unlock_ui();
-    unlock_audio();
+    for (const auto& it : fInstances) {
+        it->unlock_audio();
+    }
 }
 
 // Recreate an LLVM/Interp factory from cached bitcode

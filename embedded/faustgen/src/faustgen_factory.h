@@ -149,7 +149,6 @@ class faustgen_factory {
         std::string fName;              // Name of the DSP group
         std::string fJSON;              // JSON
         
-        std::recursive_mutex fAudioMutex;    // Mutex to protect RT audio thread when recompiling DSP
         std::recursive_mutex fUIMutex;       // Mutex to protect UI thread when recompiling DSP
     
         std::vector<std::string> fCompileOptions;   // Faust compiler options
@@ -333,16 +332,8 @@ class faustgen_factory {
         // WARNING: remove_instance may delete the factory when the last client goes away.
         // Callers must not dereference the factory pointer after invoking it.
     
-        // Mutex between the audio thread and the DSP creation thread
-        // Attempt to grab the audio mutex without blocking
-        bool try_lock_audio() { return fAudioMutex.try_lock(); }
-        
-        // Block until the audio mutex is acquired
-        void lock_audio() { fAudioMutex.lock(); }
-        
-        // Release the audio mutex
-        void unlock_audio() { fAudioMutex.unlock(); }
-    
+        // The audio mutexes belong to the objects (faustgen::fAudioMutex)
+
         // Mutex between the UI thread and the DSP creation thread
         // Block until the UI mutex is acquired
         void lock_ui() { fUIMutex.lock(); }

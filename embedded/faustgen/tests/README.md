@@ -457,6 +457,30 @@ with the current inputs and outputs, the failure is reported, and an instance
 asked later (polyphony) is silent without voices; the committed code crashes on
 this case.
 
+### FG-021 — Vectors of zeros from named objects in `poly~ @parallel 1`
+
+**Symptom.** Four voices of a `poly~ @parallel 1`, each holding a `faustgen~`
+of the same name that outputs 0.25: 60 to 78 of 172 vectors of their sum were
+wrong, down to 0.25 instead of 1. Unnamed objects, or `@parallel 0`, were right.
+
+**Cause.** Objects of the same name share one factory, and `perform` took the
+factory's audio mutex with `try_lock`, outputting zeros when it failed. With
+`@parallel 1` the voices compute on several threads at once: all but one failed.
+
+**Risk.** Wrong audio, silently, in any polyphonic patch of named objects.
+
+**Verified fix.** The audio mutex belongs to each object (`faustgen::fAudioMutex`),
+as it did in effect for unnamed objects, each with its own factory: `perform` and
+the changes of an object's DSP take that object's mutex only. The factory is
+replaced only once the DSPs of all its objects are freed, by `free_dsp_factory`,
+which locks the audio mutex of every object, then the UI mutex (the order of
+every other user), so no object computes while the factory goes.
+
+**Test.** `test_faustgen_runtime.py`: four objects sharing a factory, each
+computing on its own thread, are never silenced (with a mutex shared through
+the factory, the same test fails); `free_dsp_factory` holds the audio mutex of
+every object while the factory is deleted, and releases them all.
+
 ## Important regressions covered
 
 The following behaviors did not all require a new fix, but they are explicitly

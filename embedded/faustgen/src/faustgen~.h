@@ -92,6 +92,13 @@ class faustgen : public MspCpp5<faustgen> {
         std::string fWasmFolder;        // Where 'wasm' writes the DSP compiled for the phones, or empty
         int fVoices = 0;                // Voices of fDSP, 0 for a mono DSP
         static t_jrgba gDefaultColor;   // Color of the object to be used when restoring default color
+
+        // Mutex between this object's audio thread and the threads that change its DSP. It belongs
+        // to the object, not to the factory: the objects sharing a factory compute at the same time
+        // in poly~ @parallel 1, each on its own thread. A recompilation locks them all (free_dsp_factory).
+        std::recursive_mutex fAudioMutex;
+        void lock_audio() { fAudioMutex.lock(); }
+        void unlock_audio() { fAudioMutex.unlock(); }
         
         // Display the full DSP source text in a Max window
         void display_dsp_source();

@@ -3,7 +3,7 @@
 import tempfile
 import unittest
 
-from cpp_test_support import FAUSTGEN_SOURCE, compile_and_run, definitions
+from cpp_test_support import FACTORY_SOURCE, FAUSTGEN_SOURCE, compile_and_run, definition, definitions
 
 
 STUBS = r'''
@@ -13,10 +13,14 @@ STUBS = r'''
 #include <cstdarg>
 #include <cstring>
 #include <iostream>
+#include <atomic>
+#include <functional>
 #include <map>
 #include <mutex>
+#include <set>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 using namespace std;
 
@@ -158,20 +162,27 @@ struct max_midi {
     }
 };
 
+struct dsp_factory {};
+struct llvm_dsp_factory : dsp_factory {};
+int deleted_factories = 0;
+function<void()> on_factory_delete;
+void deleteDSPFactory(llvm_dsp_factory* factory) {
+    if (on_factory_delete) on_factory_delete();
+    ++deleted_factories;
+    delete factory;
+}
+
+class faustgen;
 struct faustgen_factory {
-    recursive_mutex audio_mutex;
     recursive_mutex ui_mutex;
-    bool audio_available = true;
-    int audio_unlocks = 0;
     int ui_locks = 0;
     int ui_unlocks = 0;
-    bool try_lock_audio() {
-        return audio_available && audio_mutex.try_lock();
-    }
-    void unlock_audio() { ++audio_unlocks; audio_mutex.unlock(); }
-    void lock_audio() { audio_mutex.lock(); }
+    set<faustgen*> fInstances;
+    dsp_factory* fDSPfactory = nullptr;
+    bool fSVGReady = true;
     void lock_ui() { ++ui_locks; ui_mutex.lock(); }
     void unlock_ui() { ++ui_unlocks; ui_mutex.unlock(); }
+    void free_dsp_factory();
 };
 
 class faustgen {
@@ -189,6 +200,17 @@ public:
     bool m_is_mc = false;
     int output_dumps = 0;
 
+    struct audio_mutex {
+        recursive_mutex mutex;
+        bool available = true;  // false: as if another thread held it
+        int unlocks = 0;
+        bool try_lock() { return available && mutex.try_lock(); }
+        void lock() { mutex.lock(); }
+        void unlock() { ++unlocks; mutex.unlock(); }
+    } fAudioMutex;
+    void lock_audio() { fAudioMutex.lock(); }
+    void unlock_audio() { fAudioMutex.unlock(); }
+
     void anything(long, t_symbol*, long, t_atom*);
     void osc(long, t_symbol*, long, t_atom*);
     void midievent(long, t_symbol*, long, t_atom*);
@@ -202,6 +224,15 @@ public:
 
 
 CASES = r'''
+// Whether another thread finds the object's audio mutex taken
+static bool audio_held(faustgen& object) {
+    bool held = false;
+    thread([&] {
+        if (object.fAudioMutex.mutex.try_lock()) object.fAudioMutex.mutex.unlock(); else held = true;
+    }).join();
+    return held;
+}
+
 static t_atom make_long(long value) {
     t_atom atom; atom.a_type = A_LONG; atom.a_w.w_long = value; return atom;
 }
@@ -288,7 +319,7 @@ int main() {
     double output_b[] = {9, 9, 9, 9};
     double* inputs[] = {input_data};
     double* outputs[] = {output_a, output_b};
-    int unlocks_before_audio = factory.audio_unlocks;
+    int unlocks_before_audio = object.fAudioMutex.unlocks;
 
     object.mute(0, 1);
     object.perform(4, inputs, 1, outputs, 2);
@@ -297,19 +328,19 @@ int main() {
     assert(object.fDSP->computes == 0);
 
     object.mute(0, 0);
-    factory.audio_available = false;
+    object.fAudioMutex.available = false;
     fill(output_a, output_a + 4, 9);
     object.perform(4, inputs, 1, outputs, 2);
     assert(all_of(output_a, output_a + 4, [](double x) { return x == 0; }));
     assert(object.fDSP->computes == 0);
 
-    factory.audio_available = true;
+    object.fAudioMutex.available = true;
     object.perform(4, inputs, 1, outputs, 2);
     assert((vector<double>(output_a, output_a + 4) == vector<double>{2, 4, 6, 8}));
     assert(all_of(output_b, output_b + 4, [](double x) { return x == 42; }));
     assert(object.fDSP->computes == 1);
     assert(object.output_dumps == 1 && GUI::updates == 1);
-    assert(factory.audio_unlocks == unlocks_before_audio + 1);
+    assert(object.fAudioMutex.unlocks == unlocks_before_audio + 1);
 
     // With 'report', bargraphs come from the report clock, not every block.
     object.fReportPeriod = 30;
@@ -345,7 +376,50 @@ int main() {
     auto ui_pos = find(destruction_order.begin(), destruction_order.end(), "dsp-ui");
     assert(adapter_pos < dsp_pos && dsp_pos < midi_pos && midi_pos < osc_pos && osc_pos < ui_pos);
 
-    cout << "parameters, OSC, MIDI, audio, MC adapter, and teardown: OK\n";
+    // Objects sharing a factory compute at the same time, each on its own thread
+    // (poly~ @parallel 1): none of them is silenced by the others.
+    {
+        faustgen_factory shared;
+        const int voices = 4;
+        vector<faustgen> objects(voices);
+        for (auto& voice : objects) {
+            voice.fDSPfactory = &shared;
+            voice.fDSP = new dsp(1, 1);
+            voice.fReportPeriod = 30;
+            shared.fInstances.insert(&voice);
+        }
+        atomic<int> silenced{0};
+        vector<thread> threads;
+        for (int v = 0; v < voices; ++v) {
+            threads.emplace_back([&, v] {
+                double in[64], out[64];
+                fill(in, in + 64, 0.125);
+                double* ins[] = {in};
+                double* outs[] = {out};
+                for (int block = 0; block < 20000; ++block) {
+                    objects[v].perform(64, ins, 1, outs, 1);
+                    if (out[10] != 0.25) ++silenced;
+                }
+            });
+        }
+        for (auto& voice_thread : threads) voice_thread.join();
+        assert(silenced == 0);
+
+        // A recompilation holds the audio mutex of every object while the factory goes,
+        // and releases them all.
+        shared.fDSPfactory = new llvm_dsp_factory();
+        on_factory_delete = [&] {
+            for (auto& voice : objects) assert(audio_held(voice) && !voice.fDSP);
+        };
+        int ui_unlocks_before = shared.ui_unlocks;
+        shared.free_dsp_factory();
+        on_factory_delete = nullptr;
+        assert(deleted_factories == 1 && !shared.fDSPfactory && !shared.fSVGReady);
+        assert(shared.ui_unlocks == ui_unlocks_before + 1 && shared.ui_locks == shared.ui_unlocks);
+        for (auto& voice : objects) assert(!audio_held(voice));
+    }
+
+    cout << "parameters, OSC, MIDI, audio, parallel objects, MC adapter, and teardown: OK\n";
 }
 '''
 
@@ -365,8 +439,9 @@ class FaustgenRuntimeTest(unittest.TestCase):
                 "long faustgen::multichanneloutputs",
             ),
         )
+        methods += "\n\n" + definition(FACTORY_SOURCE.read_text(), "void faustgen_factory::free_dsp_factory")
         with tempfile.TemporaryDirectory(prefix="faustgen-runtime-") as temporary:
-            compile_and_run(STUBS + methods + CASES, temporary, "faustgen-runtime")
+            compile_and_run(STUBS + methods + CASES, temporary, "faustgen-runtime", ("-pthread",))
 
 
 if __name__ == "__main__":
