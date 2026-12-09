@@ -27,7 +27,7 @@ template <typename REAL>
 static void test(const char* type, bool extended)
 {
     const REAL inf = std::numeric_limits<REAL>::infinity();
-    const REAL max = std::numeric_limits<REAL>::max();
+    const REAL max = (std::numeric_limits<REAL>::max)();
     std::string what = std::string(type) + (extended ? " extended" : "") + " : ";
 
     JSONUIReal<REAL> ui;

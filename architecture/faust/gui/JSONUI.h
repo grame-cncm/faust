@@ -221,16 +221,18 @@ class FAUST_API JSONUIReal : public PathBuilder, public Meta, public UIReal<REAL
         // JSON has no literal for the infinities nor for NaN, and a reader stops on "inf" or
         // "nan". An infinite value (in single precision, a bound beyond the range of float) is
         // written as the largest finite value of its sign, which reads back as a number of the
-        // same type ; a NaN, which the compiler refuses as a constant, as 0
+        // same type ; a NaN, which the compiler refuses as a constant, as 0.
+        // (std::numeric_limits<T>::max)() and (std::min) are parenthesized : <windows.h>, when
+        // included before this file without NOMINMAX, defines max and min as macros.
         template <typename T>
         static T finiteAs(T v)
         {
             if (v != v) {
                 return T(0);
-            } else if (v > std::numeric_limits<T>::max()) {
-                return std::numeric_limits<T>::max();
-            } else if (v < -std::numeric_limits<T>::max()) {
-                return -std::numeric_limits<T>::max();
+            } else if (v > (std::numeric_limits<T>::max)()) {
+                return (std::numeric_limits<T>::max)();
+            } else if (v < -(std::numeric_limits<T>::max)()) {
+                return -(std::numeric_limits<T>::max)();
             } else {
                 return v;
             }
@@ -256,7 +258,7 @@ class FAUST_API JSONUIReal : public PathBuilder, public Meta, public UIReal<REAL
             }
             std::string s;
             const int max_digits = std::numeric_limits<REAL>::max_digits10;
-            for (int p = std::min(6, max_digits); p <= max_digits; p++) {
+            for (int p = (std::min)(6, max_digits); p <= max_digits; p++) {
                 std::ostringstream os;
                 os.imbue(std::locale::classic());
                 os << std::setprecision(p) << v;

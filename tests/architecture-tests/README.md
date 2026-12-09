@@ -49,3 +49,9 @@ precision, any bound beyond the range of float) are written by `JSONUIReal`
 in float and double, plain and extended, and read back with `parseJson`: the
 bounds must be finite and extreme (exactly `-max` and `max` in the extended
 JSON), the finite values unchanged.
+
+Each case is also compiled after the `min` and `max` macros that `<windows.h>`
+defines without `NOMINMAX` (`windows-minmax.h`, forced with `-include`): the
+Max SDK includes it before `JSONUI.h` in faustgen~, whose Windows build broke
+on `std::min(...)` and `std::numeric_limits<T>::max()`. The header writes
+`(std::min)(...)` and `(std::numeric_limits<T>::max)()`.
