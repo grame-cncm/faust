@@ -7,6 +7,13 @@ http://www.grame.fr
 Copyright GRAME (c) 2012-2026
 
 ----------------------------------------------------
+Version 1.90 - 09/12/2026
+
+- compute every voice of a poly~ @parallel 1 whose faustgen~ objects have the same name: the objects
+  sharing a factory shared its audio mutex too, and a voice computed while another held it output a
+  vector of zeros. Each object now has its own audio mutex; a recompilation locks them all.
+
+----------------------------------------------------
 Version 1.89 - 07/12/2026
 
 - keep in the cache the code of a source that declares library paths missing on this machine (a

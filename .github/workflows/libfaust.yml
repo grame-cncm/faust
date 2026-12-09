@@ -2,7 +2,7 @@ name: libfaust
 
 env:
   FAUST_VERSION: 2.96.1
-  FAUSTGEN_VERSION: "1.89"
+  FAUSTGEN_VERSION: "1.90"
   CMAKE_OSX_DEPLOYMENT_TARGET: "10.15"
   # The LLVM version is chosen in .github/llvm/release.env: every job builds
   # with the package of that release (see build-llvm.yml and

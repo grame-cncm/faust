@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.6.0)
 project (faustgen)
-set (VERSION "1.89")
+set (VERSION "1.90")
 
 set(ROOT ${CMAKE_CURRENT_SOURCE_DIR})
 
