@@ -43,6 +43,11 @@ class TanPrim : public xtendedCodegen {
     {
         num n;
         if (isNum(args[0], n)) {
+            // the exact value at the angles k*pi/4 that have one, the library function elsewhere
+            double v;
+            if (exactTan(double(n), v)) {
+                return tree(v);
+            }
             return tree(tan(double(n)));
         } else {
             return tree(symbol(), args[0]);

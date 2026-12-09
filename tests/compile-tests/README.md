@@ -19,7 +19,7 @@ FAUST=<binary>` runs those that need only faust and a C/C++ compiler
 `family-writable`, `filter-gain`, `hoist-negation`,
 `mapp-remainders`, `multiplicative-algebra`, `phase-decisions`,
 `infinite-coefficients`, `integer-pow`, `defined-integer-operations`, `power-nature`,
-`svg-inner-process`, `svg-root-name`) ;
+`svg-inner-process`, `svg-root-name`, `trig-special-angles`) ;
 `make check-scripts-all` runs every one, the others needing Java, Julia,
 Cargo, Node, the Xilinx `ap_fixed.h` header or the static libfaust of the build
 (`SCRIPT_ARGS` passes their paths). One verdict per script ; the target fails when one script fails.
@@ -129,6 +129,19 @@ terms keeps its symbols, its coefficient dropped and not divided out) :
 
 ```sh
 python3 tests/compile-tests/infinite-coefficients.py --faust build/bin/faust
+```
+
+### Sine, cosine and tangent of a special angle
+
+`trig-special-angles.py` folds sin, cos and tan of 22 constant angles : at
+a multiple of pi/6 (sin, cos) or pi/4 (tan) written from `ma.PI`, the
+constant in the code must be the exact value when it is representable (0,
++-1/2, +-1, a zero being +0) ; an angle only close to a special one
+(`sin(0.000005)`), or one without a representable value (pi/3 for sin, the
+pole pi/2 for tan), keeps the library value :
+
+```sh
+python3 tests/compile-tests/trig-special-angles.py --faust build/bin/faust
 ```
 
 ### Files excluded from tests

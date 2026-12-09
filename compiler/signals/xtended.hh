@@ -22,6 +22,7 @@
 #ifndef __XTENDED__
 #define __XTENDED__
 
+#include <cfloat>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -76,11 +77,117 @@ class xtended : public virtual Garbageable {
     }  ///< generally false, but true for binary op # such that #(x) == _#x
 };
 
-// True if two floating point numbers are close enough to be considered identical.
-// It is used to recognize PI/n and 0 in some symbolic simplifications.
-inline bool comparable(double x, double y)
+// The angles k*pi/m whose sine, cosine or tangent is exact (0, +-1/2, +-1), recognized when a
+// constant is folded. A constant written from ma.PI or M_PI by a few correctly rounded operations
+// (2*ma.PI*k/n...) lies within a few ulps of k*pi/m : the test is relative to x, so an angle that
+// is only small (0.000005) is never taken for 0. Returns k when x is such an angle ; false for 0
+// (the function of 0 is exact already), for a non finite x, and for a multiple too large for its
+// k to be known.
+inline bool isMultipleOfPiOver(double x, int m, long long& k)
 {
-    return fabs(x - y) < 0.00001;
+    if (x == 0 || !std::isfinite(x)) {
+        return false;
+    }
+    double q = x / M_PI * m;
+    if (std::fabs(q) > 0x1p40) {
+        return false;
+    }
+    double r = std::nearbyint(q);
+    if (r == 0 || std::fabs(q - r) > 8 * DBL_EPSILON * std::fabs(q)) {
+        return false;
+    }
+    k = (long long)r;
+    return true;
+}
+
+// k modulo n, in [0, n)
+inline int positiveModulo(long long k, int n)
+{
+    return int(((k % n) + n) % n);
+}
+
+// The exact sine of x when x is a multiple of pi/6 whose sine is representable. A zero is +0.
+inline bool exactSin(double x, double& v)
+{
+    long long k;
+    if (!isMultipleOfPiOver(x, 6, k)) {
+        return false;
+    }
+    switch (positiveModulo(k, 12)) {
+        case 0:
+        case 6:
+            v = 0.0;
+            return true;
+        case 1:
+        case 5:
+            v = 0.5;
+            return true;
+        case 3:
+            v = 1.0;
+            return true;
+        case 7:
+        case 11:
+            v = -0.5;
+            return true;
+        case 9:
+            v = -1.0;
+            return true;
+        default:  // +-sqrt(3)/2 is not representable
+            return false;
+    }
+}
+
+// The exact cosine of x when x is a multiple of pi/6 whose cosine is representable. A zero is +0.
+inline bool exactCos(double x, double& v)
+{
+    long long k;
+    if (!isMultipleOfPiOver(x, 6, k)) {
+        return false;
+    }
+    switch (positiveModulo(k, 12)) {
+        case 0:
+            v = 1.0;
+            return true;
+        case 2:
+        case 10:
+            v = 0.5;
+            return true;
+        case 3:
+        case 9:
+            v = 0.0;
+            return true;
+        case 4:
+        case 8:
+            v = -0.5;
+            return true;
+        case 6:
+            v = -1.0;
+            return true;
+        default:  // +-sqrt(3)/2 is not representable
+            return false;
+    }
+}
+
+// The exact tangent of x when x is a multiple of pi/4 other than a pole. A zero is +0.
+inline bool exactTan(double x, double& v)
+{
+    long long k;
+    if (!isMultipleOfPiOver(x, 4, k)) {
+        return false;
+    }
+    switch (positiveModulo(k, 4)) {
+        case 0:
+            v = 0.0;
+            return true;
+        case 1:
+            v = 1.0;
+            return true;
+        case 3:
+            v = -1.0;
+            return true;
+        default:  // a pole, pi/2 + k*pi : left to the library function
+            return false;
+    }
 }
 
 #endif
