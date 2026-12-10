@@ -25,6 +25,7 @@
 #include <map>
 #include <sstream>
 
+#include "aterm.hh"
 #include "compatibility.hh"
 #include "exception.hh"
 #include "global.hh"
@@ -377,6 +378,54 @@ Tree simplifyCompound(Tree sig)
 
 // Implementation
 
+// the comparison with its operands exchanged : x op y is y mirror(op) x
+static int mirrorComparison(int op)
+{
+    switch (op) {
+        case kLT: return kGT;
+        case kGT: return kLT;
+        case kLE: return kGE;
+        case kGE: return kLE;
+        default: return op;  // kEQ, kNE
+    }
+}
+
+/**
+ * The rule of the threshold (LA-RACINE-DES-SOMMES-AFFINES) : a comparison of a real affine sum
+ * a * m + b with a number c is decided on the monomial, m op' t with t = (c - b) / a, when t
+ * is exactly a number of the program's precision. The comparison of the real values : it no
+ * longer depends on the rounding of a * m + b, nor on its contraction. nullptr otherwise.
+ */
+static Tree thresholdComparison(int op, Tree x, Tree y)
+{
+    if (op != kLT && op != kLE && op != kGT && op != kGE && op != kEQ && op != kNE) {
+        return nullptr;
+    }
+    if (isNum(x) == isNum(y)) {
+        return nullptr;
+    }
+    if (isNum(x)) {
+        std::swap(x, y);
+        op = mirrorComparison(op);
+    }
+    // only a sum, a difference, a product or a negation can be an affine sum other than m
+    int  o;
+    Tree u, v;
+    tvec fs;
+    if (!(isSigSum(x) || isSigProd(x, fs) || isSigNeg(x, u) ||
+          (isSigBinOp(x, &o, u, v) && (o == kAdd || o == kSub || o == kMul || o == kDiv)))) {
+        return nullptr;
+    }
+    aterm A(x);
+    Tree  m, t;
+    bool  negative;
+    if (!A.comparisonThreshold(y, m, t, negative)) {
+        return nullptr;
+    }
+    const int cmp = negative ? mirrorComparison(op) : op;
+    return sigBinOp(cmp, m, t);
+}
+
 static bool isSigBool(Tree sig)
 {
     int  opnum;
@@ -524,6 +573,11 @@ static Tree simplification(Tree sig)
             }
         }
 
+        if (!global::isOpt("FAUST_SIG_NO_NORM")) {
+            if (Tree c = thresholdComparison(opnum, t1, t2)) {
+                return c;
+            }
+        }
         return (global::isOpt("FAUST_SIG_NO_NORM") ? sig : normalizeAddTerm(sig));
     }
 

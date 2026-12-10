@@ -1,4 +1,10 @@
 # family	writing	status (same, intervals, differs)	reason
+affine-root	b-scaled.dsp	same	
+affine-root	c-reciprocal.dsp	same	
+affine-root	d-left-factor.dsp	same	
+affine-threshold	b-monomial.dsp	same	
+affine-threshold	c-mirrored.dsp	same	
+affine-threshold	d-negative.dsp	same	
 affine-weight	b-difference.dsp	same	
 affine-weight	c-distributed.dsp	same	
 biquad	b-fir-then-iir.dsp	same	

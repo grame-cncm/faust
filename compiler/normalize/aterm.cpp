@@ -27,6 +27,7 @@
 #include <map>
 
 #include "aterm.hh"
+#include "double_double.hh"
 #include "valueOrder.hh"
 #include "global.hh"
 #include "sigs-state.hh"
@@ -191,6 +192,10 @@ static std::vector<Tree> writeFirs(const std::map<Tree, mterm, NormalFormTreeLes
 
 Tree aterm::normalizedTree() const
 {
+    // a real affine sum of one monomial, of an exact root : a * (m - r)
+    if (Tree t = rootWriting()) {
+        return t;
+    }
     // Sum(t0, ..., tn) is the chain ((t0 + t1) + ...) + tn : the order of its terms is its
     // association, for the intervals as for the code. The number first, then the terms by
     // increasing order, the positive ones before the negative ones neg(t) within an order :
@@ -307,6 +312,253 @@ static bool numberOverSum(const mterm& m, Tree& sum)
 }
 
 /**
+ * The rule of the root (LA-RACINE-DES-SOMMES-AFFINES). A real affine sum a*m + b of one
+ * monomial m, a not 0, 1 or -1 and b not 0, whose root r = -b/a is exact and a number of the
+ * program's precision, is written a*(m - r) : at m = r the code computes m - r = 0 exactly,
+ * whatever the contraction of its operations, and the interval of m - r has the bound 0
+ * there. Reading still distributes a number over a sum, so that like terms gather ; the root
+ * is decided where the distribution happens, on the coefficients of the sum before their
+ * products are rounded, and again on the gathered sum when it is written.
+ */
+
+// the precisions where the rule applies : single and double
+static bool rootPrecision()
+{
+    return gGlobal->gFloatSize == 1 || gGlobal->gFloatSize == 2;
+}
+
+// x, finite, is a number of the program's precision
+static bool inProgramPrecision(double x)
+{
+    if (!std::isfinite(x)) {
+        return false;
+    }
+    return gGlobal->gFloatSize == 2 || double(static_cast<float>(x)) == x;
+}
+
+// the value of a number node, an int or a double ; real tells which
+static bool coefValue(Tree n, double& v, bool& real)
+{
+    const Node& x = n->node();
+    if (x.type() == kDoubleNode) {
+        v    = x.getDouble();
+        real = true;
+        return true;
+    }
+    if (x.type() == kIntNode) {
+        v    = double(x.getInt());
+        real = false;
+        return true;
+    }
+    return false;
+}
+
+// q = num / den exactly, a double
+static bool exactQuotient(double num, double den, double& q)
+{
+    if (den == 0.0 || !std::isfinite(num) || !std::isfinite(den)) {
+        return false;
+    }
+    q = num / den;
+    if (!std::isfinite(q)) {
+        return false;
+    }
+    const itv::DoubleDouble back = itv::ddMul({q, 0.0}, {den, 0.0});
+    return back.hi == num && back.lo == 0.0;
+}
+
+// s = x + y exactly, a double
+static bool exactSum(double x, double y, double& s)
+{
+    const itv::DoubleDouble r = itv::ddAdd({x, 0.0}, {y, 0.0});
+    s                         = r.hi;
+    return std::isfinite(r.hi) && r.lo == 0.0;
+}
+
+/**
+ * The sum is a * m + b : one term a with factors, and at most one number b (nullptr when
+ * there is none) ; msig is the signature of the monomial m
+ */
+bool aterm::affineTerms(const mterm*& a, const mterm*& b, Tree& msig) const
+{
+    a = nullptr;
+    b = nullptr;
+    for (const auto& p : fSig2MTerms) {
+        if (!p.second.isNotZero()) {
+            continue;
+        }
+        if (p.second.factors().empty()) {
+            if (b) return false;
+            b = &p.second;
+        } else {
+            if (a) return false;
+            a    = &p.second;
+            msig = p.first;
+        }
+    }
+    return a != nullptr;
+}
+
+/**
+ * The root r = -b/a of the sum a * m + b, b not 0, decided exactly on coefficients that are
+ * numbers as the program wrote them (no error term) : r is then a number of the program's
+ * precision exactly when the rule writes it
+ */
+bool aterm::exactRoot(Tree& msig, double& r) const
+{
+    const mterm *a, *b;
+    if (!rootPrecision() || !affineTerms(a, b, msig) || !b) {
+        return false;
+    }
+    double av, bv;
+    bool   ar, br;
+    if (!coefValue(a->coefficient(), av, ar) || !coefValue(b->coefficient(), bv, br)) {
+        return false;
+    }
+    if (a->coefLo() != 0.0 || b->coefLo() != 0.0 || av == 0.0 || bv == 0.0) {
+        return false;
+    }
+    return exactQuotient(-bv, av, r) && inProgramPrecision(r);
+}
+
+/**
+ * m, added to or subtracted from the sum, changes the roots : a number changes the number of
+ * every affine sum, a term of a monomial changes the coefficient of that monomial
+ */
+void aterm::forgetRoots(const mterm& m)
+{
+    if (fRoots.empty() || !m.isNotZero()) {
+        return;
+    }
+    if (m.factors().empty()) {
+        fRoots.clear();
+    } else {
+        Tree sig = m.signatureTree();
+        fRoots.erase(sig);
+    }
+}
+
+/**
+ * The writing a * (m - r) of the sum a * m + b when it is a real affine sum of one monomial
+ * whose root r is exact, nullptr otherwise. The root is the one decided at the distribution,
+ * when the products of the sum still give it (within the error of their double-double
+ * computation), or the one of the gathered sum, decided exactly on its coefficients. The
+ * coefficient a is rounded once, as every written coefficient ; r is a number of the
+ * program's precision. The inner sum is written as every sum, its number first : (-r + m).
+ */
+Tree aterm::rootWriting() const
+{
+    const mterm *a, *b;
+    Tree         msig;
+    if (!rootPrecision() || !affineTerms(a, b, msig) || !b) {
+        return nullptr;
+    }
+    double av, bv;
+    bool   ar, br;
+    if (!coefValue(a->coefficient(), av, ar) || !coefValue(b->coefficient(), bv, br)) {
+        return nullptr;
+    }
+    // a real coefficient : an integer product a * m wraps, a * (m - r) would not
+    if (!ar || bv == 0.0 || av == 0.0 || ((av == 1.0 || av == -1.0) && a->coefLo() == 0.0)) {
+        return nullptr;
+    }
+    double r     = 0.0;
+    bool   found = false;
+    if (auto it = fRoots.find(msig); it != fRoots.end()) {
+        // the products a and b of the distribution, each within an error of about 2^-104 of
+        // its value : a * r + b is then within about 2^-102 of b
+        const itv::DoubleDouble ad{av, a->coefLo()}, bd{bv, b->coefLo()};
+        const itv::DoubleDouble e = itv::ddAdd(itv::ddMul(ad, {it->second, 0.0}), bd);
+        if (std::fabs(e.hi) <= std::ldexp(std::fabs(bv), -96)) {
+            r     = it->second;
+            found = true;
+        }
+    }
+    if (!found) {
+        Tree sig;
+        found = exactRoot(sig, r);
+    }
+    if (!found) {
+        return nullptr;
+    }
+    // the inner sum -r + m : the monomial with the coefficient 1, and the number -r
+    aterm inner;
+    mterm minusR(-r);
+    inner += minusR;
+    mterm unit = a->symbols();
+    inner += unit;
+    Tree s = inner.normalizedTree();
+    // a * (-r + m)
+    mterm product = a->coefficientTerm();
+    product *= s;
+    return product.normalizedTree();
+}
+
+/**
+ * The comparison a * m + b op c, c a number, read as m op' t, t = (c - b) / a, when t is
+ * exactly a number of the program's precision : op' is op when a > 0 (negative false), its
+ * mirror when a < 0 (negative true). The comparison of the real values, which no longer
+ * depends on the rounding of a * m + b. A sum written a * (m - r) gives t = r + c / a. Not
+ * for an integer sum (a and b integers), whose computation wraps.
+ */
+bool aterm::comparisonThreshold(Tree c, Tree& m, Tree& t, bool& negative) const
+{
+    const mterm *a, *b;
+    Tree         msig;
+    if (!rootPrecision() || !affineTerms(a, b, msig)) {
+        return false;
+    }
+    double av, bv = 0.0, cv;
+    bool   ar, br = false, cr;
+    if (!coefValue(a->coefficient(), av, ar) || !coefValue(c, cv, cr)) {
+        return false;
+    }
+    if (b && !coefValue(b->coefficient(), bv, br)) {
+        return false;
+    }
+    if (!(ar || br) || av == 0.0 || !std::isfinite(cv)) {
+        return false;
+    }
+    if (av == 1.0 && a->coefLo() == 0.0 && !b) {
+        return false;  // already m op c
+    }
+    double tv;
+    bool   found = false;
+    if (auto it = fRoots.find(msig); it != fRoots.end() && b) {
+        // the sum a * (m - r) : t = r + c / a
+        const double            r = it->second;
+        const itv::DoubleDouble ad{av, a->coefLo()}, bd{bv, b->coefLo()};
+        const itv::DoubleDouble e = itv::ddAdd(itv::ddMul(ad, {r, 0.0}), bd);
+        if (std::fabs(e.hi) <= std::ldexp(std::fabs(bv), -96)) {
+            double q;
+            if (cv == 0.0) {
+                tv    = r;
+                found = true;
+            } else if (a->coefLo() == 0.0 && exactQuotient(cv, av, q) && exactSum(r, q, tv)) {
+                found = true;
+            }
+        }
+    }
+    if (!found) {
+        if (a->coefLo() != 0.0 || (b && b->coefLo() != 0.0)) {
+            return false;
+        }
+        double num;
+        if (!exactSum(cv, -bv, num) || !exactQuotient(num, av, tv)) {
+            return false;
+        }
+    }
+    if (!inProgramPrecision(tv)) {
+        return false;
+    }
+    negative   = av < 0.0;
+    mterm unit = a->symbols();
+    m          = unit.normalizedTree();
+    t          = tree(tv);
+    return true;
+}
+
+/**
  * Add in place an additive expression tree. Go down recursively looking
  * for additions and substractions
  */
@@ -386,16 +638,38 @@ const aterm& aterm::operator+=(const mterm& m)
 #endif
     Tree sum;
     if (numberOverSum(m, sum)) {
-        // a number times a sum : the number is distributed, it duplicates no symbol
-        Tree  k = m.coefficient();
-        aterm inner(sum);
+        // a number times a sum : the number is distributed, it duplicates no symbol. When
+        // the sum is affine, of an exact root r, its products keep that root : it is noted
+        // for the writing (rootWriting), unless the monomial was already there with another
+        // root, or without one
+        Tree   k = m.coefficient();
+        aterm  inner(sum);
+        Tree   msig;
+        double r;
+        bool   root = inner.exactRoot(msig, r);
+        if (root) {
+            auto it  = fSig2MTerms.find(msig);
+            bool had = (it != fSig2MTerms.end()) && it->second.isNotZero();
+            if (had) {
+                auto rt = fRoots.find(msig);
+                root    = (rt != fRoots.end()) && rt->second == r;
+            }
+        }
+        bool real = true;
         for (const auto& q : inner.fSig2MTerms) {
             mterm kq = q.second;
             kq *= k;
+            real = real && (!kq.isNotZero() || kq.coefficient()->node().type() == kDoubleNode);
             *this += kq;
+        }
+        if (root && real) {
+            fRoots[msig] = r;
+        } else if (root) {
+            fRoots.erase(msig);
         }
         return *this;
     }
+    forgetRoots(m);
     Tree signature = m.signatureTree();
 #ifdef TRACE
     cerr << "signature " << *signature << endl;
@@ -420,6 +694,7 @@ const aterm& aterm::operator-=(const mterm& m)
     if (Tree sum; numberOverSum(m, sum)) {
         return *this += m * mterm(-1);  // the distribution of operator+=
     }
+    forgetRoots(m);
     Tree sig = m.signatureTree();
     // cerr << "signature " << *sig << endl;
     SM::const_iterator p = fSig2MTerms.find(sig);
@@ -815,6 +1090,17 @@ void aterm::extractRemainders()
  * normal form, c being t1 or the Sum(t1, ..., tn) of the same terms in the same order
  * (the writing of t1 + ... + tn by the normal form)
  */
+/**
+ * c = 1 - w, as the normal form writes it, not a number
+ */
+static bool writtenComplement(Tree w, Tree& c)
+{
+    aterm complement(sigReal(1.0));
+    complement -= w;
+    c = complement.normalizedTree();
+    return !isNum(c);
+}
+
 static bool complementOf(Tree w, Tree& c)
 {
     int  op;
@@ -841,10 +1127,7 @@ static bool complementOf(Tree w, Tree& c)
     }
     // a sum with a number, the distributed writing of a complement (51 - 0.25 f for
     // 1 - (0.25 f - 50)) : c is 1 - w as the normal form writes it
-    aterm complement(sigReal(1.0));
-    complement -= w;
-    c = complement.normalizedTree();
-    return !isNum(c);
+    return writtenComplement(w, c);
 }
 
 /**
@@ -1103,11 +1386,37 @@ void aterm::extractMixes()
         Tree  k1 = nullptr, k2 = nullptr, c = nullptr;
         mterm q1, q2;
         for (const auto& p1 : fSig2MTerms) {
+            // the weights of the term : its factors, and, for a factor written around its
+            // root, a * (m - r), the factor with the coefficient of the term (k * (m - r) is
+            // the weight a * m + b of the distributed writing)
+            struct Weight {
+                Tree  w;
+                mterm divisor;
+                bool  scaled;
+            };
+            std::vector<Weight> weights;
             for (Tree f : p1.second.unitFactors()) {
+                const mterm mf(f);
+                weights.push_back({f, mf, false});
+            }
+            if (!isOne(p1.second.coefficient())) {
+                for (Tree f : p1.second.unitFactors()) {
+                    tvec fs;
+                    if (isSigSum(f, fs) && fs.size() == 2 && isNum(fs[0])) {
+                        mterm wm = p1.second.coefficientTerm();
+                        wm *= f;
+                        Tree wt = wm.normalizedTree();
+                        weights.push_back({wt, wm, true});
+                    }
+                }
+            }
+            for (const Weight& wg : weights) {
+                Tree         f  = wg.w;
+                const mterm& mf = wg.divisor;
                 // c : what f complements, a divisor of the other term (a product or a
                 // ratio as well : the mterm of 44.1/SR is 44.1 * SR^-1)
                 Tree x;
-                if (!complementOf(f, x)) {
+                if (!(wg.scaled ? writtenComplement(f, x) : complementOf(f, x))) {
                     continue;
                 }
                 const mterm mx(x);
@@ -1118,7 +1427,7 @@ void aterm::extractMixes()
                     if (p2.first == p1.first || !p2.second.hasDivisorUpToReciprocals(mx)) {
                         continue;
                     }
-                    const mterm r1 = p1.second / mterm(f);
+                    const mterm r1 = p1.second / mf;
                     const mterm r2 = p2.second / mx;
                     if (isZero(subNums(r1.coefficient(), r2.coefficient()))) {
                         k1 = p1.first, k2 = p2.first, c = x, q1 = r1, q2 = r2;

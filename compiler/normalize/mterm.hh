@@ -69,6 +69,8 @@ class mterm : public virtual Garbageable {
     bool isScaledFactor(Tree& coef,
                         Tree& factor) const;  ///< true for coef*factor, one factor of power 1
     Tree coefficient() const { return fCoef; }  ///< the constant part of the term
+    double coefLo() const { return fLo; }        ///< the error of a real coefficient : it is fCoef + fLo
+    mterm coefficientTerm() const;               ///< the coefficient of this term alone, without its factors
     std::vector<Tree> unitFactors() const;       ///< the factors of power 1
     bool tptFactors(Tree& g, Tree& d) const;     ///< g and d = g + 1, d of negative power
     bool tapOf(Tree& source, int& delay, mterm& coef) const;  ///< c * x@k, a tap of a FIR

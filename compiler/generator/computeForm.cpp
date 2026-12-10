@@ -314,6 +314,44 @@ static Tree integerPower(Tree x, Tree k, Tree xo, Tree ko)
     return p;
 }
 
+/**
+ * a * (-r + m), an affine sum the normal form writes around its exact root
+ * (LA-RACINE-DES-SOMMES-AFFINES) : its coefficient a, its root r and its monomial m
+ */
+static bool rootProduct(Tree sig, double& a, double& r, Tree& m)
+{
+    tvec fs;
+    Tree k, s, x, y;
+    int  op;
+    if (isSigProd(sig, fs) && fs.size() == 2) {
+        k = fs[0];
+        s = fs[1];
+    } else if (isSigBinOp(sig, &op, x, y) && op == kMul) {
+        k = x;
+        s = y;
+    } else {
+        return false;
+    }
+    tvec   ts;
+    double n;
+    if (!isSigReal(k, &a) || !isSigSum(s, ts) || ts.size() != 2 || !isSigReal(ts[0], &n) || isNum(ts[1])) {
+        return false;
+    }
+    r = -n;
+    m = ts[1];
+    return true;
+}
+
+/// the real constant v, typed, as typedInt
+static Tree typedReal(double v)
+{
+    Tree c = sigReal(v);
+    if (!getSigType(c)) {
+        setSigType(c, makeSimpleType(kReal, kKonst, kComp, kVect, kNum, itv::interval(v, v)));
+    }
+    return c;
+}
+
 /// The translation : the operations whose code the certification decides, with their
 /// decision ; every other one rebuilt as it is
 class Translation : public TransformAlgebra {
@@ -364,6 +402,50 @@ class Translation : public TransformAlgebra {
         return IrmForm::kFromState;
     }
 
+    /**
+     * a * (-r + m) written a * m + fl(-a * r), when m cannot reach r : the certified interval of
+     * m excludes r, bounds included, and the product reaches no decision (decisionCone.hh, with
+     * the discontinuities). The code then never computes at the root, and the product and the
+     * sum may be contracted into one fused multiply-add ; its absolute error is about an ulp
+     * of a * r. The sum keeps the certified type of a * (m - r), as every rewriting that
+     * changes only a rounding ; in the cone, the writing stays the one the certification
+     * bounded. nullptr when the rule does not apply.
+     */
+    Tree redistributedRoot(Tree sig, const std::vector<XSig>& c) const
+    {
+        double a, r;
+        Tree   m;
+        if ((gGlobal->gFloatSize != 1 && gGlobal->gFloatSize != 2) || !rootProduct(sig, a, r, m) || c.size() != 2) {
+            return nullptr;
+        }
+        if (getCertifiedSigType(sig)->nature() != kReal) {
+            return nullptr;
+        }
+        const itv::interval im = getCertifiedSigType(m)->getInterval();
+        if (!im.isValid() || !(r < im.lo() || r > im.hi()) || reachesDecision(sig)) {
+            return nullptr;
+        }
+        // m as the translation wrote it : the second term of the translated sum
+        tvec ts;
+        if (!isSigSum(c[1].out, ts) || ts.size() != 2) {
+            return nullptr;
+        }
+        // -a * r rounded once to the program's precision : a and r are numbers of it, their
+        // product of floats is exact in double
+        double ar = -(a * r);
+        if (gGlobal->gFloatSize == 1) {
+            ar = double(static_cast<float>(ar));
+        }
+        Tree         b  = typedReal(ar);
+        const double l  = a * im.lo();
+        const double h  = a * im.hi();
+        Tree         am = sigProd({c[0].out, ts[1]});
+        typedNode(am, kReal, itv::interval(std::min(l, h), std::max(l, h)), {m});
+        Tree sum = sigSum({b, am});
+        setSigType(sum, getCertifiedSigType(sig));
+        return sum;
+    }
+
    public:
     explicit Translation(Tree program) : fProgram(program) {}
 
@@ -384,6 +466,9 @@ class Translation : public TransformAlgebra {
         }
         if (isSigFrac(sig, x)) {
             return o(cfFrac(c[0].out, approxRoundApplies(getCertifiedSigType(x))));
+        }
+        if (Tree r = redistributedRoot(sig, c)) {
+            return o(r);
         }
         return TransformAlgebra::combine(sig, c, ev);
     }

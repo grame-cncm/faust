@@ -229,6 +229,16 @@ mterm mterm::symbols() const
 }
 
 /**
+ * The coefficient of this term, fCoef + fLo, without its factors
+ */
+mterm mterm::coefficientTerm() const
+{
+    mterm r(*this);
+    r.fFactors.clear();
+    return r;
+}
+
+/**
  * true if mterm is strictly negative
  */
 bool mterm::isNegative() const

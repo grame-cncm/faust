@@ -44,6 +44,16 @@ class aterm : public virtual Garbageable {
     // Canonical order : the normalized sum must emit its terms in an order derived
     // from VALUES, never from node serials (construction history).
     std::map<Tree, mterm, NormalFormTreeLess> fSig2MTerms;  ///< signatures to mterms
+    // The exact roots r of the affine sums a*m + b distributed into this sum, by the signature
+    // of their monomial m : the root decided on the coefficients of the sum before the
+    // distribution, which the rounded products no longer give exactly
+    // (LA-RACINE-DES-SOMMES-AFFINES). Read only by lookup : their order makes no output.
+    std::map<Tree, double, NormalFormTreeLess> fRoots;
+
+    void forgetRoots(const mterm& m);                                  ///< m changes the sum : the roots it may change
+    bool affineTerms(const mterm*& a, const mterm*& b, Tree& msig) const;  ///< a*m + b, b possibly absent
+    bool exactRoot(Tree& msig, double& r) const;                       ///< the root of an affine sum, exactly
+    Tree rootWriting() const;                                          ///< a*(m - r) when the root r is exact
 
    public:
     aterm();        ///< create an empty aterm (equivalent to 0)
@@ -56,6 +66,7 @@ class aterm : public virtual Garbageable {
     const aterm& operator+=(const mterm& m);  ///< add in place an mterm
     const aterm& operator-=(const mterm& m);  ///< add in place an mterm
     Tree         normalizedTree() const;  ///< return the corresponding normalized expression tree
+    bool         comparisonThreshold(Tree c, Tree& m, Tree& t, bool& negative) const;  ///< a*m + b op c as m op' t
 
     std::ostream& print(std::ostream& dst) const;  ///< print a aterm m1 + m2 + m3 +...
     mterm         greatestDivisor() const;    ///< return the greatest divisor of any two mterms

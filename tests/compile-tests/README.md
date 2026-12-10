@@ -395,6 +395,20 @@ the buffers with any data : the intervals must not fold a computation by the ran
 python3 tests/compile-tests/soundfile-sample-range.py --faust build/bin/faust
 ```
 
+### An affine sum keeps its exact root
+
+`affine-root.py` compiles six programs on `(h - 20) / 230`, the sum, its square root (also
+divided by 232) and its comparisons with 0, in float and double, with the C++ contraction at
+its most and without it, and runs them at `h = 20`, the default of the slider. Each must give
+its exact value there : 0, never NaN, and the comparisons of the real values. The normal form
+writes an affine sum of an exact root around it, `0.004347826 * (-20 + h)`, and decides a
+comparison of such a sum with a number on `h`. The specification is LA-RACINE-DES-SOMMES-AFFINES
+in faust-migration.
+
+```sh
+python3 tests/compile-tests/affine-root.py --faust build/bin/faust
+```
+
 ### The sine and the cosine of one argument
 
 `inline-math-pairs.py` reads the code of twelve programs in cpp, ocpp and c.
