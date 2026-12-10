@@ -882,6 +882,37 @@ struct global {
     void        printCompilationOptions(std::stringstream& dst, bool backend = true);
     std::string printCompilationOptions1();
 
+    // The options that only some backends apply, or only under some other options. The matrix
+    // kScopedOptions (global.cpp) gives, for each one, the backends that apply it and what each
+    // generator needs besides. A generator applies such an option only when optionApplies says
+    // so, and printCompilationOptions names it only then : compile_options lists the options
+    // that shape the code, not those asked and ignored by this backend.
+    enum class ScopedOption {
+        kCallMemo,       // -mc
+        kInlineMath,     // -im
+        kSettledRegime,  // -st
+        kGuardedTemps,   // -gt
+        kFamilies,       // -fam, -fam-split
+        kLazySelect,     // -lazyselect
+        kSelectN,        // -selectn
+        kIIRTransposed,  // -iirt
+        kLoopSplit,      // -ls and its parameters
+        kStaging,        // -stage
+        kTemps,          // -temp
+        kReassoc,        // -reassoc
+        kRingPreload,    // -rp
+        kGateEquiv,      // -gatequiv
+        kMinDelay,       // -mindelay
+        kLowerSums,      // -lsum
+        kMatrixRows,     // -mxr
+        kFPGAMemThresh,  // -fpga-mem-th
+        kCount
+    };
+    // Whether this compilation applies the option : on, in a backend that applies it, under the
+    // other options its generator needs ; the generators and compile_options both ask it
+    // (global.cpp, which documents the answer and its contract)
+    bool optionApplies(ScopedOption option) const;
+
     void initTypeSizeMap();
 
     int audioSampleSize();

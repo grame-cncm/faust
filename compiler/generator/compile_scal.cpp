@@ -729,7 +729,7 @@ Tree ScalarCompiler::prepare(Tree LS)
         walk(sigs);
         return found;
     };
-    if (gGlobal->gLowerSums && !hasEnableControl(L2)) {
+    if (gGlobal->optionApplies(global::ScopedOption::kLowerSums) && !hasEnableControl(L2)) {
         // -lsum : the n-ary sums of revealSum become binary adds whose
         // shared pairs and canonical prefixes rebuild the structural
         // sharing the flattening destroyed (fdnRev : 823 -> 3056 additions
@@ -741,7 +741,7 @@ Tree ScalarCompiler::prepare(Tree LS)
             endTiming("Sum revealer (lsum standalone)");
             startTiming("Sum lowering");
             std::set<Tree> keepRows;
-            if (gGlobal->gMatrixRows) {
+            if (gGlobal->optionApplies(global::ScopedOption::kMatrixRows)) {
                 // matrix rows stay n-ary through the lowering : the -ls
                 // row-op regime consumes them whole (spec LA-FORME-MATRICE)
                 for (auto& [row, id] : revealMatrix(L2).rowOf) {
@@ -753,7 +753,7 @@ Tree ScalarCompiler::prepare(Tree LS)
         };
         callWithLargeStack(lsOnly);
     }
-    if (gGlobal->gGateEquiv) {
+    if (gGlobal->optionApplies(global::ScopedOption::kGateEquiv)) {
         // spec LA-PAIRE-CANONIQUE : the canonical form of the gated
         // signal, by exclusive stateless crown weight. Own big-stack
         // thread : the crown and consumer walks are as deep as the
@@ -819,7 +819,7 @@ Tree ScalarCompiler::prepare(Tree LS)
     // once per block included
     checkValidity(programRoots(L2));
 
-    if (gGlobal->gMinDelay > 0) {
+    if (gGlobal->optionApplies(global::ScopedOption::kMinDelay)) {
         // semantic delay floor: needs the intervals just computed, rebuilds
         // trees, so the annotations are redone in the same order as above
         L2 = rewriteProgram(L2, [](Tree L) { return applyDelayFloor(L, gGlobal->gMinDelay); });
@@ -829,7 +829,7 @@ Tree ScalarCompiler::prepare(Tree LS)
         annotateDisplay();
     }
 
-    if (gGlobal->gReassoc) {
+    if (gGlobal->optionApplies(global::ScopedOption::kReassoc)) {
         // -reassoc : late state-join (see reassociate.cpp) -- BEFORE the
         // staging pass, so barriers see the final tree shapes
         startTiming("reassociate");
@@ -841,7 +841,7 @@ Tree ScalarCompiler::prepare(Tree LS)
         annotateDisplay();
     }
 
-    if (gGlobal->gTempOps > 0) {
+    if (gGlobal->optionApplies(global::ScopedOption::kTemps)) {
         // -temp <K> : the staging transformation -- deep single-use
         // expressions gain a sigTemp barrier (K=1 : every operation, the
         // SSA form). Placed AFTER the normal form (temp is opaque to the
@@ -890,7 +890,7 @@ Tree ScalarCompiler::prepare(Tree LS)
         recursivnessAnnotation(Lx);
         typeAnnotation(Lx, false);
     }
-    if (gGlobal->gSelectN) {
+    if (gGlobal->optionApplies(global::ScopedOption::kSelectN)) {
         // spec LE-SELECTN : the multiplex atoms must be compilable even
         // when the 4-atom cliff collapsed a branch's condition to nil
         // (the property then no longer carries them, but the emission
@@ -906,7 +906,7 @@ Tree ScalarCompiler::prepare(Tree LS)
             }
         }
     }
-    if (gGlobal->gLazySelect) {
+    if (gGlobal->optionApplies(global::ScopedOption::kLazySelect)) {
         std::set<Tree, treeorder> atoms;
         for (const auto& pc : fConditionProperty) {
             for (Tree cc = pc.second; cc && isList(cc); cc = tl(cc)) {
@@ -943,7 +943,7 @@ Tree ScalarCompiler::prepare(Tree LS)
             extra++;
         }
         ComputeForm cf(Lx, /*lower*/ true, LaneOrder::kContiguous,
-                       /*families*/ gGlobal->gFamilies && !gGlobal->gLoopSplit);
+                       /*families*/ gGlobal->optionApplies(global::ScopedOption::kFamilies));
         Lx = cf.program();
         L2 = Lx;
         for (int k = 0; k < extra; k++) {
@@ -983,7 +983,7 @@ Tree ScalarCompiler::prepare(Tree LS)
             for (Tree l = programRoots(L2); isList(l); l = tl(l)) {
                 conditionAnnotation(hd(l), gGlobal->nil);
             }
-            if (gGlobal->gLazySelect) {
+            if (gGlobal->optionApplies(global::ScopedOption::kLazySelect)) {
                 // the atoms of the new conditions are compiled : the roots already hold
                 // the images of the atoms of the conditions before the lowering
                 std::set<Tree, treeorder> atoms;
@@ -1063,7 +1063,7 @@ Tree ScalarCompiler::prepare(Tree LS)
 
     startTiming("occurrences analysis");
     delete fOccMarkup;
-    if (gGlobal->gLazySelect) {
+    if (gGlobal->optionApplies(global::ScopedOption::kLazySelect)) {
         // REFINED design : conditions must never influence caching. The
         // condition-aware markup (built for enable, whose semantics
         // REQUIRES materialization) forces any node used under two
@@ -1077,7 +1077,7 @@ Tree ScalarCompiler::prepare(Tree LS)
     } else {
         fOccMarkup = new OccMarkup(fConditionProperty);
     }
-    if (gGlobal->gIIRTransposed && !gGlobal->gLoopSplit) {
+    if (gGlobal->optionApplies(global::ScopedOption::kIIRTransposed)) {
         // Under -ls the election stands down : the split emitter only knows
         // the DIRECT form, whose buffers are sized by the occurrence
         // self-marks the election would have skipped.
@@ -1131,9 +1131,9 @@ Tree ScalarCompiler::prepare(Tree LS)
     fDefinitions.countReads(fSharingKey);
     endTiming("occurrences analysis");
 
-    // -lazyselect guards the branches themselves
+    // -lazyselect guards the branches themselves (kScopedOptions, global.cpp)
     fSelectGuards.clear();
-    if (gGlobal->gGuardedTemps && !gGlobal->gLazySelect && !gGlobal->gStrictSelect) {
+    if (gGlobal->optionApplies(global::ScopedOption::kGuardedTemps)) {
         startTiming("selectGuards");
         fSelectGuards = selectGuards(Lx);
         endTiming("selectGuards");
@@ -1689,7 +1689,7 @@ void ScalarCompiler::computeSelectNInfo(Tree L)
 
 void ScalarCompiler::conditionAnnotation(Tree l)
 {
-    if (gGlobal->gSelectN) {
+    if (gGlobal->optionApplies(global::ScopedOption::kSelectN)) {
         computeSelectNInfo(l);
     }
     while (isList(l)) {
@@ -1783,11 +1783,11 @@ void ScalarCompiler::conditionAnnotation(Tree t, Tree nc)
     // tabulate-based select side strict : quantizedChords paid all seven
     // cubic blends per sample where one is taken.
     Tree tb_, ix_;
-    bool rdFine = gGlobal->gLazySelect && isSigRDTbl(t, tb_, ix_);
-    if (gGlobal->gLazySelect && !rdFine && isConditionBoundary(t)) {
+    bool rdFine = gGlobal->optionApplies(global::ScopedOption::kLazySelect) && isSigRDTbl(t, tb_, ix_);
+    if (gGlobal->optionApplies(global::ScopedOption::kLazySelect) && !rdFine && isConditionBoundary(t)) {
         nc = gGlobal->nil;  // the node and its subtree stay unconditional
     }
-    if (gGlobal->gLazySelect && nc != gGlobal->nil) {
+    if (gGlobal->optionApplies(global::ScopedOption::kLazySelect) && nc != gGlobal->nil) {
         // a condition is an OPTIMIZATION : beyond a few OR-terms the guard
         // costs more than it saves, and on deep select cascades (dx7 : 32
         // algorithms) the DNF growth is combinatorial -- collapse to nil
@@ -1818,7 +1818,7 @@ void ScalarCompiler::conditionAnnotation(Tree t, Tree nc)
     if (p != fConditionProperty.end()) {
         Tree cc = p->second;
         Tree xc = _OR_(cc, nc);
-        if (gGlobal->gLazySelect) {
+        if (gGlobal->optionApplies(global::ScopedOption::kLazySelect)) {
             xc = collapseComplements(xc);
         }
         if (cc == xc) {
@@ -1841,7 +1841,7 @@ void ScalarCompiler::conditionAnnotation(Tree t, Tree nc)
         // specific annotation case for SigControl
         conditionAnnotation(y, nc);
         conditionAnnotation(x, _AND_(nc, _CND_(y)));
-    } else if (gGlobal->gSelectN && fSelectNInfo.count(t)) {
+    } else if (gGlobal->optionApplies(global::ScopedOption::kSelectN) && fSelectNInfo.count(t)) {
         // spec LE-SELECTN : a certified root dispatches with ONE
         // saturating atom per index (the Codex-blocking correction :
         // k=0 is sel<=0 and k=N-1 is sel>=N-1, never ==, because the
@@ -1856,7 +1856,7 @@ void ScalarCompiler::conditionAnnotation(Tree t, Tree nc)
             }
             conditionAnnotation(lf.branch, c);
         }
-    } else if (Tree sel; gGlobal->gLazySelect && isSigSelect2(t, sel, x, y)) {
+    } else if (Tree sel; gGlobal->optionApplies(global::ScopedOption::kLazySelect) && isSigSelect2(t, sel, x, y)) {
         // lazy select : the selector decides, so it is needed under the
         // SAME condition as the select itself ; each branch's stateless
         // crown inherits the branch condition (the boundary rule above
@@ -4093,7 +4093,7 @@ void LoopSplitEmitter::emit(Tree L, const std::vector<Tree>& sched, int nouts)
     // 0-bis. the matrix form : detect the families ON THE EMITTED LIST
     // (same trees the walk will see -- hash-consing makes the plan's keys
     // pointer-exact). The row-op regime is gated while experimental.
-    if (gGlobal->gMatrixRows) {
+    if (gGlobal->optionApplies(global::ScopedOption::kMatrixRows)) {
         fMatrix = revealMatrix(L);
         fRowOp  = !fMatrix.families.empty();
     }
@@ -4937,7 +4937,7 @@ static int ocppTightRecMII(Tree L)
 
 void ScalarCompiler::compileMultiSignal(Tree L)
 {
-    if (gGlobal->gLazySelect) {
+    if (gGlobal->optionApplies(global::ScopedOption::kLazySelect)) {
         // the guarded (conditional) region is NOT pre-compiled by the
         // scheduler : it compiles in ONE recursive plunge at the first
         // guarded statement. With deep conditions kept (atom limit 8)
@@ -4959,9 +4959,7 @@ void ScalarCompiler::compileMultiSignalAux(Tree L)
     censusAdjacentReads(L);
     censusProjectionReads(fFamRoot != nullptr ? fFamRoot : L);
     // the settled regime : one scalar loop, real numbers in float, double or quad
-    fSettled = gGlobal->gSettledRegime && !gGlobal->gVectorSwitch && !gGlobal->gLoopSplit &&
-               !gGlobal->gSchedulerSwitch && !gGlobal->gOpenMPSwitch && (gGlobal->gFloatSize >= 1) &&
-               (gGlobal->gFloatSize <= 3);
+    fSettled = gGlobal->optionApplies(global::ScopedOption::kSettledRegime);
     if (fSettled && getenv("FAUST_SETTLED_COUNT")) {
         // the number of settled blocks, for the tests of the regime
         fClass->addDeclCode("int \tiSettledBlocks;");
@@ -5008,7 +5006,7 @@ void ScalarCompiler::compileMultiSignalAux(Tree L)
     // vector, and only a scheduled signal gets a vector. Same
     // display-exclusive rule ; an input needs no vector (the capture
     // reads the input buffer directly)
-    const bool rootCaptures = gGlobal->gLoopSplit && !fDisplayCapturePoints.empty();
+    const bool rootCaptures = gGlobal->optionApplies(global::ScopedOption::kLoopSplit) && !fDisplayCapturePoints.empty();
     if (!fDisplayStateful.empty() || rootCaptures) {
         auto GA = immediateGraph(L);
         for (Tree sd : fDisplayStateful) {
@@ -5336,7 +5334,7 @@ void ScalarCompiler::compileMultiSignalAux(Tree L)
     // separate loops; on unsupported constructs, fall back to classic
     // emission (the pre-scan throws before anything has been written)
     bool loopSplitDone = false;
-    if (gGlobal->gLoopSplit) {
+    if (gGlobal->optionApplies(global::ScopedOption::kLoopSplit)) {
         try {
             LoopSplitEmitter(this, fOccMarkup, fSharingKey)
                 .emit(L, S.elements(), fClass->outputs());
@@ -5530,7 +5528,7 @@ string ScalarCompiler::generateCode(Tree sig)
 
     // printf("compilation of %p : ", sig); print(sig); printf("\n");
 
-    if (gGlobal->gSelectN && !fControlContext) {
+    if (gGlobal->optionApplies(global::ScopedOption::kSelectN) && !fControlContext) {
         // spec LE-SELECTN : a certified root compiles as an N-way
         // multiplex ; its select2 spine below is dead from this path.
         // Sample-rate roots only : a slow root multiplexed in the loop
@@ -6012,7 +6010,7 @@ string ScalarCompiler::generateIotaCache(const std::string& exp, bool headSafe)
 {
     if (fIotaCache.find(exp) == fIotaCache.end()) {
         string vname = getFreshID("vIota");
-        if (gGlobal->gRingPreload && headSafe) {
+        if (gGlobal->optionApplies(global::ScopedOption::kRingPreload) && headSafe) {
             // ring-preload prototype : an index whose delay amount is
             // sub-sample-rate (a literal, a sampling-rate constant, a
             // block-rate value -- everything already computed before the
@@ -6082,7 +6080,7 @@ string ScalarCompiler::generateCacheCode(Tree sig, const string& exp)
         // units for the intra-loop model -- a mega-expression is opaque
         // to it. The size proxy is free : this emitter parenthesizes
         // every operation, so counting '(' counts operations.
-        if (gGlobal->gStagingOps > 0 &&
+        if (gGlobal->optionApplies(global::ScopedOption::kStaging) &&
             std::count(exp.begin(), exp.end(), '(') >= gGlobal->gStagingOps) {
             return generateVariableStore(sig, exp);
         }
@@ -7798,8 +7796,7 @@ string ScalarCompiler::generateXtended(Tree sig)
         types.push_back(getCertifiedSigType(sig->branch(i)));
     }
 
-    if (isSettlingCall(sig) && !gGlobal->gLoopSplit && !gGlobal->gVectorSwitch && (gGlobal->gFloatSize >= 1) &&
-        (gGlobal->gFloatSize <= 3)) {
+    if (isSettlingCall(sig) && gGlobal->optionApplies(global::ScopedOption::kCallMemo)) {
         return generateMemoCall(sig, p, args, types);
     }
 
@@ -7960,7 +7957,7 @@ bool ScalarCompiler::foldedProjection(Tree P, Tree& w, int& k)
 {
     int  i;
     Tree r, var, le, kd;
-    if (gGlobal->gLoopSplit || gGlobal->gVectorSwitch || !isProj(P, &i, r) || !isRec(r, var, le) ||
+    if (gGlobal->optionApplies(global::ScopedOption::kLoopSplit) || !isProj(P, &i, r) || !isRec(r, var, le) ||
         fFamGroup.count(r) || fProjOtherReads.count(P) || !getConditionCode(P).empty()) {
         return false;
     }
@@ -8577,7 +8574,7 @@ string ScalarCompiler::generateDelayLine(DelayType dt, const string& ctype, cons
             fClass->addClearCode(subst("$0State = 0;", vname));
             fClass->addZone2(subst("$0 \t$1;", ctype, vname));
             fClass->addZone3(subst("$0 = $0State;", vname));
-            if (gGlobal->gRingPreload && ccs.empty() && isPureRingAccess(exp, preIx) &&
+            if (gGlobal->optionApplies(global::ScopedOption::kRingPreload) && ccs.empty() && isPureRingAccess(exp, preIx) &&
                 fIotaHeadNames.count(preIx)) {
                 // Ring-preload prototype (the freeverb family) : the ring
                 // LOAD issues at the head of the loop body, where the whole
@@ -8609,7 +8606,7 @@ string ScalarCompiler::generateDelayLine(DelayType dt, const string& ctype, cons
             fClass->addClearCode(subst("$0State = 0;", vname));
             fClass->addZone2(subst("$0 \t$1[$2];", ctype, vname, T(mxd + 1)));
             fClass->addZone3(subst("$0[1] = $0State;", vname));
-            if (gGlobal->gRingPreload && ccs.empty() && isPureRingAccess(exp, preIx) &&
+            if (gGlobal->optionApplies(global::ScopedOption::kRingPreload) && ccs.empty() && isPureRingAccess(exp, preIx) &&
                 fIotaHeadNames.count(preIx)) {
                 // Ring-preload prototype (the freeverb family) : the ring
                 // LOAD issues at the head of the loop body, where the whole

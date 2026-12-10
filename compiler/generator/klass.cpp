@@ -1192,7 +1192,7 @@ void Klass::printComputeMethod(int n, ostream& fout)
         printComputeMethodScheduler(n, fout);
     } else if (gGlobal->gOpenMPSwitch) {
         printComputeMethodOpenMP(n, fout);
-    } else if (gGlobal->gLoopSplit) {
+    } else if (gGlobal->optionApplies(global::ScopedOption::kLoopSplit)) {
         // super-node emission builds its own inner loops and handles partial
         // chunks itself: it needs the scalar-block skeleton (whose Zone3Post
         // carries the buffer shifts) even under -vec
@@ -1430,7 +1430,7 @@ void Klass::sinkExpensiveCalls()
 
 void Klass::printComputeMethodScalarBlock(int n, ostream& fout)
 {
-    if (!gGlobal->gLoopSplit) {
+    if (!gGlobal->optionApplies(global::ScopedOption::kLoopSplit)) {
         sinkExpensiveCalls();
     }
     // Flat variant. The block chunking exists to bound the fixed-size
@@ -1464,7 +1464,7 @@ void Klass::printComputeMethodScalarBlock(int n, ostream& fout)
     // the other criteria say (the flat form fed kFrames=64 walks the
     // window pointer below its cache : garbage in float, crash in
     // double).
-    if (!gGlobal->gLoopSplit && !loopHasCall && !fBlockBound) {
+    if (!gGlobal->optionApplies(global::ScopedOption::kLoopSplit) && !loopHasCall && !fBlockBound) {
         tab(n + 1, fout);
         fout << subst("virtual void compute (int count, $0** input, $0** output) {", xfloat());
         printlines(n + 2, fZone1Code, fout);

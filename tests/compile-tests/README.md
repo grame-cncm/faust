@@ -487,6 +487,43 @@ single precision stops 0.06 short of 4000 (`irmErrorForm.hh`).
 python3 tests/compile-tests/smoother-error-form.py --faust build/bin/faust
 ```
 
+### The options named by compile_options
+
+Some options apply only in some backends, or only under other options:
+`-mc`, `-im`, `-st` and `-gt` in C, C++ and ocpp, the families and the
+experimental options (`-lazyselect`, `-selectn`, `-iirt`, `-ls`, `-stage`,
+`-temp`, `-reassoc`, `-rp`, `-gatequiv`, `-mindelay`) in ocpp only. The
+matrix `kScopedOptions` (`compiler/global.cpp`) gives, for each one, the
+backends that apply it and what each generator needs besides (the scalar
+loop, a floating-point precision, no `-ls`...). The generators ask it,
+through `global::optionApplies`, before applying the option, and
+`compile_options` names the option only then: it lists the options that
+shape the code, not those asked and ignored by the backend.
+
+`scoped-options.py` first reads the sources of the compiler: no flag of a
+scoped option may be read there but through `optionApplies` (two reads that
+decide nothing are listed in the script), and a read planted on purpose must
+be seen. It then turns each of these options on and off, for every
+backend the compiler embeds, in several contexts (`-double`, `-quad`,
+`-vec`, `-os`, `-sch`, `-omp`, `-sts`, `-fm def`, `-ec`, `-it`, `-fp`, `-mem`,
+`-ls`, `-lazyselect`),
+on programs whose code the option changes where it applies (among them,
+programs on which ocpp's `-ls` falls back to the classic emission, where
+`-gt` and `-selectn` still apply). Apart from the
+lines that spell the options, the code must change exactly when
+`compile_options` names the option, never name it with the option off, spell
+the same options in the header comment, the metadata, the JSON and the name
+of an LLVM module, name `-fam-split` with `-fam`, and each option must apply
+where it is expected to (in C++ and ocpp by default, in quad...). `-reassoc`
+has no known witness: it is reported when named, not refused. Before the
+verdict, the comparison must see an altered code as different and a
+`compile_options` without `-st` as not naming it. The `llvm` backend is
+read through `llvm-dis` (`--llvm-dis`), skipped without it.
+
+```sh
+python3 tests/compile-tests/scoped-options.py --faust build/bin/faust
+```
+
 ### Labels named after a math primitive
 
 `primitive-labels.py` is the regression test of issue #323: a string named

@@ -124,7 +124,7 @@ void ScalarCompiler::planFamilies()
     fFamHost.clear();
     fFamGroup.clear();
     fFamPrivate.clear();
-    if (!gGlobal->gFamilies || gGlobal->gLoopSplit || fFamRoot == nullptr) {
+    if (!gGlobal->optionApplies(global::ScopedOption::kFamilies) || fFamRoot == nullptr) {
         return;
     }
     std::map<int, int> idOf;  // the index of a family found -> its family

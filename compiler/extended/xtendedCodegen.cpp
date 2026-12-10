@@ -61,8 +61,8 @@ static bool heldWithin(const interval& i, double b)
 
 int xtendedCodegen::inlineMathVersion(const std::string& fun, ConstTypes types)
 {
-    const std::string& lang = gGlobal->gOutputLang;
-    if (!gGlobal->gInlineMath || (gGlobal->gFloatSize != 1) || ((lang != "cpp") && (lang != "c") && (lang != "ocpp"))) {
+    // C, C++ and ocpp, single precision (kScopedOptions, global.cpp)
+    if (!gGlobal->optionApplies(global::ScopedOption::kInlineMath)) {
         return -1;
     }
     // a function that -fm replaces is the choice of the user

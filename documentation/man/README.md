@@ -206,9 +206,9 @@ Code generation options:
 
   **-noin**       **--no-integer-narrowing**      keep the conversions to int of the reals computed from integers (by default, int(min(x, float(n))) is written min(int(x), n), exactly).
 
-  **-nomc**       **--no-call-memo**              call a costly function at every sample (by default, in C and C++, a call whose arguments settle, as a smoothed control, is made again only when an argument changed).
+  **-nomc**       **--no-call-memo**              call a costly function at every sample (by default, in C, C++ and ocpp, a call whose arguments settle, as a smoothed control, is made again only when an argument changed).
 
-  **-noim**       **--no-inline-math**            call the libm for every mathematical function (by default, in C and C++, single precision, sin, cos and tanh are written without a call where the interval of the argument allows ; the sine and the cosine of one argument keep their calls).
+  **-noim**       **--no-inline-math**            call the libm for every mathematical function (by default, in C, C++ and ocpp, single precision, sin, cos and tanh are written without a call where the interval of the argument allows ; the sine and the cosine of one argument keep their calls).
 
   **-nost**       **--no-settled-regime**         compute at every sample what depends only on smoothed controls (by default, in C, C++ and ocpp, it is computed once per block while every smoother has reached its target).
 
@@ -226,7 +226,7 @@ Code generation options:
 
   **-nofam**      **--no-families**               (ocpp) keep the members of a family as scalar code (by default the identical computations on different data read by a sum are computed in one loop over arrays, their sum in lanes).
 
-  **-fam**-split \<n> **--family-split** \<n>       the loop of a family split in two (its terms, then their sum) from n nodes per member (default 24).
+  **-fam**-split \<n> **--family-split** \<n>       (ocpp) the loop of a family split in two (its terms, then their sum) from n nodes per member (default 24).
 
   **-noreprc**    **--no-reprc**                  (Rust only) Don't force dsp struct layout to follow C ABI.
 

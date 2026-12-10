@@ -184,8 +184,7 @@ Tree InstructionsCompiler::prepare(Tree LS)
     endTiming("occurrences analysis");
 
     fSelectGuards.clear();
-    if (gGlobal->gGuardedTemps && !gGlobal->gStrictSelect &&
-        (gGlobal->gOutputLang == "cpp" || gGlobal->gOutputLang == "c")) {
+    if (gGlobal->optionApplies(global::ScopedOption::kGuardedTemps)) {
         startTiming("selectGuards");
         fSelectGuards = selectGuards(L2);
         endTiming("selectGuards");
@@ -772,10 +771,8 @@ void InstructionsCompiler::compileMultiSignal(Tree L)
     L = prepare(L);  // Optimize, share and annotate expression
 
     // the settled regime : C and C++, one scalar loop, real numbers in float, double or quad
-    fSettled = gGlobal->gSettledRegime && ((gGlobal->gOutputLang == "cpp") || (gGlobal->gOutputLang == "c")) &&
-               !gGlobal->gVectorSwitch && !gGlobal->gSchedulerSwitch && !gGlobal->gOpenMPSwitch &&
-               !gGlobal->gOneSample && !gGlobal->gOneSampleIO && (gGlobal->gFloatSize >= 1) &&
-               (gGlobal->gFloatSize <= 3);
+    // (kScopedOptions, global.cpp)
+    fSettled = gGlobal->optionApplies(global::ScopedOption::kSettledRegime);
     if (fSettled) {
         fConeBlock   = IB::genBlockInst();
         fConeUpdates = IB::genBlockInst();
@@ -2904,9 +2901,7 @@ ValueInst* InstructionsCompiler::generateXtended(Tree sig)
         types.push_back(getCertifiedSigType(sig->branch(i)));
     }
 
-    if (isSettlingCall(sig) && ((gGlobal->gOutputLang == "cpp") || (gGlobal->gOutputLang == "c")) &&
-        !gGlobal->gVectorSwitch && !gGlobal->gSchedulerSwitch && !gGlobal->gOpenMPSwitch &&
-        (gGlobal->gFloatSize >= 1) && (gGlobal->gFloatSize <= 3)) {
+    if (isSettlingCall(sig) && gGlobal->optionApplies(global::ScopedOption::kCallMemo)) {
         return generateMemoCall(sig, p, args, types);
     }
 

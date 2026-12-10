@@ -313,12 +313,13 @@ conversions to int of the reals computed from integers (by default,
 int(min(x, float(n))) is written min(int(x), n), exactly).
 .PP
 \f[B]\-nomc\f[R] \f[B]\-\-no\-call\-memo\f[R] call a costly function at
-every sample (by default, in C and C++, a call whose arguments settle,
-as a smoothed control, is made again only when an argument changed).
+every sample (by default, in C, C++ and ocpp, a call whose arguments
+settle, as a smoothed control, is made again only when an argument
+changed).
 .PP
 \f[B]\-noim\f[R] \f[B]\-\-no\-inline\-math\f[R] call the libm for every
-mathematical function (by default, in C and C++, single precision, sin,
-cos and tanh are written without a call where the interval of the
+mathematical function (by default, in C, C++ and ocpp, single precision,
+sin, cos and tanh are written without a call where the interval of the
 argument allows ; the sine and the cosine of one argument keep their
 calls).
 .PP
@@ -358,9 +359,9 @@ a family as scalar code (by default the identical computations on
 different data read by a sum are computed in one loop over arrays, their
 sum in lanes).
 .PP
-\f[B]\-fam\f[R]\-split <n> \f[B]\-\-family\-split\f[R] <n> the loop of
-a family split in two (its terms, then their sum) from n nodes per
-member (default 24).
+\f[B]\-fam\f[R]\-split <n> \f[B]\-\-family\-split\f[R] <n> (ocpp) the
+loop of a family split in two (its terms, then their sum) from n nodes
+per member (default 24).
 .PP
 \f[B]\-noreprc\f[R] \f[B]\-\-no\-reprc\f[R] (Rust only) Don\[cq]t force
 dsp struct layout to follow C ABI.

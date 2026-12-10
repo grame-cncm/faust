@@ -910,8 +910,253 @@ string global::printFloat()
     }
 }
 
+namespace {
+
+// The backends, as the matrix of the scoped options tells them apart (the field 'backends' of
+// a row is a union of these bits). ocpp is compiled by the old generator (ScalarCompiler,
+// compileOCPP), every other backend by the FIR generator (InstructionsCompiler, or
+// DAGInstructionsCompiler under -vec, -sch and -omp). kOtherBackend stands for every FIR backend
+// but C and C++ : no row has it today, a row that gives it applies its option in all of them.
+enum : unsigned {
+    kCppBackend   = 1u << 0,
+    kCBackend     = 1u << 1,
+    kOcppBackend  = 1u << 2,
+    kOtherBackend = 1u << 3  // every other FIR backend
+};
+
+unsigned backendOf(const string& lang)
+{
+    if (lang == "cpp") {
+        return kCppBackend;
+    } else if (lang == "c") {
+        return kCBackend;
+    } else if (lang == "ocpp") {
+        return kOcppBackend;
+    } else {
+        return kOtherBackend;
+    }
+}
+
+// real numbers in float, double or quad, not in fixed point
+bool floatingReals(const global& g)
+{
+    return (g.gFloatSize >= 1) && (g.gFloatSize <= 3);
+}
+
+// the scalar loop of the FIR generator : neither -vec, nor the scheduler, nor OpenMP
+bool firScalarLoop(const global& g)
+{
+    return !g.gVectorSwitch && !g.gSchedulerSwitch && !g.gOpenMPSwitch;
+}
+
+// ocpp splits its loops under -ls, and under -vec, which compileOCPP routes to -ls : read from
+// the options themselves, the answer is the same before and after compileOCPP
+bool ocppSplits(const global& g)
+{
+    return g.gLoopSplit || g.gVectorSwitch;
+}
+
+// one at least of the functions that -im writes without a call of the libm (kInlineMathNames,
+// xtendedCodegen.cpp) is left to it by -fm, which replaces the others by the choice of the user
+bool someInlineMathFunction(const global& g)
+{
+    for (const char* fun : {"sinf", "cosf", "tanhf"}) {
+        if ((g.gFastMathLib == "") || (g.gFastMathLibTable.find(fun) == g.gFastMathLibTable.end())) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// A predicate on the options of the compilation : a pure function of gGlobal, which keeps no
+// state, so a generator that asks early (in prepare) and printCompilationOptions, which writes
+// the options once the code is compiled, get the same answer.
+using Needs = bool (*)(const global&);
+using SO    = global::ScopedOption;
+
+// One row of the matrix : one scoped option, six fields.
+struct ScopedOptionRow {
+    SO          option;     // the option of the row, the same as its index in kScopedOptions
+    const char* flag;       // its name in compile_options ; printCompilationOptions writes its
+                            // parameter after it, if it has one (-stage N, -temp N, -mindelay N,
+                            // the -ls-... of -ls, -fam-split N after -fam)
+    Needs       asked;      // the option is on : given on the command line, or on by default
+    unsigned    backends;   // the backends that apply it (kCppBackend...) ; the others ignore it
+    Needs       firNeeds;   // what the FIR generator needs besides, for the bits kCppBackend,
+                            // kCBackend and kOtherBackend (nullptr : nothing)
+    Needs       ocppNeeds;  // what the old generator needs besides, for the bit kOcppBackend
+                            // (nullptr : nothing)
+};
+
+// The matrix of the scoped options : the options that only some backends apply, or only under
+// some other options.
+//
+// Shape : one row per enumerator of global::ScopedOption, in its order, so that the row of an
+// option is kScopedOptions[size_t(option)]. The static_assert below checks the number of rows,
+// optionApplies checks at each call that the row found is the row of the option asked.
+//
+// Reading : for the backend of the compilation (backendOf(gOutputLang)), the option applies when
+//     asked(g) && (backends & backend) && needs(g)
+// where needs is ocppNeeds in ocpp, firNeeds in any other backend, and a nullptr needs nothing.
+// The three columns of a row thus read : is it on, in which backends, under which other options
+// of the generator of this backend.
+//
+// Who reads it :
+// - global::optionApplies is the only reader ; the generators call it before they apply a scoped
+//   option, printCompilationOptions before it names one in compile_options. What is applied and
+//   what is named cannot diverge.
+// - Every scoped option goes through optionApplies at each place that decides it :
+//     -mc   generateXtended of both generators (the call memo) ;
+//     -im   xtendedCodegen::inlineMathVersion, shared ;
+//     -st   compileMultiSignal of InstructionsCompiler, compileMultiSignalAux of ScalarCompiler ;
+//     -gt   the prepare of both generators (selectGuards) ;
+//     -fam  ScalarCompiler::prepare (ComputeForm) and planFamilies (compile_fam.cpp) ;
+//     -selectn, -iirt, -lazyselect, -stage, -temp, -reassoc, -rp, -gatequiv, -mindelay, -lsum,
+//     -mxr  ScalarCompiler ;
+//     -fpga-mem-th  the code container, which reads the threshold under -mem1 to -mem3 ;
+//     -ls   ScalarCompiler and Klass (the loop-split emission), and irmErrorFormApplies
+//           (irmErrorForm.hh), shared, for the error form of the smoothers.
+//   The thresholds of -stage, -temp, -mindelay, -fam-split and -fpga-mem-th are read for their
+//   value, once optionApplies said yes. Two reads remain, which decide nothing : the markings
+//   of the shared compute form (markSettlingCalls, markPairedCalls) follow the flags and only
+//   set properties, the emission follows the matrix ; compileOCPP turns -ls on under -vec.
+//   tests/compile-tests/scoped-options.py refuses any other read of these flags in the sources.
+//
+// Adding a scoped option : an enumerator in global::ScopedOption, its row here at the same
+// place, optionApplies at every place that applies it, scoped(...) in printCompilationOptions,
+// and in tests/compile-tests/scoped-options.py its flag in SCOPED_FLAGS (or VALUE_FLAGS) and a
+// row in ROWS with a program whose code it changes. That test checks
+// the matrix against the code of every backend : the code changes exactly when compile_options
+// names the option, and each option applies where APPLIES_AT says it must.
+const ScopedOptionRow kScopedOptions[] = {
+    {SO::kCallMemo, "-mc", [](const global& g) { return g.gCallMemo; },
+     kCppBackend | kCBackend | kOcppBackend,
+     [](const global& g) { return firScalarLoop(g) && floatingReals(g); },
+     [](const global& g) { return !ocppSplits(g) && floatingReals(g); }},
+    {SO::kInlineMath, "-im", [](const global& g) { return g.gInlineMath; },
+     kCppBackend | kCBackend | kOcppBackend,
+     [](const global& g) { return (g.gFloatSize == 1) && someInlineMathFunction(g); },
+     [](const global& g) { return (g.gFloatSize == 1) && someInlineMathFunction(g); }},
+    {SO::kSettledRegime, "-st", [](const global& g) { return g.gSettledRegime; },
+     kCppBackend | kCBackend | kOcppBackend,
+     [](const global& g) {
+         return firScalarLoop(g) && !g.gOneSample && !g.gOneSampleIO && floatingReals(g);
+     },
+     [](const global& g) {
+         return !ocppSplits(g) && !g.gSchedulerSwitch && !g.gOpenMPSwitch && floatingReals(g);
+     }},
+    // a temporary is guarded where the scalar loop stores it (generateVariableStore) : not in
+    // the vectors of -vec, -sch and -omp. In ocpp, under -ls as well : its loops do not guard,
+    // but -ls falls back to the classic emission on many programs (a waveform, a table read
+    // and written...), which guards ; -lazyselect guards the branches themselves
+    {SO::kGuardedTemps, "-gt", [](const global& g) { return g.gGuardedTemps; },
+     kCppBackend | kCBackend | kOcppBackend,
+     [](const global& g) { return !g.gStrictSelect && firScalarLoop(g); },
+     [](const global& g) { return !g.gLazySelect && !g.gStrictSelect; }},
+    {SO::kFamilies, "-fam", [](const global& g) { return g.gFamilies; }, kOcppBackend, nullptr,
+     [](const global& g) { return !ocppSplits(g); }},
+    {SO::kLazySelect, "-lazyselect", [](const global& g) { return g.gLazySelect; }, kOcppBackend,
+     nullptr, nullptr},
+    // a dispatch is rebuilt where the classic emission stores a sample-rate root : under -ls as
+    // well, for the programs where -ls falls back to the classic emission
+    {SO::kSelectN, "-selectn", [](const global& g) { return g.gSelectN; }, kOcppBackend, nullptr,
+     nullptr},
+    // the emitter of -ls knows only the direct form
+    {SO::kIIRTransposed, "-iirt", [](const global& g) { return g.gIIRTransposed; }, kOcppBackend,
+     nullptr, [](const global& g) { return !ocppSplits(g); }},
+    // -vec in ocpp is -ls (compileOCPP)
+    {SO::kLoopSplit, "-ls", [](const global& g) { return ocppSplits(g); }, kOcppBackend, nullptr,
+     nullptr},
+    {SO::kStaging, "-stage", [](const global& g) { return g.gStagingOps > 0; }, kOcppBackend,
+     nullptr, nullptr},
+    {SO::kTemps, "-temp", [](const global& g) { return g.gTempOps > 0; }, kOcppBackend, nullptr,
+     nullptr},
+    {SO::kReassoc, "-reassoc", [](const global& g) { return g.gReassoc; }, kOcppBackend, nullptr,
+     nullptr},
+    {SO::kRingPreload, "-rp", [](const global& g) { return g.gRingPreload; }, kOcppBackend,
+     nullptr, nullptr},
+    {SO::kGateEquiv, "-gatequiv", [](const global& g) { return g.gGateEquiv; }, kOcppBackend,
+     nullptr, nullptr},
+    {SO::kMinDelay, "-mindelay", [](const global& g) { return g.gMinDelay > 0; }, kOcppBackend,
+     nullptr, nullptr},
+    {SO::kLowerSums, "-lsum", [](const global& g) { return g.gLowerSums; }, kOcppBackend, nullptr,
+     nullptr},
+    // the matrix rows stay whole through the lowering of -lsum, for the row regime of -ls
+    {SO::kMatrixRows, "-mxr", [](const global& g) { return g.gMatrixRows; }, kOcppBackend, nullptr,
+     [](const global& g) { return g.gLowerSums || ocppSplits(g); }},
+    // the threshold of the arrays moved to iZone and fZone by the memory manager (code_container)
+    {SO::kFPGAMemThresh, "-fpga-mem-th", [](const global& g) { return g.gFPGAMemoryThreshold > 0; },
+     kCppBackend | kCBackend | kOtherBackend, [](const global& g) { return g.gMemoryManager >= 1; },
+     nullptr},
+};
+
+static_assert(sizeof(kScopedOptions) / sizeof(kScopedOptions[0]) == size_t(SO::kCount),
+              "one row of kScopedOptions per scoped option");
+
+}  // namespace
+
+/**
+ * Whether this compilation applies a scoped option : the option is on, the backend of the
+ * compilation is one of those that apply it, and the other options give its generator what it
+ * needs. The answer reads the row of the option in kScopedOptions.
+ *
+ * @param option the scoped option asked about
+ * @return true when the generator of this compilation applies the option, and then only :
+ *         false for an option that is off, for a backend that ignores it (-fam in cpp, -mc in
+ *         Rust...), and for a context that excludes it (-st under -vec, -im in double, -gt
+ *         under -ls...)
+ *
+ * The answer, in three steps :
+ * 1. the row : kScopedOptions[option], whose field 'option' must be the option itself (the rows
+ *    follow the order of ScopedOption ; a row out of place stops the compiler here) ;
+ * 2. the option is on (row.asked) and the backend of the compilation, backendOf(gOutputLang),
+ *    is one of the backends of the row : if not, false ;
+ * 3. what the generator of this backend needs besides : ocppNeeds in ocpp, compiled by the old
+ *    generator, firNeeds in any other backend, compiled by the FIR generator. A null predicate
+ *    needs nothing : true.
+ *
+ * Properties the callers rely on :
+ * - It is pure : it reads gOutputLang and the options of gGlobal, writes nothing and keeps
+ *   nothing between calls, so libfaust may run compilations one after the other.
+ * - It gives one answer for the whole compilation, once global::processCmdline has parsed the
+ *   options and adjusted the related ones : the prepare of a generator, its emission and
+ *   printCompilationOptions, called once the code is compiled, agree. The one option that the
+ *   compilation changes, -ls, which compileOCPP turns on under -vec, is read with -vec by
+ *   ocppSplits, so the answer does not move.
+ * - It is cheap (an array access and at most three calls), which matters at the places that
+ *   ask for every signal (generateXtended, conditionAnnotation, generateCode).
+ *
+ * The contract it makes : a generator applies a scoped option only where optionApplies says so,
+ * and printCompilationOptions names the option only then. So every place that decides a scoped
+ * option asks optionApplies, never the flag alone. tests/compile-tests/scoped-options.py checks
+ * the contract twice : in the sources, where no other read of these flags may decide an option,
+ * and on the code of every backend.
+ */
+bool global::optionApplies(ScopedOption option) const
+{
+    // 1. the row of the option
+    const ScopedOptionRow& row = kScopedOptions[size_t(option)];
+    faustassert(row.option == option);
+    // 2. on, and in one of the backends of the row
+    const unsigned backend = backendOf(gOutputLang);
+    if (!row.asked(*this) || !(row.backends & backend)) {
+        return false;
+    }
+    // 3. what the generator of this backend needs besides
+    const Needs needs = (backend == kOcppBackend) ? row.ocppNeeds : row.firNeeds;
+    return (needs == nullptr) || needs(*this);
+}
+
 void global::printCompilationOptions(stringstream& dst, bool backend)
 {
+    // a scoped option is named only when this backend applies it (kScopedOptions)
+    auto scoped = [&](ScopedOption option) {
+        if (!optionApplies(option)) {
+            return false;
+        }
+        dst << kScopedOptions[size_t(option)].flag << " ";
+        return true;
+    };
     if (gArchFile != "") {
         dst << "-a " << gArchFile << " ";
     }
@@ -938,8 +1183,8 @@ void global::printCompilationOptions(stringstream& dst, bool backend)
     if (gFPGAMemory > 0) {
         dst << "-fpga-mem " << gFPGAMemory << " ";
     }
-    if (gFPGAMemoryThreshold > 0) {
-        dst << "-fpga-mem-th " << gFPGAMemoryThreshold << " ";
+    if (scoped(SO::kFPGAMemThresh)) {
+        dst << gFPGAMemoryThreshold << " ";
     }
     if (gOneSample) {
         dst << "-os ";
@@ -962,34 +1207,30 @@ void global::printCompilationOptions(stringstream& dst, bool backend)
     if (gEtaRegroup) {
         dst << "-etar ";
     }
-    if (gStagingOps > 0) {
-        dst << "-stage " << gStagingOps << " ";
+    if (scoped(SO::kStaging)) {
+        dst << gStagingOps << " ";
     }
-    if (gTempOps > 0) {
-        dst << "-temp " << gTempOps << " ";
+    if (scoped(SO::kTemps)) {
+        dst << gTempOps << " ";
     }
-    if (gReassoc) {
-        dst << "-reassoc ";
-    }
-    if (gRingPreload) {
-        dst << "-rp ";
-    }
-    if (gGateEquiv) {
-        dst << "-gatequiv ";
-    }
-    if (gLazySelect) {
-        dst << "-lazyselect ";
-    }
+    scoped(SO::kReassoc);
+    scoped(SO::kRingPreload);
+    scoped(SO::kGateEquiv);
+    scoped(SO::kLazySelect);
+    scoped(SO::kSelectN);
+    scoped(SO::kIIRTransposed);
+    scoped(SO::kLowerSums);
+    scoped(SO::kMatrixRows);
     if (gEtaHarvest) {
         dst << "-etai " << gEtaIterations << " ";
     }
-    if (gMinDelay > 0) {
-        dst << "-mindelay " << gMinDelay << " ";
+    if (scoped(SO::kMinDelay)) {
+        dst << gMinDelay << " ";
     }
-    if (gLoopSplit) {
+    if (scoped(SO::kLoopSplit)) {
         static const char* schedNames[] = {"df", "bf", "model", "layers", "cs2", "cs2b"};
-        dst << "-ls -ls-sched " << schedNames[gLSSched] << " -ls-R " << gLSRegisters
-            << " -ls-U " << gLSWidth << " ";
+        dst << "-ls-sched " << schedNames[gLSSched] << " -ls-R " << gLSRegisters << " -ls-U "
+            << gLSWidth << " ";
         if (gLSFuse) {
             dst << "-ls-fuse -ls-fuse-ops " << gLSFuseOps << " -ls-cl " << gLSCl
                 << " -ls-spill " << gLSSpillW << " -ls-load " << gLSLoadW << " ";
@@ -1020,21 +1261,13 @@ void global::printCompilationOptions(stringstream& dst, bool backend)
     if (gIntNarrowing) {
         dst << "-in ";
     }
-    if (gCallMemo) {
-        dst << "-mc ";
-    }
-    if (gInlineMath) {
-        dst << "-im ";
-    }
-    if (gSettledRegime) {
-        dst << "-st ";
-    }
+    scoped(SO::kCallMemo);
+    scoped(SO::kInlineMath);
+    scoped(SO::kSettledRegime);
     if (gReciprocals) {
         dst << "-rcp ";
     }
-    if (gGuardedTemps) {
-        dst << "-gt ";
-    }
+    scoped(SO::kGuardedTemps);
     if (gMinCertifiedSeconds != 10) {
         dst << "-mcs " << gMinCertifiedSeconds << " ";
     }
@@ -1047,8 +1280,8 @@ void global::printCompilationOptions(stringstream& dst, bool backend)
     if (gLateTaps) {
         dst << "-lt ";
     }
-    if (gFamilies) {
-        dst << "-fam -fam-split " << gFamilySplit << " ";
+    if (scoped(SO::kFamilies)) {
+        dst << "-fam-split " << gFamilySplit << " ";
     }
     if (gMathExceptions) {
         dst << "-me ";
@@ -3026,11 +3259,11 @@ string global::printHelp()
             "integers (by default, int(min(x, float(n))) is written min(int(x), n), exactly)."
          << endl;
     sstr << tab
-         << "-nomc       --no-call-memo              call a costly function at every sample (by default, in C and C++, "
+         << "-nomc       --no-call-memo              call a costly function at every sample (by default, in C, C++ and ocpp, "
             "a call whose arguments settle, as a smoothed control, is made again only when an argument changed)."
          << endl;
     sstr << tab
-         << "-noim       --no-inline-math            call the libm for every mathematical function (by default, in C and C++, "
+         << "-noim       --no-inline-math            call the libm for every mathematical function (by default, in C, C++ and ocpp, "
             "single precision, sin, cos and tanh are written without a call where the interval of the argument allows ; the sine and the cosine of one argument keep their calls)."
          << endl;
     sstr << tab
@@ -3068,7 +3301,7 @@ string global::printHelp()
             "one loop over arrays, their sum in lanes)."
          << endl;
     sstr << tab
-         << "-fam-split <n> --family-split <n>       the loop of a family split in two (its terms, "
+         << "-fam-split <n> --family-split <n>       (ocpp) the loop of a family split in two (its terms, "
             "then their sum) from n nodes per member (default 24)."
          << endl;
     sstr << tab
