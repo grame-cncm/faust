@@ -405,6 +405,7 @@ struct global {
     bool gMathApprox;  // -mapp option, simpler/faster versions of 'floor/fmod/remainder' functions
     bool gShareSums;   // the dense sums factored and their common sub-sums shared (default, -noshs)
     bool gExactWeights;  // -xw option, (1 + w) * y written w * y + y, w read exactly
+    bool gScaleInPower;  // -sip option, 2^(j*k) * pow(t, k) written pow(2^j * t, k), exactly
     bool gCallMemo;      // the costly calls whose arguments settle, called again only when one changed (default, -nomc)
     bool gInlineMath;    // the mathematical functions written without a call where the interval of the argument allows (default, -noim)
     bool gSettledRegime; // the cone of the smoothers computed once per block when they have all settled (default, -nost)

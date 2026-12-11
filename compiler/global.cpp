@@ -615,6 +615,7 @@ void global::reset()
     gMathApprox           = false;
     gShareSums            = true;
     gExactWeights         = true;
+    gScaleInPower         = true;
     gIntNarrowing         = true;
     gCallMemo             = true;
     gInlineMath           = true;
@@ -1257,6 +1258,9 @@ void global::printCompilationOptions(stringstream& dst, bool backend)
     }
     if (gExactWeights) {
         dst << "-xw ";
+    }
+    if (gScaleInPower) {
+        dst << "-sip ";
     }
     if (gIntNarrowing) {
         dst << "-in ";
@@ -2134,6 +2138,14 @@ bool global::processCmdline(int argc, const char* argv[])
 
         } else if (isCmd(argv[i], "-noxw", "--no-exact-weights")) {
             gExactWeights = false;
+            i += 1;
+
+        } else if (isCmd(argv[i], "-sip", "--scale-in-power")) {
+            gScaleInPower = true;
+            i += 1;
+
+        } else if (isCmd(argv[i], "-nosip", "--no-scale-in-power")) {
+            gScaleInPower = false;
             i += 1;
 
         } else if (isCmd(argv[i], "-in", "--integer-narrowing")) {
@@ -3283,6 +3295,10 @@ string global::printHelp()
     sstr << tab
          << "-noxw       --no-exact-weights          keep the products (1 + w) * y of the "
             "normal form (by default, a small w is written w * y + y, read exactly)."
+         << endl;
+    sstr << tab
+         << "-nosip      --no-scale-in-power         keep the products 2^(j*k) * pow(t, k) of the "
+            "normal form (by default, at the sample rate, written pow(2^j * t, k), exactly)."
          << endl;
     sstr << tab
          << "-noin       --no-integer-narrowing      keep the conversions to int of the reals computed from "

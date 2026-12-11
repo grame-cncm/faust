@@ -17,6 +17,9 @@
 #include <iostream>
 #include <unordered_set>
 
+#include <cmath>
+#include <functional>
+
 #include "code_container.hh"
 #include "approxRound.hh"
 #include "computeSignals.hh"
@@ -35,6 +38,7 @@
 #include "factorSums.hh"
 #include "families.hh"
 #include "reciprocals.hh"
+#include "rewrite.hh"
 #include "shareSums.hh"
 #include "slowPrefixes.hh"
 #include "lowerComposites.hh"
@@ -521,6 +525,288 @@ class Translation : public TransformAlgebra {
 
 }  // namespace
 
+namespace {
+
+/// t is a number, of value v
+bool numberValue(Tree t, double& v)
+{
+    int i;
+    if (isSigReal(t, &v)) {
+        return true;
+    }
+    if (isSigInt(t, &i)) {
+        v = i;
+        return true;
+    }
+    return false;
+}
+
+/// x is pow(t, k), k an integer in [2, 8], an int or a real holding one, as the promotion
+/// writes it
+bool isSmallIntegerPower(Tree x, Tree& t, int& k)
+{
+    double e;
+    if (sigXtendedData(x) != static_cast<void*>(gGlobal->gPowPrim) || x->arity() != 2 ||
+        !numberValue(x->branch(1), e) || e != std::floor(e) || e < 2 || e > 8) {
+        return false;
+    }
+    t = x->branch(0);
+    k = int(e);
+    return true;
+}
+
+/// t is x delayed by a constant
+bool isConstantTap(Tree t, Tree& x)
+{
+    Tree d;
+    int  n;
+    return isSigDelay1(t, x) || (isSigDelay(t, x, d) && isSigInt(d, &n) && n >= 0);
+}
+
+/// the factors of a product, binary or n-ary
+bool productFactors(Tree t, tvec& fs)
+{
+    Tree a, b;
+    if (isSigProd(t, fs)) {
+        return true;
+    }
+    if (isSigMul(t, a, b)) {
+        fs = {a, b};
+        return true;
+    }
+    return false;
+}
+
+/// c = 2^(j * k), j a non zero integer
+bool powerOfTwoOfPower(double c, int k, int& j)
+{
+    int e;
+    if (!(c > 0) || std::frexp(c, &e) != 0.5) {
+        return false;
+    }
+    e -= 1;
+    if (e == 0 || e % k != 0) {
+        return false;
+    }
+    j = e / k;
+    return true;
+}
+
+/// a term of a sum takes the factor s on its number : a number, a product with a number
+/// factor, or the negation of one ; a term of coefficient 1 becomes s * m
+Tree scaledTerm(Tree u, double s)
+{
+    double v;
+    Tree   w;
+    tvec   fs;
+    if (numberValue(u, v)) {
+        return sigReal(s * v);
+    }
+    if (isSigNeg(u, w)) {
+        Tree sw = scaledTerm(w, s);
+        return sigNeg(sw);
+    }
+    if (productFactors(u, fs)) {
+        for (size_t i = 0; i < fs.size(); i++) {
+            if (numberValue(fs[i], v)) {
+                fs[i] = sigReal(s * v);
+                return sigProd(fs);
+            }
+        }
+    }
+    Tree n = sigReal(s);
+    return sigProd({n, u});
+}
+
+/// t is a sum, binary or n-ary, or a difference
+bool isSum(Tree t)
+{
+    Tree a, b;
+    return isSigSum(t) || isSigAdd(t, a, b) || isSigSub(t, a, b);
+}
+
+/// a sum t written 2^j * t, term by term : nullptr when t is not a sum
+Tree scaledSum(Tree t, double s)
+{
+    tvec ts;
+    Tree a, b;
+    if (isSigSum(t, ts)) {
+        tvec r;
+        for (Tree u : ts) {
+            r.push_back(scaledTerm(u, s));
+        }
+        return sigSum(r);
+    }
+    if (isSigAdd(t, a, b)) {
+        Tree sa = scaledTerm(a, s);
+        Tree sb = scaledTerm(b, s);
+        return sigAdd(sa, sb);
+    }
+    if (isSigSub(t, a, b)) {
+        Tree sa = scaledTerm(a, s);
+        Tree sb = scaledTerm(b, s);
+        return sigSub(sa, sb);
+    }
+    return nullptr;
+}
+
+/// the type of a node scaled by s > 0 : the type of the source, its interval times s
+void setScaledType(Tree t, Tree src, double s)
+{
+    Type                ts = getCertifiedSigType(src);
+    const itv::interval i  = ts->getInterval();
+    const int           e  = int(std::lround(std::log2(s)));
+    const itv::interval si = i.isEmpty() ? i : itv::interval(s * i.lo(), s * i.hi(), i.lsb() + e, i.mayBeInvalid());
+    setSigType(t, makeSimpleType(ts->nature(), ts->variability(), ts->computability(),
+                                 ts->vectorability(), ts->boolean(), si));
+}
+
+/**
+ * The rule Échelle (LA-RACINE-DES-SOMMES-AFFINES) : x = pow(t, k), t a real sum at the
+ * sample rate, out of the cone of the decisions with the discontinuities, every reading of x, direct
+ * or through a constant delay, a factor of a product whose number is the same c = 2^(j * k)
+ * and which reads one tap of x : x becomes X = pow(2^j * t, k), written term by term, and
+ * each product c * x@d * u becomes X@d * u. A product by a power of two is exact while the
+ * result stays normal, and the rounding commutes with it : the code computes the numbers of
+ * the normal form, but for the subnormals, where X keeps a value of the sign of c * x that a
+ * flush to zero would have lost. X and its taps keep the type of c * x.
+ */
+Tree scaleInPower(Tree L, std::unordered_map<Tree, Tree>* image)
+{
+    // the cone of the decisions, with the discontinuities : a value moved by a subnormal
+    // keeps its sign, and crosses no bound of a domain
+    const std::unordered_set<Tree> cone = decisionCone(L, /*discontinuities*/ true);
+
+    // every node, and the parents of each
+    std::unordered_map<Tree, tvec> parents;
+    std::vector<Tree>              nodes;
+    {
+        std::unordered_set<Tree> seen;
+        std::vector<Tree>        work{L};
+        while (!work.empty()) {
+            Tree t = work.back();
+            work.pop_back();
+            if (!seen.insert(t).second) {
+                continue;
+            }
+            nodes.push_back(t);
+            Tree var, body;
+            if (isRec(t, var, body)) {
+                if (body != nullptr) {
+                    parents[body].push_back(t);
+                    work.push_back(body);
+                }
+                continue;
+            }
+            for (int i = 0; i < t->arity(); i++) {
+                parents[t->branch(i)].push_back(t);
+                work.push_back(t->branch(i));
+            }
+        }
+    }
+
+    // a product P reads one tap of x and has the number c, its only number ; s = 2^j
+    auto productReading = [&](Tree P, Tree x, double& c) -> bool {
+        tvec fs;
+        if (!productFactors(P, fs)) {
+            return false;
+        }
+        int    taps = 0, numbers = 0;
+        double v;
+        for (Tree f : fs) {
+            Tree b;
+            if (f == x || (isConstantTap(f, b) && b == x)) {
+                taps++;
+            } else if (numberValue(f, v)) {
+                numbers++;
+                c = v;
+            }
+        }
+        return taps == 1 && numbers == 1;
+    };
+
+    std::unordered_map<Tree, double> scale;  // x -> 2^j
+    std::unordered_set<Tree>         readers;
+    for (Tree x : nodes) {
+        Tree t;
+        int  k, j;
+        if (!isSmallIntegerPower(x, t, k) || cone.count(x) > 0 ||
+            getCertifiedSigType(x)->nature() != kReal || getCertifiedSigType(x)->variability() != kSamp ||
+            getCertifiedSigType(t)->nature() != kReal || !isSum(t)) {
+            continue;
+        }
+        double                   c = 0, common = 0;
+        bool                     ok = true;
+        std::vector<Tree>        products;
+        std::function<bool(Tree)> readBy = [&](Tree y) -> bool {
+            for (Tree P : parents[y]) {
+                Tree b;
+                if (y == x && isConstantTap(P, b) && b == x) {
+                    if (!readBy(P)) {
+                        return false;
+                    }
+                } else if (productReading(P, x, c) && (common == 0 || c == common)) {
+                    common = c;
+                    products.push_back(P);
+                } else {
+                    return false;
+                }
+            }
+            return true;
+        };
+        ok = readBy(x) && !products.empty() && powerOfTwoOfPower(common, k, j);
+        if (ok) {
+            scale[x] = std::ldexp(1.0, j);
+            for (Tree P : products) {
+                readers.insert(P);
+            }
+        }
+    }
+    // a rewrite rebuilds the recursions with fresh variables : none when nothing changes
+    if (scale.empty()) {
+        if (image != nullptr) {
+            image->clear();
+        }
+        return L;
+    }
+
+    std::unordered_map<Tree, Tree> memo;
+    auto rule = [&](Tree orig, Tree rebuilt) -> Tree {
+        Tree b;
+        if (auto it = scale.find(orig); it != scale.end()) {
+            const double s = it->second;
+            Tree         T = scaledSum(rebuilt->branch(0), s);
+            Tree         X = tree(gGlobal->gPowPrim->symbol(), T, rebuilt->branch(1));
+            setScaledType(X, orig, s);
+            return X;
+        }
+        if (isConstantTap(orig, b) && scale.count(b) > 0) {
+            setScaledType(rebuilt, orig, scale[b]);
+            return rebuilt;
+        }
+        if (readers.count(orig) > 0) {
+            tvec   fs, kept;
+            double v;
+            productFactors(rebuilt, fs);
+            for (Tree f : fs) {
+                if (!numberValue(f, v)) {
+                    kept.push_back(f);
+                }
+            }
+            return (kept.size() == 1) ? kept[0] : sigProd(kept);
+        }
+        return rebuilt;
+    };
+    Tree r = treeRewritePaired(L, rule, memo);
+    completeTypes(r, memo);
+    if (image != nullptr) {
+        *image = memo;
+    }
+    return r;
+}
+
+}  // namespace
+
 ComputeForm::ComputeForm(Tree L, bool lower, LaneOrder order, bool families) : fSource(L)
 {
     fProgram = translate(L);
@@ -598,6 +884,14 @@ void ComputeForm::lower(LaneOrder order, bool families)
             composeImage(fImage, memo);
         }
         endTiming("families");
+    }
+    if (gGlobal->gScaleInPower) {
+        // a power of two multiplying a power at the sample rate written in it, exactly : the
+        // code of pow(2 * p - 1, 2), not 4 * pow(p - 0.5, 2) (-nosip)
+        startTiming("scaleInPower");
+        fProgram = scaleInPower(fProgram, &memo);
+        composeImage(fImage, memo);
+        endTiming("scaleInPower");
     }
     if (gGlobal->gShareSums) {
         if (gGlobal->gSumLanes) {
