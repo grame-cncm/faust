@@ -37,9 +37,19 @@ bool isDiscontinuousPrim(Tree t)
             p == gGlobal->gRoundPrim || p == gGlobal->gFmodPrim || p == gGlobal->gRemainderPrim);
 }
 
+/// a function whose domain has a bound : a NaN or a jump of sign on the other side
+bool isBoundedDomainPrim(Tree t)
+{
+    void* p = sigXtendedData(t);
+    return p != nullptr &&
+           (p == gGlobal->gSqrtPrim || p == gGlobal->gLogPrim || p == gGlobal->gLog10Prim ||
+            p == gGlobal->gPowPrim || p == gGlobal->gAsinPrim || p == gGlobal->gAcosPrim ||
+            p == gGlobal->gAcoshPrim || p == gGlobal->gAtanhPrim || p == gGlobal->gAtan2Prim);
+}
+
 }  // namespace
 
-std::unordered_set<Tree> decisionCone(Tree L, bool discontinuities)
+std::unordered_set<Tree> decisionCone(Tree L, bool discontinuities, bool domains)
 {
     std::unordered_set<Tree> seen, cone;
     std::vector<Tree>        work{L}, roots;
@@ -79,10 +89,19 @@ std::unordered_set<Tree> decisionCone(Tree L, bool discontinuities)
         if (isSigSoundfileLength(t, sf, part) || isSigSoundfileRate(t, sf, part)) {
             roots.push_back(part);
         }
+        int op;
+        if (domains) {
+            if (isSigBinOp(t, &op, x, y) && op == kDiv) {
+                roots.push_back(y);
+            } else if (isBoundedDomainPrim(t)) {
+                for (int i = 0; i < t->arity(); i++) {
+                    roots.push_back(t->branch(i));
+                }
+            }
+        }
         if (!discontinuities) {
             continue;
         }
-        int  op;
         Tree sel;
         tvec bt, br;
         if (isSigBinOp(t, &op, x, y) && isBoolOpcode(op)) {

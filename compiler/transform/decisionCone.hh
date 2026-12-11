@@ -26,5 +26,10 @@
  * remainder, the Frac, Cfrac and Phase nodes, the input of a Bpf. There, a rounding that
  * moves a value by an ulp may move the result by a step : a writing chosen for its cost
  * must not change a rounding that such a value depends on.
+ * With the domains, a decision is also the operand of a function whose domain has a bound :
+ * sqrt, log, log10, pow, asin, acos, acosh, atanh, atan2 (its cut), and the divisor of a
+ * division. There, a value moved across a bound of the domain, as -0.0000001 for a certified
+ * 0, turns the result into a NaN or changes its sign : a writing that changes the value by
+ * more than its rounding, near a point it may reach, must stay out of this cone.
  */
-std::unordered_set<Tree> decisionCone(Tree L, bool discontinuities);
+std::unordered_set<Tree> decisionCone(Tree L, bool discontinuities, bool domains = false);

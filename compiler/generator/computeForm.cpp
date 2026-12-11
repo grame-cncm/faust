@@ -358,6 +358,8 @@ class Translation : public TransformAlgebra {
     Tree                              fProgram;  ///< for the cone of the decisions
     mutable std::unordered_set<Tree>  fCone;
     mutable bool                      fConeBuilt = false;
+    mutable std::unordered_set<Tree>  fDomainCone;
+    mutable bool                      fDomainConeBuilt = false;
 
     /// sig may reach a decision (decisionCone.hh, with the discontinuities)
     bool reachesDecision(Tree sig) const
@@ -367,6 +369,17 @@ class Translation : public TransformAlgebra {
             fConeBuilt = true;
         }
         return fCone.count(sig) > 0;
+    }
+
+    /// sig may reach a decision or a bound of a domain (decisionCone.hh, with the
+    /// discontinuities and the domains)
+    bool reachesDomain(Tree sig) const
+    {
+        if (!fDomainConeBuilt) {
+            fDomainCone      = decisionCone(fProgram, /*discontinuities*/ true, /*domains*/ true);
+            fDomainConeBuilt = true;
+        }
+        return fDomainCone.count(sig) > 0;
     }
 
     /// mix(c, a, b) : from the weight when c is written 1 - t (mixForm.hh), from b when c
@@ -403,13 +416,16 @@ class Translation : public TransformAlgebra {
     }
 
     /**
-     * a * (-r + m) written a * m + fl(-a * r), when m cannot reach r : the certified interval of
-     * m excludes r, bounds included, and the product reaches no decision (decisionCone.hh, with
-     * the discontinuities). The code then never computes at the root, and the product and the
-     * sum may be contracted into one fused multiply-add ; its absolute error is about an ulp
-     * of a * r. The sum keeps the certified type of a * (m - r), as every rewriting that
-     * changes only a rounding ; in the cone, the writing stays the one the certification
-     * bounded. nullptr when the rule does not apply.
+     * a * (-r + m) written a * m + fl(-a * r), at the rate of the samples only : a computation
+     * at the rate of the blocks or of the instance costs nothing in the loop, and keeps the
+     * precise writing. The product and the sum may be contracted into one fused multiply-add ;
+     * the absolute error is about an ulp of a * r, and at the root the sum is that error
+     * rather than 0. The rewriting is therefore left out of the cone of the decisions and of
+     * the bounds of the domains (decisionCone.hh, with the discontinuities and the domains) :
+     * there, a value moved by an ulp may move a step, or leave the domain of a sqrt or a log.
+     * The sum keeps the certified type of a * (m - r), as every rewriting that changes only a
+     * rounding ; in the cone, the writing stays the one the certification bounded. nullptr
+     * when the rule does not apply.
      */
     Tree redistributedRoot(Tree sig, const std::vector<XSig>& c) const
     {
@@ -418,11 +434,11 @@ class Translation : public TransformAlgebra {
         if ((gGlobal->gFloatSize != 1 && gGlobal->gFloatSize != 2) || !rootProduct(sig, a, r, m) || c.size() != 2) {
             return nullptr;
         }
-        if (getCertifiedSigType(sig)->nature() != kReal) {
+        if (getCertifiedSigType(sig)->nature() != kReal || getCertifiedSigType(sig)->variability() != kSamp) {
             return nullptr;
         }
         const itv::interval im = getCertifiedSigType(m)->getInterval();
-        if (!im.isValid() || !(r < im.lo() || r > im.hi()) || reachesDecision(sig)) {
+        if (!im.isValid() || reachesDomain(sig)) {
             return nullptr;
         }
         // m as the translation wrote it : the second term of the translated sum
