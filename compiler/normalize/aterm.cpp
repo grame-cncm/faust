@@ -1453,7 +1453,10 @@ void aterm::extractMixes()
                     // the other term divided by c : a ratio c = k/SR gives the target
                     // of the smoother c * (SR * d) + (1 - c) * y', which the normal form
                     // wrote 44.1 * d, back as d * SR
-                    if (p2.first == p1.first || !p2.second.hasDivisorUpToReciprocals(mx)) {
+                    // a scaled weight divides the other term exactly : its complement, a
+                    // reciprocal 1/m, would otherwise divide any term, multiplied by m
+                    if (p2.first == p1.first ||
+                        !(wg.scaled ? p2.second.hasDivisor(mx) : p2.second.hasDivisorUpToReciprocals(mx))) {
                         continue;
                     }
                     const mterm r1 = p1.second / mf;
