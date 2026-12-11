@@ -41,6 +41,9 @@
 #include "faust/gui/MapUI.h"
 #include "faust/gui/meta.h"
 #include "faust/dsp/dsp.h"
+// outside the #if blocks below: faust -i inlines a header once, where it is
+// first included, and mcu-poly-dsp.h needs it without MIDICTRL too
+#include "faust/midi/midi.h"
 
 // MIDI support
 #if MIDICTRL
