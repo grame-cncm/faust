@@ -581,6 +581,10 @@ DEPRECATED(void deleteDSPInstance(llvm_dsp* dsp));
  * so that to be usable in the DSP code using the 'ffunction' primitive.
  * 
  * Note that all needed functions have to be registered before compiling the DSP code.
+ * Without registration, only a fixed list of C library functions can be called: the
+ * <math.h> functions whose parameters are all numbers, abs, labs, llabs, rand, random
+ * and arc4random. The list is checked on the function name, whatever header file the
+ * DSP code names.
  *
  * @param function_name - the function name to be available
  */

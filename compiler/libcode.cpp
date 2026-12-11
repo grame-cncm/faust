@@ -398,7 +398,8 @@ static void compileLLVM(Tree signals, int numInputs, int numOutputs, bool genera
 #ifdef LLVM_BUILD
     gContainer = LLVMCodeContainer::createContainer(gGlobal->gClassName, numInputs, numOutputs);
 
-    // libc functions will be found by the LLVM linker, but not user defined ones...
+    // Only the C library functions listed by global::hasForeignFunction, and those registered
+    // with registerForeignFunction, are linked
     gGlobal->gAllowForeignFunction = false;
     // FIR is generated with internal real instead of FAUSTFLOAT (see IB::genBasicTyped)
     gGlobal->gFAUSTFLOAT2Internal = true;

@@ -16,7 +16,7 @@ Type `make help` for details on the available targets.
 Each script below checks one defect once fixed. `make check-scripts
 FAUST=<binary>` runs those that need only faust and a C/C++ compiler
 (`dead-recursion-members`, `directed-rounding`, `display-contexts`, `display-tail-sharing`, `division-by-zero`, `exe-path`,
-`family-writable`, `filter-gain`, `hoist-negation`,
+`family-writable`, `filter-gain`, `hoist-negation`, `llvm-foreign-functions`,
 `mapp-remainders`, `multiplicative-algebra`, `phase-decisions`,
 `infinite-coefficients`, `integer-pow`, `defined-integer-operations`, `power-nature`,
 `svg-inner-process`, `svg-root-name`, `trig-special-angles`) ;
@@ -547,6 +547,26 @@ program; a symbol the letrec does not define is an `undefined symbol` error.
 
 ```sh
 python3 tests/compile-tests/empty-letrec.py --faust build/bin/faust
+```
+
+### Foreign functions of the LLVM backend
+
+`llvm-foreign-functions.py` compiles, with `-lang llvm` in single and double
+precision, programs that declare foreign functions. libfaust links them by name
+among the symbols of the host process, and used to accept any function declared
+with the header `<math.h>`, `<cmath>` or `<stdlib.h>`, which the program writes
+itself: `ffunction(int _exit(int), <stdlib.h>, "")(42)` made the host exit. The
+check is now on the name: `_exit`, `exit`, `abort`, `kill`, an unregistered
+function and the functions with a pointer parameter (`frexp`, `modf`) must be
+refused, whatever their header; the listed C library functions (`cbrt`, `hypot`,
+`ldexp`, `j0`, `arc4random`, `random`), an internal math function and the library
+functions built on foreign functions (`ma.cbrt`, `ma.erf`, `ma.hypot`,
+`no.rnoise`) must be accepted, whatever their header. The C++ backend must keep
+accepting any foreign function. With a faust built without the LLVM backend
+(the default build), only this C++ case runs, and the script says so.
+
+```sh
+python3 tests/compile-tests/llvm-foreign-functions.py --faust build/bin/faust
 ```
 
 ### The diagram of a program that calls an inner process

@@ -1411,15 +1411,45 @@ int global::audioSampleSize()
     return int(pow(2.f, float(gFloatSize + 1)));
 }
 
+#ifdef LLVM_BUILD
+// The LLVM backend links a foreign function by its name alone, among the symbols of the host
+// process : a program must not reach the functions that act on the host (exit, abort, kill...).
+// The check is therefore on the name of the function, never on the header file, which the
+// program writes itself. Only functions whose parameters are all numbers are listed : a Faust
+// argument is an int or a real, and passed to a pointer parameter (frexp, modf, remquo, nan...)
+// it would let the function read or write at an address chosen by the program.
+static bool isLinkableLibcFunction(const string& name)
+{
+    // C99 <math.h>, also with the 'f' (float) and 'l' (long double) suffixes
+    static const set<string> math = {
+        "acos",   "asin",      "atan",   "atan2",     "cos",      "sin",       "tan",
+        "acosh",  "asinh",     "atanh",  "cosh",      "sinh",     "tanh",      "exp",
+        "exp2",   "expm1",     "log",    "log10",     "log1p",    "log2",      "logb",
+        "ilogb",  "ldexp",     "scalbn", "scalbln",   "pow",      "sqrt",      "cbrt",
+        "hypot",  "fabs",      "erf",    "erfc",      "lgamma",   "tgamma",    "ceil",
+        "floor",  "trunc",     "round",  "lround",    "llround",  "rint",      "lrint",
+        "llrint", "nearbyint", "fmod",   "remainder", "copysign", "nextafter", "nexttoward",
+        "fdim",   "fmax",      "fmin",   "fma"};
+    // POSIX Bessel functions, in double only
+    static const set<string> bessel = {"j0", "j1", "jn", "y0", "y1", "yn"};
+    // <stdlib.h> : absolute values, and pseudo-random generators that change only their own state
+    static const set<string> stdlib = {"abs", "labs", "llabs", "rand", "random", "arc4random"};
+
+    if (math.count(name) || bessel.count(name) || stdlib.count(name)) {
+        return true;
+    }
+    char last = name.empty() ? 0 : name.back();
+    return (last == 'f' || last == 'l') && math.count(name.substr(0, name.size() - 1)) > 0;
+}
+#endif
+
 bool global::hasForeignFunction(const string& name, const string& inc_file)
 {
 #ifdef LLVM_BUILD
-    // LLVM backend can use 'standard' foreign linked functions
-    static vector<string> inc_list = {"<math.h>", "<cmath>", "<stdlib.h>"};
-    bool                  is_inc = find(begin(inc_list), end(inc_list), inc_file) != inc_list.end();
-    // or custom added ones
+    // LLVM backend links the C library functions of isLinkableLibcFunction, whatever header file
+    // the program names, and the functions the host registered with registerForeignFunction
     bool is_ff       = llvm_dsp_factory_aux::gForeignFunctions.count(name) > 0;
-    bool is_linkable = (gOutputLang == "llvm") && (is_inc || is_ff);
+    bool is_linkable = (gOutputLang == "llvm") && (isLinkableLibcFunction(name) || is_ff);
 #else
     bool is_linkable = false;
 #endif
