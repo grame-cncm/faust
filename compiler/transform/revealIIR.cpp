@@ -865,6 +865,45 @@ static void productFactors(Tree t, tvec& fs)
     }
 }
 
+// The factors of c taken out of the factors fs of a product (used marks the factors taken) :
+// each factor of c is one of fs, or a number ; the numbers of c not found, kc, divide the
+// number of the product, kt (1 when it has none), exactly : q = kt / kc. A pole written
+// around its root, 2 * (-0.5 + e), is a product whose number merges with the gain of the
+// term (2 * g * (-0.5 + e) * IIR(d; c))
+static bool takeFactorsOf(const tvec& fs, std::vector<bool>& used, Tree c, double& q)
+{
+    tvec cs;
+    productFactors(c, cs);
+    // each factor of c found as it is ; a number of c not found divides the number of fs
+    double kc = 1.0;
+    for (Tree f : cs) {
+        size_t j = 0;
+        while (j < fs.size() && (used[j] || fs[j] != f)) j++;
+        if (j < fs.size()) {
+            used[j] = true;
+            continue;
+        }
+        double v;
+        if (!isSigReal(f, &v)) return false;
+        kc *= v;
+    }
+    if (kc == 1.0) {
+        q = 1.0;
+        return true;
+    }
+    double kt = 1.0;
+    for (size_t j = 0; j < fs.size(); j++) {
+        if (!used[j] && isSigReal(fs[j], &kt)) {
+            used[j] = true;
+            break;
+        }
+    }
+    q = kt / kc;
+    // q exact, and a number of the program's precision
+    const bool inPrecision = (gGlobal->gFloatSize != 1) || double(float(q)) == q;
+    return std::isfinite(q) && std::fma(q, kc, -kt) == 0.0 && inPrecision;
+}
+
 // t is the error term g * c * IIR(d; c) or g * IIR(c * d; c), g a number (none : nullptr),
 // which the normal form distributes over the sum x + e (si.smoo : *(0.25)), possibly negated
 // (neg)
@@ -875,24 +914,30 @@ static bool isErrorTerm(Tree t, bool& neg, Tree& g, Tree& c, Tree& d)
     neg = isSigNeg(t, u);
     productFactors(neg ? u : t, fs);
     for (size_t i = 0; i < fs.size(); i++) {
-        tvec v, ins;
+        tvec v;
         if (!isSigIIR(fs[i], v) || v.size() != 2) continue;
         std::vector<bool> used(fs.size(), false);
-        used[i] = true;
-        c = d = nullptr;
-        for (size_t j = 0; j < fs.size() && !c; j++) {
-            if (!used[j] && fs[j] == v[1]) {
-                used[j] = true;
-                c = v[1];
-                d = v[0];
-            }
+        used[i]  = true;
+        c        = d = nullptr;
+        double q = 1.0;
+        if (std::vector<bool> u2 = used; takeFactorsOf(fs, u2, v[1], q)) {
+            used = u2;
+            c    = v[1];
+            d    = v[0];
         }
-        if (!c && isSigProd(v[0], ins) && ins.size() == 2) {
-            for (int j = 0; j < 2 && !c; j++) {
-                if (ins[j] == v[1]) {
-                    c = v[1];
-                    d = ins[1 - j];
+        if (!c) {
+            // g * IIR(c * d; c) : the factors of c taken out of the input, its remaining
+            // factor is d
+            tvec ins;
+            productFactors(v[0], ins);
+            std::vector<bool> inUsed(ins.size(), false);
+            double            qi = 1.0;
+            if (ins.size() >= 2 && takeFactorsOf(ins, inUsed, v[1], qi) && qi == 1.0 &&
+                std::count(inUsed.begin(), inUsed.end(), false) == 1) {
+                for (size_t j = 0; j < ins.size(); j++) {
+                    if (!inUsed[j]) d = ins[j];
                 }
+                c = v[1];
             }
         }
         if (!c) continue;
@@ -901,6 +946,17 @@ static bool isErrorTerm(Tree t, bool& neg, Tree& g, Tree& c, Tree& d)
             if (!used[j]) rest.push_back(fs[j]);
         }
         if (rest.size() > 1 || (rest.size() == 1 && !isNum(rest[0]))) continue;
+        if (q != 1.0) {
+            // the gain is the quotient of the number of the term by the number of c
+            if (!rest.empty()) continue;
+            if (q == -1.0) {
+                neg = !neg;
+                g   = nullptr;
+            } else {
+                g = sigReal(q);
+            }
+            return true;
+        }
         g = rest.empty() ? nullptr : rest[0];
         return true;
     }
@@ -958,17 +1014,38 @@ static bool differenceTerms(Tree d, std::vector<ScaledTerm>& ts)
     if (!isSigSum(d, ds) || ds.size() % 2 != 0) {
         return false;
     }
+    // t is w@1
+    auto delayed1 = [](Tree t, Tree& w) {
+        Tree n;
+        int  k;
+        return isSigDelay(t, w, n) && isSigInt(n, &k) && k == 1;
+    };
     std::vector<bool> used(ds.size(), false);
     for (size_t i = 0; i < ds.size(); i++) {
-        Tree z, n;
-        int  k;
-        if (used[i] || !(isSigDelay(ds[i], z, n) && isSigInt(n, &k) && k == 1)) continue;
+        if (used[i]) continue;
+        // z@1, or k * w@1, the delay of z = k * w, which the normal form writes so
+        Tree   z = nullptr, w = nullptr;
+        double kv = 1.0;
+        tvec   ps;
+        if (!delayed1(ds[i], z)) {
+            if (!(isSigProd(ds[i], ps) && ps.size() == 2)) continue;
+            for (int a = 0; a < 2 && !w; a++) {
+                if (numValue(ps[a], kv) && delayed1(ps[1 - a], w)) break;
+                w = nullptr;
+            }
+            if (!w) continue;
+        }
         for (size_t j = 0; j < ds.size(); j++) {
-            Tree w;
+            Tree v;
             if (used[j] || j == i) continue;
-            if ((isSigNeg(ds[j], w) && w == z) || (isSigNeg(z, w) && w == ds[j])) {
+            if (z && ((isSigNeg(ds[j], v) && v == z) || (isSigNeg(z, v) && v == ds[j]))) {
                 used[i] = used[j] = true;
                 ts.push_back({1.0, z});
+                break;
+            }
+            if (w && isSigNeg(ds[j], v) && isScaledBy(v, {kv, w})) {
+                used[i] = used[j] = true;
+                ts.push_back({1.0, v});
                 break;
             }
         }
@@ -1141,10 +1218,36 @@ Tree revealIRM(Tree L1)
 // Bpf(x; t1, ..., tn; r0, ..., rn), x read once, each region r the leaf the chain gives
 // for x in its range. A chain met below (rewritten first) is absorbed with its
 // thresholds. Two regions in a row with the same expression are one. A single
-// comparison stays a select2.
+// comparison stays a select2. The comparison m > c (or c < m) is -m < -c : the normal form
+// decides a comparison of a decreasing affine sum on its monomial (4 - 4 * m < 3 is
+// m > 0.25), and the chain then selects on x = -m, exactly.
 
-// t compares x to a constant : x < c or c > x ; gives x and c
-static bool lessThanConstant(Tree t, Tree& x, double& c)
+// -m, as the normal form writes it
+static Tree negated(Tree m)
+{
+    Tree u;
+    return isSigNeg(m, u) ? u : sigNeg(m);
+}
+
+// -c, a number of the same type, when it exists
+static bool negatedNumber(Tree c, Tree& n)
+{
+    double v;
+    int    i;
+    if (isSigReal(c, &v)) {
+        n = sigReal((v == 0.0) ? 0.0 : -v);  // -0 is folded to +0
+        return true;
+    }
+    if (isSigInt(c, &i) && i != std::numeric_limits<int>::min()) {
+        n = sigInt(-i);
+        return true;
+    }
+    return false;
+}
+
+// t compares x to a constant : x < c or c > x, or -x < -c read from x' > c' or c' < x' ;
+// gives x, the value of c, and its tree
+static bool lessThanConstant(Tree t, Tree& x, double& c, Tree& ct)
 {
     int  op;
     Tree a, b;
@@ -1154,27 +1257,42 @@ static bool lessThanConstant(Tree t, Tree& x, double& c)
         return isSigReal(u, &v) || (isSigInt(u, &i) && ((v = i), true));
     };
     if (op == kLT && num(b, c)) {
-        x = a;
+        x  = a;
+        ct = b;
         return true;
     }
     if (op == kGT && num(a, c)) {
-        x = b;
+        x  = b;
+        ct = a;
+        return true;
+    }
+    if (op == kGT && num(b, c) && !num(a, c) && negatedNumber(b, ct)) {
+        x = negated(a);
+        c = -c;
+        return true;
+    }
+    if (op == kLT && num(a, c) && !num(b, c) && negatedNumber(a, ct)) {
+        x = negated(b);
+        c = -c;
         return true;
     }
     return false;
 }
 
+static bool lessThanConstant(Tree t, Tree& x, double& c)
+{
+    Tree ct;
+    return lessThanConstant(t, x, c, ct);
+}
+
 // the thresholds (value -> tree) of the chain rooted at t on x
 static void bpfThresholds(Tree t, Tree x, std::map<double, Tree>& th)
 {
-    Tree sel, s0, s1, y;
+    Tree sel, s0, s1, y, ct;
     double c;
     tvec   bt, br;
-    if (isSigSelect2(t, sel, s0, s1) && lessThanConstant(sel, y, c) && y == x) {
-        int  op;
-        Tree a, b;
-        isSigBinOp(sel, &op, a, b);
-        th.emplace(c, op == kLT ? b : a);
+    if (isSigSelect2(t, sel, s0, s1) && lessThanConstant(sel, y, c, ct) && y == x) {
+        th.emplace(c, ct);
         bpfThresholds(s0, x, th);
         bpfThresholds(s1, x, th);
     } else if (isSigBpf(t, y, bt, br) && y == x) {

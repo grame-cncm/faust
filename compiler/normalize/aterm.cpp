@@ -1375,6 +1375,35 @@ void aterm::extractMixSteps()
 }
 
 /**
+ * The factors common to the operands q1 and q2 of a mix, with their least power, that are no
+ * recursion (a projection, or its delay : the taps of a linear recursion stay where the IIR
+ * reveal reads them), and no number
+ */
+static mterm commonOperandFactor(const mterm& q1, const mterm& q2)
+{
+    mterm g(1);
+    for (const auto& f : q1.factors()) {
+        auto it = q2.factors().find(f.first);
+        if (it == q2.factors().end()) continue;
+        const int p1 = f.second, p2 = it->second;
+        if ((p1 > 0) != (p2 > 0)) continue;
+        Tree x = f.first, y, n, gr;
+        int  i;
+        if (isSigDelay(x, y, n)) x = y;
+        if (isProj(x, &i, gr)) continue;
+        const int p = (p1 > 0) ? std::min(p1, p2) : std::max(p1, p2);
+        mterm fp(f.first);
+        for (int k = 1; k < std::abs(p); k++) fp *= mterm(f.first);
+        if (p < 0) {
+            g /= fp;
+        } else {
+            g *= fp;
+        }
+    }
+    return g;
+}
+
+/**
  * The compound operation mix. A sum holding k*(1 - c)*A and k*c*B is rewritten with
  * mix(c, k*A, k*B) : the weight then appears once, and the interval of the mix no
  * longer loses that it lies between k*A and k*B (the dependency problem).
@@ -1449,11 +1478,22 @@ void aterm::extractMixes()
         // the mix of their opposites, the sign carried by the sum (see the normal form of a
         // sum : the sign is carried by neg)
         const bool neg = q1.isNegative() && q2.isNegative();
-        Tree       a   = q1.normalizedTree(false, neg);
-        Tree       b   = q2.normalizedTree(false, neg);
+        // a factor common to the two operands, a symbol that is no recursion, goes out of the
+        // mix, which is linear : mix(c, x * A, x * B) = x * mix(c, A, B) reads x once, and a
+        // sum of other multiples of x then gathers it (the factorization of normalizeAddTerm)
+        mterm common = commonOperandFactor(q1, q2);
+        if (common.complexity() > 0) {
+            q1 = q1 / common;
+            q2 = q2 / common;
+        }
+        Tree a = q1.normalizedTree(false, neg);
+        Tree b = q2.normalizedTree(false, neg);
         fSig2MTerms.erase(k1);
         fSig2MTerms.erase(k2);
         mterm m(mixOrSelect(c, a, b));
+        if (common.complexity() > 0) {
+            m *= common;
+        }
         if (neg) {
             *this -= m;
         } else {
