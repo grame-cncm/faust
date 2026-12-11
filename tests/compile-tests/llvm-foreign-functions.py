@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regression test: the foreign functions the LLVM backend accepts.
+"""Regression test: the foreign functions, constants and variables of the LLVM backend.
 
 libfaust JIT-compiles a program with LLVM and links each foreign function by its
 name among the symbols of the host process. The compiler used to accept any
@@ -13,9 +13,15 @@ functions, and those the host registers with registerForeignFunction. A function
 with a pointer parameter (frexp, modf) stays refused: a Faust argument passed to
 it would be an address chosen by the program.
 
+A foreign constant or variable is never linked to the host: the LLVM backend
+made it a global of the module, initialized to 0, and a program reading
+`fconstant(int myconst, <foo.h>)` silently got 0. Both are now refused, as in
+the interpreter, but the sample rate (`fconstant(int fSamplingFreq, ...)`,
+`ma.SR`) and the block size (`fvariable(int count, ...)`, `ma.BS`).
+
 Each case compiles with `-lang llvm`, in single and double precision (the name
 of the function follows the precision). The C++ backend, whose code its author
-compiles and links, keeps accepting any foreign function.
+compiles and links, keeps accepting any foreign function, constant and variable.
 """
 
 import argparse
@@ -24,20 +30,34 @@ import subprocess
 import sys
 import tempfile
 
-# (program, accepted, (name in single precision, name in double precision) when refused)
+
+def fun(single, double=None):
+    """the refusal of a foreign function, by its name in single and double precision"""
+    return tuple(f"calling foreign function '{n}' is not allowed" for n in (single, double or single))
+
+
+def const(name):
+    return (f"accessing foreign constant '{name}' is not allowed",) * 2
+
+
+def var(name):
+    return (f"accessing foreign variable '{name}' is not allowed",) * 2
+
+
+# (program, accepted, (error in single precision, error in double precision) when refused)
 CASES = [
     # functions that act on the host, whatever header the program names
-    ('process = ffunction(int _exit(int), <stdlib.h>, "")(42);', False, ("_exit", "_exit")),
-    ('process = ffunction(int exit(int), <stdlib.h>, "")(42);', False, ("exit", "exit")),
-    ('process = ffunction(int abort(), <math.h>, "");', False, ("abort", "abort")),
-    ('process = ffunction(int kill(int, int), <cmath>, "")(1, 9);', False, ("kill", "kill")),
+    ('process = ffunction(int _exit(int), <stdlib.h>, "")(42);', False, fun("_exit")),
+    ('process = ffunction(int exit(int), <stdlib.h>, "")(42);', False, fun("exit")),
+    ('process = ffunction(int abort(), <math.h>, "");', False, fun("abort")),
+    ('process = ffunction(int kill(int, int), <cmath>, "")(1, 9);', False, fun("kill")),
     # a pointer parameter : the int would be an address the function writes to
     ('process = ffunction(float frexpf|frexp|frexpl(float, int), <math.h>, "")(0.5, 4096);', False,
-     ("frexpf", "frexp")),
+     fun("frexpf", "frexp")),
     ('process = ffunction(float modff|modf|modfl(float, int), <math.h>, "")(0.5, 4096);', False,
-     ("modff", "modf")),
+     fun("modff", "modf")),
     # a function the host did not register
-    ('process = ffunction(float myfun(float), <math.h>, "");', False, ("myfun", "myfun")),
+    ('process = ffunction(float myfun(float), <math.h>, "");', False, fun("myfun")),
     # the C library functions of the list, whatever header the program names
     ('process = ffunction(float cbrtf|cbrt|cbrtl(float), <math.h>, "");', True, None),
     ('process = ffunction(float cbrtf|cbrt|cbrtl(float), <other.h>, "");', True, None),
@@ -51,9 +71,24 @@ CASES = [
     # the library functions built on foreign functions
     ('import("stdfaust.lib"); process = ma.cbrt, ma.erf, ma.hypot;', True, None),
     ('import("stdfaust.lib"); process = no.rnoise;', True, None),
+    # a foreign constant or variable would read 0, whatever global the host holds
+    ('process = fconstant(int myconst, <foo.h>);', False, const("myconst")),
+    ('process = fconstant(float M_PI, <math.h>);', False, const("M_PI")),
+    ('process = fvariable(int myvar, <foo.h>);', False, var("myvar")),
+    ('process = fvariable(float errno, <errno.h>);', False, var("errno")),
+    # but the sample rate and the block size
+    ('process = fconstant(int fSamplingFreq, <math.h>), fvariable(int count, <math.h>);', True, None),
+    ('import("stdfaust.lib"); process = ma.SR, ma.BS;', True, None),
 ]
 
 PRECISIONS = [("single", []), ("double", ["-double"])]
+
+# (program, text of the generated C++)
+CPP_CASES = [
+    ('process = ffunction(int _exit(int), <stdlib.h>, "")(42);', "_exit(42)"),
+    ('process = fconstant(int myconst, <foo.h>);', "myconst"),
+    ('process = fvariable(int myvar, <foo.h>);', "myvar"),
+]
 
 
 def main():
@@ -72,7 +107,7 @@ def main():
     count = 0
     with tempfile.TemporaryDirectory(prefix="faust-llvm-ffun-") as temp:
         work = Path(temp)
-        for program, accepted, names in CASES if has_llvm else []:
+        for program, accepted, errors in CASES if has_llvm else []:
             (work / "t.dsp").write_text(program + "\n")
             for index, (precision, options) in enumerate(PRECISIONS):
                 count += 1
@@ -86,7 +121,7 @@ def main():
                     else:
                         print(f"PASS {label}: accepted")
                     continue
-                expected = f"calling foreign function '{names[index]}' is not allowed"
+                expected = errors[index]
                 if r.returncode == 0:
                     failures += 1
                     print(f"FAIL {label}: accepted")
@@ -96,15 +131,16 @@ def main():
                 else:
                     print(f"PASS {label}: refused")
 
-        # the C++ backend keeps any foreign function
-        count += 1
-        (work / "t.dsp").write_text('process = ffunction(int _exit(int), <stdlib.h>, "")(42);\n')
-        r = subprocess.run([str(faust), "t.dsp"], cwd=work, capture_output=True, text=True)
-        if r.returncode != 0 or "_exit(42)" not in r.stdout:
-            failures += 1
-            print(f"FAIL cpp: a foreign function must stay accepted\n    {r.stderr.strip()[:300]}")
-        else:
-            print("PASS cpp: _exit accepted")
+        # the C++ backend keeps any foreign function, constant and variable
+        for program, expected in CPP_CASES:
+            count += 1
+            (work / "t.dsp").write_text(program + "\n")
+            r = subprocess.run([str(faust), "t.dsp"], cwd=work, capture_output=True, text=True)
+            if r.returncode != 0 or expected not in r.stdout:
+                failures += 1
+                print(f"FAIL cpp: {program}: must stay accepted, with {expected!r}\n    {r.stderr.strip()[:300]}")
+            else:
+                print(f"PASS cpp: {program}: accepted")
 
     print(f"{count} compilations, {failures} failed")
     return 1 if failures else 0

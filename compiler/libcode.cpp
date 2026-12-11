@@ -401,6 +401,10 @@ static void compileLLVM(Tree signals, int numInputs, int numOutputs, bool genera
     // Only the C library functions listed by global::hasForeignFunction, and those registered
     // with registerForeignFunction, are linked
     gGlobal->gAllowForeignFunction = false;
+    // A foreign constant or variable would be a global of the module, never linked to the host,
+    // so read as 0 : refused, but the sample rate (fSamplingFreq) and the block size (count)
+    gGlobal->gAllowForeignConstant = false;
+    gGlobal->gAllowForeignVar      = false;
     // FIR is generated with internal real instead of FAUSTFLOAT (see IB::genBasicTyped)
     gGlobal->gFAUSTFLOAT2Internal = true;
     gGlobal->gUseDefaultSound     = false;

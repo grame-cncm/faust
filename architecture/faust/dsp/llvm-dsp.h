@@ -584,7 +584,8 @@ DEPRECATED(void deleteDSPInstance(llvm_dsp* dsp));
  * Without registration, only a fixed list of C library functions can be called: the
  * <math.h> functions whose parameters are all numbers, abs, labs, llabs, rand, random
  * and arc4random. The list is checked on the function name, whatever header file the
- * DSP code names.
+ * DSP code names. Foreign constants and variables are refused, but the sample rate
+ * (fSamplingFreq) and the block size (count).
  *
  * @param function_name - the function name to be available
  */

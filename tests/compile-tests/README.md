@@ -561,9 +561,12 @@ function and the functions with a pointer parameter (`frexp`, `modf`) must be
 refused, whatever their header; the listed C library functions (`cbrt`, `hypot`,
 `ldexp`, `j0`, `arc4random`, `random`), an internal math function and the library
 functions built on foreign functions (`ma.cbrt`, `ma.erf`, `ma.hypot`,
-`no.rnoise`) must be accepted, whatever their header. The C++ backend must keep
-accepting any foreign function. With a faust built without the LLVM backend
-(the default build), only this C++ case runs, and the script says so.
+`no.rnoise`) must be accepted, whatever their header. A foreign constant or
+variable is never linked to the host (a global of the module, read as 0): it
+must be refused, but the sample rate (`fSamplingFreq`, `ma.SR`) and the block
+size (`count`, `ma.BS`). The C++ backend must keep accepting any foreign
+function, constant and variable. With a faust built without the LLVM backend
+(the default build), only these C++ cases run, and the script says so.
 
 ```sh
 python3 tests/compile-tests/llvm-foreign-functions.py --faust build/bin/faust
