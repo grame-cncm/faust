@@ -19,6 +19,8 @@
  ************************************************************************
  ************************************************************************/
 
+#include <cstdlib>
+
 #include "mterm.hh"
 #include "sigs-state.hh"
 #include "exception.hh"
@@ -319,6 +321,26 @@ static bool isSigPow(Tree sig, Tree& x, int& n)
     return false;
 }
 
+// The largest power of a monomial read as the monomial repeated
+static const int kMaxRepeatedPower = 8;
+
+/**
+ * x is a monomial the product reads through : a product, a quotient, a negation or a power.
+ * Its power x^n, 0 < |n| <= kMaxRepeatedPower, is read as x written |n| times, as x * x is :
+ * pow(2 * (p - 0.5), 2) and (2 * (p - 0.5)) * (2 * (p - 0.5)) are both 4 * (p - 0.5)^2
+ */
+static bool isRepeatedPower(Tree x, int n)
+{
+    int  op, m;
+    Tree a, b;
+    tvec fs;
+    if (n == 0 || n > kMaxRepeatedPower || n < -kMaxRepeatedPower) {
+        return false;
+    }
+    return (isSigBinOp(x, &op, a, b) && (op == kMul || op == kDiv)) || isSigProd(x, fs) ||
+           isSigNeg(x, a) || isSigPow(x, a, m);
+}
+
 /**
  * Produce x^p with p:int
  */
@@ -358,7 +380,15 @@ const mterm& mterm::operator*=(Tree t)
         *this *= x;
 
     } else {
-        if (isSigPow(t, x, n)) {
+        if (isSigPow(t, x, n) && isRepeatedPower(x, n)) {
+            for (int i = 0; i < std::abs(n); i++) {
+                if (n > 0) {
+                    *this *= x;
+                } else {
+                    *this /= x;
+                }
+            }
+        } else if (isSigPow(t, x, n)) {
             addPower(fFactors[x], n);
         } else {
             addPower(fFactors[t], 1);
@@ -404,7 +434,15 @@ const mterm& mterm::operator/=(Tree t)
         *this /= x;
 
     } else {
-        if (isSigPow(t, x, n)) {
+        if (isSigPow(t, x, n) && isRepeatedPower(x, n)) {
+            for (int i = 0; i < std::abs(n); i++) {
+                if (n > 0) {
+                    *this /= x;
+                } else {
+                    *this *= x;
+                }
+            }
+        } else if (isSigPow(t, x, n)) {
             addPower(fFactors[x], -int64_t(n));
         } else {
             addPower(fFactors[t], -1);

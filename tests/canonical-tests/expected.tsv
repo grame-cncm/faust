@@ -89,3 +89,5 @@ unit-target-weight	d-gap.dsp	same
 zero-term	b-added-zero-recursion.dsp	same	
 zero-term	c-subtracted-zero-recursion.dsp	same	
 zero-term	d-ground.dsp	same	
+repeated-power	b-power.dsp	same	x^2 is read as x written twice, as x * x
+repeated-power	c-scaled-power.dsp	same	the number of an affine sum around its root leaves the power
