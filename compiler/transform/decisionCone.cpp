@@ -10,10 +10,12 @@
  ************************************************************************
  ************************************************************************/
 
+#include <cmath>
 #include <vector>
 
 #include "binop.hh"
 #include "computeSignals.hh"
+
 #include "decisionCone.hh"
 #include "global.hh"
 #include "xtended.hh"
@@ -37,10 +39,30 @@ bool isDiscontinuousPrim(Tree t)
             p == gGlobal->gRoundPrim || p == gGlobal->gFmodPrim || p == gGlobal->gRemainderPrim);
 }
 
-/// a function whose domain has a bound : a NaN or a jump of sign on the other side
+/// pow(x, k), k a constant positive integer (an int, or a real holding one) : a polynomial,
+/// defined and continuous everywhere
+bool isPolynomialPower(Tree t)
+{
+    double e;
+    int    i;
+    if (sigXtendedData(t) != static_cast<void*>(gGlobal->gPowPrim) || t->arity() != 2) {
+        return false;
+    }
+    Tree k = t->branch(1);
+    if (isSigInt(k, &i)) {
+        return i >= 1;
+    }
+    return isSigReal(k, &e) && e >= 1 && e == std::floor(e);
+}
+
+/// a function whose domain has a bound : a NaN or a jump of sign on the other side ; a power
+/// of a constant positive integer exponent has none
 bool isBoundedDomainPrim(Tree t)
 {
     void* p = sigXtendedData(t);
+    if (isPolynomialPower(t)) {
+        return false;
+    }
     return p != nullptr &&
            (p == gGlobal->gSqrtPrim || p == gGlobal->gLogPrim || p == gGlobal->gLog10Prim ||
             p == gGlobal->gPowPrim || p == gGlobal->gAsinPrim || p == gGlobal->gAcosPrim ||
