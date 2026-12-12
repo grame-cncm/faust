@@ -155,10 +155,6 @@ std::pair<size_t, Event>              parseAt(const std::string& frame, const st
 std::vector<std::pair<size_t, Event>> parseNote(const std::string& text);
 std::vector<std::pair<size_t, Event>> parseChord(const std::string& text);
 
-// The length of the block that starts at 'written': shorter so that the next
-// scheduled event lands on a block boundary, which is what makes its timing
-// sample-exact.
-size_t nextBlock(const Schedule& schedule, size_t block, size_t frames, size_t written);
 
 // ---------------------------------------------------------------- sweep
 

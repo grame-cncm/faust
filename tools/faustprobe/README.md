@@ -77,6 +77,17 @@ faustprobe --svg figures --fold 3 file.dsp
 - **A value outside its control's range is an error**; `--clamp` accepts it and
   says so.
 - A `# note:` line is a fact the statistics do not show: read it.
+- **Blocks are a host's.** The render calls `compute` on a grid of `--block`
+  frames: an `--at` write, a note or a chord cuts the block it falls in into
+  slices, so it lands on its exact frame, and the block is handed over whole
+  (bargraphs read at its end, `--time` timing it); the last block has the
+  frames left. faust-rs's tool and the TypeScript one (through faustwasm's
+  offline renderers) render the same way.
+- **Polyphony is `poly-dsp.h`'s**: one allocation clock for the instrument
+  (the oldest voice is stolen), a stolen voice crossfading over the next
+  block (faded out, then in, each half on its half of the inputs), a
+  releasing voice freed at the end of a block on the loudest of its slices,
+  `--voice-stop-level` in ]0, 0.01].
 
 ## Differences from the faust-rs tool
 

@@ -411,17 +411,6 @@ std::vector<std::pair<size_t, Event>> parseChord(const std::string& text)
     return out;
 }
 
-// See engine.h.
-size_t nextBlock(const Schedule& schedule, size_t block, size_t frames, size_t written)
-{
-    size_t           n    = std::min(block, frames - written);
-    Optional<size_t> next = schedule.nextAfter(written);
-    if (next && *next > written) {
-        n = std::min(n, *next - written);
-    }
-    return n;
-}
-
 // ---------------------------------------------------------------- sweep
 
 // Each axis multiplies the points so far: the last one varies fastest.
@@ -941,14 +930,6 @@ RenderStats Probe::renderAt(const RenderSpec& spec, const FrameCallback& onFrame
 
     std::vector<std::vector<REAL>> ins(fInputs, std::vector<REAL>(block));
     std::vector<std::vector<REAL>> outs(fOutputs, std::vector<REAL>(block));
-    // the buffers never move: their pointers are taken once
-    std::vector<FAUSTFLOAT*>       inputs, outputs;
-    for (auto& channel : ins) {
-        inputs.push_back(reinterpret_cast<FAUSTFLOAT*>(channel.data()));
-    }
-    for (auto& channel : outs) {
-        outputs.push_back(reinterpret_cast<FAUSTFLOAT*>(channel.data()));
-    }
     // held for the first block only: FUI::setButtons in the impulse-test protocol
     std::vector<void*> buttons;
     if (spec.driveButtons) {
@@ -959,11 +940,22 @@ RenderStats Probe::renderAt(const RenderSpec& spec, const FrameCallback& onFrame
         }
     }
     std::vector<double> frame(fOutputs, 0.0);
-    size_t              written = 0, cycle = 0;
-    while (written < spec.frames) {
-        // Apply anything due exactly here, then shorten the block so the next
-        // event also lands on a boundary.
-        for (const Event& event : spec.schedule.at(written)) {
+    // the slice tables: the block's pointers moved to a slice's first frame
+    std::vector<FAUSTFLOAT*> sliceIns(fInputs), sliceOuts(fOutputs);
+    auto slice = [&](size_t pos, size_t count) {
+        if (count == 0) {
+            return;
+        }
+        for (size_t ch = 0; ch < fInputs; ch++) {
+            sliceIns[ch] = reinterpret_cast<FAUSTFLOAT*>(ins[ch].data() + pos);
+        }
+        for (size_t ch = 0; ch < fOutputs; ch++) {
+            sliceOuts[ch] = reinterpret_cast<FAUSTFLOAT*>(outs[ch].data() + pos);
+        }
+        fDsp->compute(static_cast<int>(count), sliceIns.data(), sliceOuts.data());
+    };
+    auto applyAt = [&](size_t at) {
+        for (const Event& event : spec.schedule.at(at)) {
             if (event.kind == Event::Kind::SetParam) {
                 try {
                     set(event.path, event.value);
@@ -972,33 +964,49 @@ RenderStats Probe::renderAt(const RenderSpec& spec, const FrameCallback& onFrame
                 }
             }
         }
-        size_t n = nextBlock(spec.schedule, block, spec.frames, written);
+    };
+    // The grid of `block` frames is kept, as a host calls compute with its
+    // buffer size: a write cuts the block it falls in into slices, so it lands
+    // on its exact frame, and the block is handed over (statistics, onFrame,
+    // the bargraphs a caller reads there) once whole. The last block has the
+    // frames left, the count of a host's last call.
+    size_t cycle = 0;
+    for (size_t start = 0; start < spec.frames; start += block, cycle++) {
+        size_t n   = std::min(block, spec.frames - start);
+        size_t end = start + n;
+        applyAt(start);
         for (void* zone : buttons) {
             setZone(zone, cycle == 0 ? 1.0 : 0.0);
         }
         for (size_t ch = 0; ch < fInputs; ch++) {
             for (size_t j = 0; j < n; j++) {
-                ins[ch][j] = static_cast<REAL>(spec.input.sample(ch, written + j, sampleRate));
+                ins[ch][j] = static_cast<REAL>(spec.input.sample(ch, start + j, sampleRate));
             }
         }
-        // the compute call and nothing else: not the excitation, not the
+        // the compute calls and nothing else: not the excitation, not the
         // statistics, not the dump
-        uint64_t started = spec.time ? nowNanos() : 0;
-        fDsp->compute(static_cast<int>(n), inputs.data(), outputs.data());
+        uint64_t         started = spec.time ? nowNanos() : 0;
+        size_t           pos     = 0;
+        Optional<size_t> next    = spec.schedule.nextAfter(start);
+        while (next && *next < end) {
+            slice(pos, *next - start - pos);
+            applyAt(*next);
+            pos  = *next - start;
+            next = spec.schedule.nextAfter(*next);
+        }
+        slice(pos, n - pos);
         if (spec.time) {
-            timer.record(written, n, secondsSince(started));
+            timer.record(start, n, secondsSince(started));
         }
         for (size_t j = 0; j < n; j++) {
             for (size_t ch = 0; ch < fOutputs; ch++) {
                 frame[ch] = static_cast<double>(outs[ch][j]);
             }
-            accumulator.push(written + j, frame);
-            if (written + j >= spec.skip) {
-                onFrame(written + j, frame);
+            accumulator.push(start + j, frame);
+            if (start + j >= spec.skip) {
+                onFrame(start + j, frame);
             }
         }
-        written += n;
-        cycle++;
     }
     RenderStats stats = accumulator.finish();
     if (spec.time) {

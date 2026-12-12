@@ -41,8 +41,8 @@ struct VoiceState {
     int      curNote  = -1;  // a pitch, or kFreeVoice, kReleaseVoice, kLegatoVoice
     int      nextNote = -1;  // in the legato state, the pitch queued
     int      nextVel  = -1;  // and its velocity
-    uint64_t date     = 0;  // allocation counter: higher is more recent
-    double   level    = 0.0;  // RMS of its last block
+    uint64_t date     = 0;  // when it was last allocated, on the instrument's clock (fDate)
+    double   level    = 0.0;  // RMS of its last block: the loudest of its slices
 };
 
 // What RenderSpec holds, less the driving of buttons: only a note presses a gate.
@@ -108,8 +108,14 @@ class PolyProbe {
     // mydsp_poly::keyOn and keyOff.
     void     keyOn(int pitch, int velocity);
     void     keyOff(int pitch);
-    // One host block: the voices, their mix, the effect. Valid until the next block.
-    const Channels& computeWithInputs(const Channels& inputs, size_t frames);
+    // One host block of 'frames' frames, cut at the events (frame within the
+    // block, in time order): the voices, their mix, the effect. Valid until the
+    // next block.
+    const Channels& computeBlock(const Channels& inputs, size_t frames,
+                                 const std::vector<std::pair<size_t, const Event*>>& events);
+    // One slice of a block: the voices not stolen at its top, mixed at
+    // 'offset', then the effect on that slice of the mix.
+    void            renderSlice(size_t offset, size_t count, const Channels& inputs, const std::vector<bool>& stolen);
     // One block of a stolen voice.
     Channels computeLegato(size_t voice, size_t frames, const Channels& inputs);
     // The zone writes of a note.
@@ -118,6 +124,7 @@ class PolyProbe {
 
     std::vector<Voice>      fVoices;  // instances of one factory
     std::vector<VoiceState> fStates;  // one per voice
+    uint64_t                fDate = 0;  // the instrument's allocation clock: mydsp_poly::fDate
     std::unique_ptr<Probe>  fEffect;  // run once on the mix; null without one
     double                  fStopLevel;  // below it a releasing voice is free
     KeyConversion           fKeyFun = KeyConversion::Freq;
@@ -128,6 +135,7 @@ class PolyProbe {
     std::vector<std::string> fWarnings;
     int                     fSampleRate;
     Channels                fMixed;  // the voices' mix, kept from block to block
+    Channels                fOut;    // the effect's output over the block
 };
 
 #endif
