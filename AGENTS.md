@@ -106,6 +106,7 @@ explicit request.
 | the interval analysis, the certificates, the checks of delays and soundfile parts, `-nocert`, `-mcs` | Gate 7, the acceptance policy : `make -C tests/acceptance-tests check check-nocert check-mcs` |
 | a pass that may slow compilation (normal form, typing, interval analysis) | Gate 8, the compile-time budget : `make -C tests/compile-time-budget check REF=<master-dev faust>` |
 | libfaust state kept between compilations (options, certificates, warnings) | Gate 5, plus `make -C tests/signal-tests check-api-sequence` |
+| how a textual backend writes its output or builds its factory (`produceFactory`, `-o`) | `make -C tests/signal-tests check-aux-files-sequence check-aux-files-vptr` (TESTING.md, Gate 5) |
 
 Commands, expected results and accepted failures are in TESTING.md, one
 section per gate. Do not stop at the first gate that passes.

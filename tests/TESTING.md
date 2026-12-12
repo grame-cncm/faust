@@ -791,6 +791,45 @@ make -C tests/signal-tests check-api-sequence \
 The last line gives the number of steps and the verdict. When the two runs
 differ, the gate prints the first lines of the difference and fails.
 
+**Repeated generations to a file.** A client of `generateAuxFilesFromString`
+(faustwasm's `generateAuxFiles`, an editor, an agent tool) calls it many
+times in one context, each time with `-o <file>`. `aux-files-sequence-test`
+does the same : 60 rounds (`AUX_ROUNDS`) of two programs (an identity and a
+table), in single and double precision, for each backend of `AUX_LANGS`
+(default `cmajor`; `fir` when the library has the FIR backend), each call to
+a file whose name grows with a counter. Every call must succeed and write
+what the first call of its case wrote, and the first files must equal those
+written in fresh processes (`one <lang> [-double]`). The client links the
+static `libfaust.a` of the build under test.
+
+```sh
+make -C tests/signal-tests check-aux-files-sequence \
+  FAUST="$(pwd)/build/bin/faust" LIB="$(pwd)/build/lib" \
+  INC="$(pwd)/architecture" CXX=c++ AUX_LANGS="cmajor fir"
+make -C tests/signal-tests check-aux-files-vptr \
+  FAUST="$(pwd)/build/bin/faust" LIB="$(pwd)/build/lib" \
+  INC="$(pwd)/architecture" CXX=c++ AUX_LANGS="cmajor fir"
+```
+
+A defect of this kind may write the right files natively and still be
+undefined behaviour : up to 2.96.1 the Cmajor and FIR containers read their
+output stream as an `ostringstream` (`static_cast`) to build their factory,
+while with `-o` it is an `ofstream`. The native library happened to read
+harmless bytes; the WebAssembly libfaust of faustwasm threw `length_error`
+or `bad_alloc` on a few calls out of 60, at positions that depend on the
+names of the files and on what the earlier calls left in memory.
+`check-aux-files-vptr` makes such a confusion visible natively : it copies
+`libfaust.a` into `tests/signal-tests/vptr/`, rebuilds there the containers
+of `AUX_LANGS` (`compiler/generator/<lang>/<lang>_code_container.cpp`, or
+`VPTR_SOURCES`) from the current sources with `-fsanitize=vptr` and the flags
+of the build (`VPTR_FLAGS_MAKE`, by default those of `build/libdir`), and
+runs the 60 rounds against it; the first stream used as a type it is not
+stops the run with `runtime error: member call on address ... which does
+not point to an object of type 'std::stringbuf'`. The archive and the
+sources must come from the same commit. Negative control : with
+`VPTR_SOURCES` set to a copy of the container before the fix, the run stops
+at its first call.
+
 ## Gate 6 — canonicity of the normal form
 
 Run this gate when changing the normal form or the rules around it
