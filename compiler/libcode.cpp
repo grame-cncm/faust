@@ -389,7 +389,7 @@ static void compileCLLVM(Tree signals, int numInputs, int numOutputs)
     // To trigger 'sig.dot' generation
     gNewComp->prepare(signals);
 #else
-    throw faustexception("ERROR : -lang cllcm not supported since LLVM backend is not built\n");
+    throw faustexception("ERROR : -lang cllvm not supported since LLVM backend is not built\n");
 #endif
 }
 
@@ -699,7 +699,7 @@ static void compileJSFX(Tree signals, int numInputs, int numOutputs, ostream* ou
     }
     gNewComp->compileMultiSignal(signals);
 #else
-    throw faustexception("ERROR : -lang temp not supported since JSFX backend is not built\n");
+    throw faustexception("ERROR : -lang jsfx not supported since JSFX backend is not built\n");
 #endif
 }
 
