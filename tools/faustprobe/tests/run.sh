@@ -111,6 +111,8 @@ check eval_note 1 "is \`--eval 'nope'\`" --double --eval 'nope' $DSP/small.lib
 check freqresp 0 "22050.0,-9.54242509439" --double --freqresp 1:22050:22050 --eval '*(0.5) : onepole(0.5)' $DSP/small.lib
 check not_homogeneous 1 "homogeneity" --double --freqresp 8 $DSP/nonlin.dsp
 check not_invariant 1 "time invariance" --double --freqresp 8 $DSP/lfo.dsp
+# a 0.5 Hz LFO on a one-pole: at its crest after 24000 frames, where 37 frames do not see it move
+check slow_lfo 1 "a shift of 37 frames did not see it change" --sr 48000 -n 48000 --settle 24000 --freqresp 4 $DSP/slow_lfo.dsp
 
 # Polyphony: the outputs are what the note wrote
 check poly_note 0 "0,440.0,1.0,1.0" --double --nvoices 1 -n 1 --note 69:127@0 $DSP/synth.dsp

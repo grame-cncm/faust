@@ -941,6 +941,20 @@ size_t shiftFor(size_t frames)
     return std::max<size_t>(std::min<size_t>(37, frames / 4), 1);
 }
 
+// Non-round fractions, so that common LFO rates come back at another phase.
+std::vector<size_t> longShiftsFor(size_t frames)
+{
+    size_t              shortShift = shiftFor(frames);
+    std::vector<size_t> shifts;
+    for (double fraction : {0.2371, 0.4129}) {
+        size_t shift = size_t(std::floor(double(frames) * fraction));
+        if (shift > shortShift && std::find(shifts.begin(), shifts.end(), shift) == shifts.end()) {
+            shifts.push_back(shift);
+        }
+    }
+    return shifts;
+}
+
 // See analysis.h.
 const std::vector<Property>& allProperties()
 {

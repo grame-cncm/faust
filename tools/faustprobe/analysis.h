@@ -173,6 +173,9 @@ Optional<double>       tailEnergyFraction(const std::vector<double>& samples);
 double                 defaultLinearityTolerance(bool isDouble);
 // The delay of the time-invariance check: 37, or a quarter of a short window.
 size_t                 shiftFor(size_t frames);
+// The delays of its second pass, for a slow modulation that 37 frames do not see
+// move: 23.71 % and 41.29 % of the window, the ones longer than shiftFor().
+std::vector<size_t>    longShiftsFor(size_t frames);
 
 // One of the three properties checked before a response is transformed.
 enum class Property { Homogeneity, TimeInvariance, Superposition };

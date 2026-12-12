@@ -481,12 +481,36 @@ static void loudnessDescriptors()
 }
 
 // Each group counts its failures; the exit status is the verdict.
+// The delays of the time-invariance checks.
+static void linearityShifts()
+{
+    auto text = [](const std::vector<size_t>& v) {
+        std::string s;
+        for (size_t x : v) s += (s.empty() ? "" : ",") + std::to_string(x);
+        return s;
+    };
+    same(text(longShiftsFor(48000)), "11380,19819", "long shifts of 48000 frames");
+    same(text(longShiftsFor(4096)), "971,1691", "long shifts of 4096 frames");
+    same(text(longShiftsFor(160)), "66", "long shifts of 160 frames");
+    same(text(longShiftsFor(16)), "6", "long shifts of 16 frames");
+    same(text(longShiftsFor(4)), "", "long shifts of 4 frames");
+    for (size_t frames : {4, 16, 100, 1000, 15000}) {
+        for (size_t shift : longShiftsFor(frames)) {
+            if (!(shift > shiftFor(frames) && shift < frames / 2)) {
+                printf("FAIL long shift %zu of %zu frames\n", shift, frames);
+                gFailures++;
+            }
+        }
+    }
+}
+
 int main()
 {
     numbers();
     json();
     audio();
     analysis();
+    linearityShifts();
     bs1770Tests();
     loudnessDescriptors();
     printf(gFailures == 0 ? "unit: all passed\n" : "unit: %d failure(s)\n", gFailures);

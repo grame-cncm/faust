@@ -25,6 +25,7 @@ struct PointResponse {
     Assignments                                    set;  // the swept controls at this point
     RenderStats                                    stats;  // of the unit impulse response
     std::vector<std::pair<Property, double>>       deviations;  // measured departure from each property, relative to the peak
+    double                                         longDeviation = 0.0;  // of time invariance, over the long shifts
     std::vector<std::vector<FreqPoint>>            responses;  // per output, the response at each frequency
     std::vector<Optional<double>>                  tails;  // per output, the share of the energy in the last tenth
 
@@ -102,7 +103,8 @@ class Family {
         fClamps.checkAxes(fProbe->controls(), fAxes, args.clamp);
         fLabels = outputLabels(args, fCompiled, fProbe->outputs());
         fHz     = fGrid.frequencies();
-        fShift  = shiftFor(args.render);
+        fShift      = shiftFor(args.render);
+        fLongShifts = longShiftsFor(args.render);
         fPoints = cartesian(fAxes);
     }
 
@@ -134,6 +136,7 @@ class Family {
     std::vector<double>    fHz;  // the grid's frequencies
     double                 fTolerance = 0.0;  // of the checks, relative to the response's peak
     size_t                 fShift     = 1;  // the delay of the time-invariance check
+    std::vector<size_t>    fLongShifts;  // the delays of its second pass, for a slow modulation
     Optional<size_t>       fChannel;  // the excited input, or all of them
     Assignments            fFixed;  // --set
     std::vector<Axis>      fAxes;
@@ -205,22 +208,37 @@ class Family {
                           nonFiniteName(first.value.second.value) + "); " + str(response.stats.nonFiniteFrames) +
                           " of " + str(fArgs.render) + " frames affected");
         }
-        // is there a transfer function to measure?
+        // is there a transfer function to measure? The three checks, then time
+        // invariance again over long shifts, for a slow modulation.
+        std::vector<std::pair<Property, size_t>> checks;
         for (Property property : allProperties()) {
-            Samples answer;
-            renderTaps(point, propertyTaps(property, fShift), false, answer);
+            checks.push_back(std::make_pair(property, fShift));
+        }
+        for (size_t shift : fLongShifts) {
+            checks.push_back(std::make_pair(Property::TimeInvariance, shift));
+        }
+        for (const auto& check : checks) {
+            Property property = check.first;
+            size_t   shift    = check.second;
+            Samples  answer;
+            renderTaps(point, propertyTaps(property, shift), false, answer);
             Tolerance tolerance;
             tolerance.rel         = fTolerance;
-            Comparison comparison = compare(answer, propertyExpected(property, h, fShift), tolerance, nullptr);
+            Comparison comparison = compare(answer, propertyExpected(property, h, shift), tolerance, nullptr);
             auto       beyond     = comparison.firstBeyond();
             if (beyond) {
-                throw Failure(notAResponse(point, at, property, beyond.value.first, beyond.value.second, response.stats));
+                throw Failure(
+                    notAResponse(point, at, property, shift, beyond.value.first, beyond.value.second, response.stats));
             }
             double worst = 0.0;
             for (const auto& channel : comparison.channels) {
                 worst = std::max(worst, channel.second.maxRel);
             }
-            response.deviations.push_back(std::make_pair(property, worst));
+            if (shift == fShift) {
+                response.deviations.push_back(std::make_pair(property, worst));
+            } else {
+                response.longDeviation = std::max(response.longDeviation, worst);
+            }
         }
         for (const std::vector<double>& channel : h.channels) {
             response.responses.push_back(frequencyResponse(channel, double(fArgs.sr), fHz));
@@ -231,16 +249,21 @@ class Family {
 
     // The refusal of a program that is not linear and time-invariant at a
     // point: the property it breaks, where, and what can be established of the cause.
-    std::string notAResponse(const Point& point, const std::string& at, Property property, size_t output,
-                             const Disagreement& d, const RenderStats& stats)
+    std::string notAResponse(const Point& point, const std::string& at, Property property, size_t shift,
+                             size_t output, const Disagreement& d, const RenderStats& stats)
     {
         std::string error =
             "--freqresp: " + at +
             "the program is not linear and time-invariant: its impulse response has no transfer function to give\n  " +
-            propertyViolation(property, fArgs.settle, fShift) + "\n  first: frame " + str(d.frame) + ", out" +
+            propertyViolation(property, fArgs.settle, shift) + "\n  first: frame " + str(d.frame) + ", out" +
             str(output) + ": " + fFmt.sample(d.value) + " where " + fFmt.sample(d.reference) +
             " was expected (tolerance " + scientific(fTolerance) + " of the peak)\n  usual cause: " +
             propertyUsualCause(property);
+        if (shift != fShift) {
+            error += "\n  a shift of " + str(fShift) +
+                     " frames did not see it change: a slow modulation, or one near its peak or its trough at frame " +
+                     str(fArgs.settle);
+        }
         // what the program says to silence: said when it is of a size to
         // explain the refusal, which the 1e-20 a reverberator injects is not
         Samples     unused;
@@ -305,6 +328,10 @@ class Family {
         Json linearity = Json::object().set("tolerance", fTolerance).set("shift", fShift);
         for (const auto& deviation : response.deviations) {
             linearity.set(propertyName(deviation.first), deviation.second);
+        }
+        if (!fLongShifts.empty()) {
+            linearity.set("long_shifts", Json::sizes(fLongShifts));
+            linearity.set("time_invariance_long", response.longDeviation);
         }
         Json set = Json::object();
         for (const auto& value : response.set) {
