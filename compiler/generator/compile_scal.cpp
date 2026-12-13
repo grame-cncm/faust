@@ -5048,14 +5048,26 @@ struct CutFlow {
     }
 };
 
+// the name of the function of the C library a node calls, empty when it calls none
+static std::string cutMathCall(Tree t)
+{
+    static const std::set<std::string> calls = {
+        "sin",  "cos",  "tan",  "asin",      "acos", "atan",  "atan2", "exp",   "exp2",  "exp10", "log",
+        "log2", "log10", "pow", "remainder", "fmod", "sinh",  "cosh",  "tanh",  "asinh", "acosh", "atanh"};
+    if (sigXtendedData(t) != nullptr) {
+        std::string nm = ((xtended*)sigXtendedData(t))->sname();
+        if (calls.count(nm)) {
+            return nm;
+        }
+    }
+    return "";
+}
+
 // the weight of a node, an estimate of its operations : n - 1 for an n-ary sum or product, 4 for
 // a division or a remainder, 8 for a function of the C library, 2n - 3 for a filter of n operands,
 // 0 for a projection, an input, a bargraph or an attach, 1 otherwise
 int cutWeight(Tree t)
 {
-    static const std::set<std::string> calls = {
-        "sin",  "cos",  "tan",  "asin",      "acos", "atan",  "atan2", "exp",   "exp2",  "exp10", "log",
-        "log2", "log10", "pow", "remainder", "fmod", "sinh",  "cosh",  "tanh",  "asinh", "acosh", "atanh"};
     tvec V;
     int  op, i;
     Tree x, y, ff, largs, label, mn, mx;
@@ -5069,7 +5081,7 @@ int cutWeight(Tree t)
         return 8;
     }
     if (sigXtendedData(t) != nullptr) {
-        return calls.count(((xtended*)sigXtendedData(t))->sname()) ? 8 : 1;
+        return cutMathCall(t).empty() ? 1 : 8;
     }
     if (isSigFIR(t, V) || isSigIIR(t, V) || kernelWorkVec(t, V)) {
         return std::max(1, 2 * int(V.size()) - 3);
@@ -5304,6 +5316,58 @@ void ScalarCompiler::planCut(Tree Lg, const std::vector<Tree>& S0)
             }
         }
     }
+    // what a node reads inline, through the nodes of the sample compiled in their reader : the calls
+    // of the C library, the inputs, the delayed reads ; and its memory streams
+    std::vector<std::vector<std::pair<long, long>>> skeys(n);
+    {
+        std::map<std::string, Tree> callRep;
+        for (int v = 0; v < n; v++) {
+            std::vector<Tree>        work{V[v]};
+            std::unordered_set<Tree> seen{V[v]};
+            while (!work.empty()) {
+                Tree u = work.back();
+                work.pop_back();
+                Tree        x, y;
+                int         ich;
+                std::string nm = cutMathCall(u);
+                if (!nm.empty()) {
+                    auto r = callRep.emplace(nm, V[v]);
+                    if (!r.second) {
+                        unite(r.first->second, V[v]);
+                    }
+                }
+                if (isSigInput(u, &ich)) {
+                    skeys[v].push_back({-1000L - ich, 0});
+                } else if (isSigDelay(u, x, y)) {
+                    Occurrences* ox = fOccMarkup->retrieve(x);
+                    if (ox && ox->getMaxDelay() >= 16) {
+                        interval I    = getCertifiedSigType(y)->getInterval();
+                        int      dmin = int(I.lo());
+                        auto     jx   = ix.find(x);
+                        skeys[v].push_back({jx == ix.end() ? -3L : long(jx->second), dmin >= 1 ? dmin / 16 : -1 - v});
+                    }
+                }
+                for (const auto& e : F.destinations(u)) {
+                    // a node slower than the sample is computed outside the loop
+                    if (e.second.count(0) && !ix.count(e.first) && e.first->getType() &&
+                        getCertifiedSigType(e.first)->variability() >= kSamp && seen.insert(e.first).second) {
+                        work.push_back(e.first);
+                    }
+                }
+            }
+            Occurrences* ot = fOccMarkup->retrieve(V[v]);
+            if (ot && ot->getMaxDelay() >= 16) {
+                skeys[v].push_back({long(v), -100000L});
+            }
+        }
+        long o = 0;
+        for (Tree l = Lg; !isNil(l); l = tl(l), o++) {
+            auto j = ix.find(hd(l));
+            if (j != ix.end()) {
+                skeys[j->second].push_back({-2000L - o, 0});
+            }
+        }
+    }
     std::vector<int> cls(n), clsOf(n, -1);
     int              k = 0;
     for (int v = 0; v < n; v++) {
@@ -5481,6 +5545,20 @@ void ScalarCompiler::planCut(Tree Lg, const std::vector<Tree>& S0)
         return b;
     };
 
+    // the streams of the whole loop, and of the two loops of a cut (each buffer is a stream of both)
+    auto streamsOf = [&](const std::vector<char>* in1, int& s1, int& s2) {
+        std::set<std::pair<long, long>> a, b;
+        for (int v = 0; v < n; v++) {
+            auto& d = (in1 == nullptr || (*in1)[comp[v]]) ? a : b;
+            d.insert(skeys[v].begin(), skeys[v].end());
+        }
+        int nbuf = (in1 == nullptr) ? 0 : buffers(*in1);
+        s1       = int(a.size()) + nbuf;
+        s2       = int(b.size()) + nbuf;
+    };
+    int ML, ML2;
+    streamsOf(nullptr, ML, ML2);
+    int                chosenS1 = 0, chosenS2 = 0;
     std::vector<char> chosen;  // per component, 1 : the first loop
     std::ostringstream why;
     if (!gGlobal->gCutFile.empty()) {
@@ -5681,24 +5759,44 @@ void ScalarCompiler::planCut(Tree Lg, const std::vector<Tree>& S0)
                 }
             }
         }
-        int best = -1;
+        // the cuts that satisfy every constraint : the fewest buffers, then the fewest streams in
+        // the larger loop, then the best balance
+        int best = -1, bestS = 0, nbal = 0;
         for (size_t j = 0; j < cands.size(); j++) {
             long   w1  = candW1[j];
             double bal = double(std::min(w1, W - w1)) / double(W);
             if (bal < 0.4) {
                 continue;
             }
-            if (best < 0 || candBuf[j] < candBuf[best] ||
-                (candBuf[j] == candBuf[best] && std::min(w1, W - w1) > std::min(candW1[best], W - candW1[best]))) {
-                best = int(j);
+            nbal++;
+            int s1, s2;
+            streamsOf(&cands[j], s1, s2);
+            int sm = std::max(s1, s2);
+            if (sm > ML) {
+                continue;
+            }
+            bool better = best < 0 || candBuf[j] < candBuf[best] || (candBuf[j] == candBuf[best] && sm < bestS) ||
+                          (candBuf[j] == candBuf[best] && sm == bestS &&
+                           std::min(w1, W - w1) > std::min(candW1[best], W - candW1[best]));
+            if (better) {
+                best     = int(j);
+                bestS    = sm;
+                chosenS1 = s1;
+                chosenS2 = s2;
             }
         }
         if (best < 0) {
-            fClass->addZone3(subst("// cut: none, W = $0, no cut of balance 0.4 among $1", T(int(W)), T(int(cands.size()))));
+            if (nbal == 0) {
+                fClass->addZone3(subst("// cut: none, W = $0, no cut of balance 0.4 among $1", T(int(W)), T(int(cands.size()))));
+            } else {
+                fClass->addZone3(subst("// cut: none, W = $0, $1 cuts of balance 0.4 among $2, none within the $3 streams",
+                                       T(int(W)), T(nbal), T(int(cands.size())), T(ML)));
+            }
             return;
         }
         chosen = cands[best];
-        why << "W = " << W << ", first loop " << candW1[best] << ", " << cands.size() << " candidates";
+        why << "W = " << W << ", first loop " << candW1[best] << ", " << cands.size() << " candidates, streams " << ML
+            << " -> " << chosenS1 << "/" << chosenS2;
     }
 
     // the loops of the nodes, the buffers of the values read by the second loop
@@ -5723,6 +5821,9 @@ void ScalarCompiler::planCut(Tree Lg, const std::vector<Tree>& S0)
         }
     }
     fClass->addZone3(subst("// cut: two loops, $0, $1 buffers", why.str(), T(nb)));
+    if (getenv("FAUST_CUT_RUM") != nullptr) {
+        cutRumReport(Lg, S, V, preds, F);
+    }
     fCutOn = true;
     fClass->openCutLoops();
     cutSelect(0);
@@ -5734,6 +5835,183 @@ void ScalarCompiler::planCut(Tree Lg, const std::vector<Tree>& S0)
             fClass->addCutStore(Statement("", subst("$0[i] = $1;", b->second, code)));
         }
     }
+}
+
+/**
+ * Diagnostic of a cut (FAUST_CUT_RUM set) : for the whole loop and for each of the two loops,
+ * the register pressure (R) of the emitted order and of a breadth-first order, the superword
+ * opportunities of the emitted order (U), and the memory streams (M) ; then the shape classes the
+ * cut separates. A value of the first loop read by the second is a load of the second loop. Reads
+ * no tree it does not find in the graph, creates none.
+ */
+void ScalarCompiler::cutRumReport(Tree Lg, const std::vector<Tree>& S, const std::vector<Tree>& V,
+                                  const std::vector<std::vector<int>>& preds, const digraph<Tree>& F)
+{
+    const int                     n = int(V.size());
+    std::unordered_map<Tree, int> ix;
+    for (int v = 0; v < n; v++) {
+        ix[V[v]] = v;
+    }
+    std::vector<int> part(n);
+    for (int v = 0; v < n; v++) {
+        part[v] = fCutPart[V[v]];
+    }
+    // the shapes, on the immediate graph of the cut nodes
+    digraph<Tree> DT;
+    for (int v = 0; v < n; v++) {
+        DT.add(V[v]);
+        for (int p : preds[v]) {
+            DT.add(V[v], V[p]);
+        }
+    }
+    auto shapeT = ocppShapeFunctor(DT);
+    std::vector<long> shp(n);
+    for (int v = 0; v < n; v++) {
+        shp[v] = shapeT(V[v]);
+    }
+    // the graphs : whole (-1), loop 0, loop 1 ; node n + u is the load of buffered value u
+    auto build = [&](int k) {
+        digraph<int> D;
+        for (int v = 0; v < n; v++) {
+            if (k >= 0 && part[v] != k) {
+                continue;
+            }
+            D.add(v);
+            for (int p : preds[v]) {
+                if (k < 0 || part[p] == k) {
+                    D.add(v, p);
+                } else {
+                    D.add(v, n + p);
+                }
+            }
+        }
+        return D;
+    };
+    auto shapeI = std::function<long(const int&)>([&](const int& v) -> long {
+        return v < n ? shp[v] : -1 - v;
+    });
+    auto memI = std::function<bool(const int&)>([&](const int& v) -> bool {
+        return v >= n || ocppIsMemNode(V[v]);
+    });
+    // the memory streams of a loop : inputs, outputs, delay lines of at least 16 cells (a read per
+    // delay range of 16, a write), the buffers of the cut
+    auto streams = [&](int k, int& nin, int& nout, int& nrd, int& nwr, int& nbuf) {
+        std::set<int>                   ins;
+        std::set<std::pair<long, long>> rd, wr;
+        nout = 0;
+        nbuf = 0;
+        for (Tree o = Lg; !isNil(o); o = tl(o)) {
+            auto j = ix.find(hd(o));
+            if (j != ix.end() && (k < 0 || part[j->second] == k)) {
+                nout++;
+            }
+        }
+        for (int v = 0; v < n; v++) {
+            if (k >= 0 && part[v] != k) {
+                continue;
+            }
+            Tree t = V[v], x, y;
+            for (const auto& e : F.destinations(t)) {
+                int ich;
+                if (e.second.count(0) && isSigInput(e.first, &ich)) {
+                    ins.insert(ich);
+                }
+            }
+            Occurrences* ot = fOccMarkup->retrieve(t);
+            if (ot && ot->getMaxDelay() >= 16) {
+                wr.insert({long(v), 0});
+            }
+            if (isSigDelay(t, x, y)) {
+                Occurrences* ox = fOccMarkup->retrieve(x);
+                if (ox && ox->getMaxDelay() >= 16) {
+                    interval I    = getCertifiedSigType(y)->getInterval();
+                    int      dmin = int(I.lo());
+                    auto     jx   = ix.find(x);
+                    rd.insert({jx == ix.end() ? -1L : long(jx->second), dmin >= 1 ? dmin / 16 : -1});
+                }
+            }
+            if (k >= 0) {
+                if (k == 0 && fCutBuf.count(t)) {
+                    nbuf++;
+                }
+                if (k == 1) {
+                    for (int p : preds[v]) {
+                        if (part[p] == 0) {
+                            ins.insert(-1 - p);  // a buffer read, counted once per value
+                        }
+                    }
+                }
+            }
+        }
+        nin = 0;
+        for (int c : ins) {
+            if (c >= 0) {
+                nin++;
+            } else {
+                nbuf++;
+            }
+        }
+        nrd = int(rd.size());
+        nwr = int(wr.size());
+    };
+    std::ostringstream out;
+    for (int k = -1; k <= 1; k++) {
+        digraph<int>     D = build(k);
+        std::vector<int> E;
+        for (Tree s : S) {
+            auto j = ix.find(s);
+            if (j != ix.end() && (k < 0 || part[j->second] == k)) {
+                if (k == 1) {
+                    for (int p : preds[j->second]) {
+                        if (part[p] == 0 && std::find(E.begin(), E.end(), n + p) == E.end()) {
+                            E.push_back(n + p);
+                        }
+                    }
+                }
+                E.push_back(j->second);
+            }
+        }
+        schedule<int>    B  = bfschedule(D);
+        schedquality     qe = squality(D, E, 8, 4, shapeI, memI, 3);
+        schedquality     qb = squality(D, B.elements(), 8, 4, shapeI, memI, 3);
+        int              nin, nout, nrd, nwr, nbuf;
+        streams(k, nin, nout, nrd, nwr, nbuf);
+        std::map<long, int> cls;
+        for (int v = 0; v < n; v++) {
+            if (k < 0 || part[v] == k) {
+                cls[shp[v]]++;
+            }
+        }
+        int rep = 0, repn = 0, cnt4 = 0;
+        for (const auto& c : cls) {
+            if (c.second >= 2) {
+                rep++;
+                repn += c.second;
+            }
+            cnt4 += c.second / 4;
+        }
+        out << "// cut-rum " << (k < 0 ? "whole" : (k == 0 ? "loop0" : "loop1")) << " nodes=" << E.size()
+            << " R(emitted/bf)=" << qe.peak << "/" << qb.peak << " U(isoadj/packs4/classes4)=" << qe.isoadj << "/"
+            << qe.packs4 << "/" << cnt4 << " repeated=" << rep << ":" << repn << " M(in/out/rd/wr/buf)=" << nin
+            << "/" << nout << "/" << nrd << "/" << nwr << "/" << nbuf
+            << " streams=" << (nin + nout + nrd + nwr + nbuf) << "\n";
+    }
+    // the shape classes present in both loops
+    std::map<long, std::pair<int, int>> both;
+    for (int v = 0; v < n; v++) {
+        auto& c = both[shp[v]];
+        (part[v] == 0 ? c.first : c.second)++;
+    }
+    int splitc = 0, splitn = 0, splitmin = 0;
+    for (const auto& c : both) {
+        if (c.second.first > 0 && c.second.second > 0) {
+            splitc++;
+            splitn += c.second.first + c.second.second;
+            splitmin += std::min(c.second.first, c.second.second);
+        }
+    }
+    out << "// cut-rum split classes=" << splitc << " nodes=" << splitn << " minority=" << splitmin;
+    fClass->addZone3(out.str());
 }
 
 /**
