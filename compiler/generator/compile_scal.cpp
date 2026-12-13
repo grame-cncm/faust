@@ -5785,6 +5785,23 @@ void ScalarCompiler::planCut(Tree Lg, const std::vector<Tree>& S0)
                 chosenS2 = s2;
             }
         }
+        if (const char* pk = getenv("FAUST_CUT_PICK")) {
+            // an experiment : the pick-th cut of balance 0.4, whatever the other constraints
+            int want = atoi(pk), seen = 0;
+            best     = -1;
+            for (size_t j = 0; j < cands.size() && best < 0; j++) {
+                long w1 = candW1[j];
+                if (double(std::min(w1, W - w1)) / double(W) >= 0.4 && seen++ == want) {
+                    best = int(j);
+                    streamsOf(&cands[j], chosenS1, chosenS2);
+                }
+            }
+            if (best < 0) {
+                fClass->addZone3(subst("// cut: none, pick $0 of $1", T(want), T(nbal)));
+                return;
+            }
+            why << "pick " << want << " of " << nbal << ", ";
+        }
         if (best < 0) {
             if (nbal == 0) {
                 fClass->addZone3(subst("// cut: none, W = $0, no cut of balance 0.4 among $1", T(int(W)), T(int(cands.size()))));
