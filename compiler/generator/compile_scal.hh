@@ -187,6 +187,8 @@ class ScalarCompiler : public Compiler {
     std::unordered_map<Tree, std::string>        fCutBuf;
     std::unordered_map<Tree, int>                fCutCompiledIn;  ///< an input : the loop of its first read
     void                                         planCut(Tree Lg, const std::vector<Tree>& S);
+    void cutRumReport(Tree Lg, const std::vector<Tree>& S, const std::vector<Tree>& V,
+                      const std::vector<std::vector<int>>& preds, const digraph<Tree>& F);
     void                                         cutSelect(int p);
     std::string                                  cutCS(Tree sig);
     std::string                                  CSplain(Tree sig);
