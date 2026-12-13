@@ -1,4 +1,5 @@
 // The combiners must compute blocks longer than their intermediate buffers.
+#include <algorithm>
 #include <iostream>
 #include <memory>
 #include <vector>
@@ -64,6 +65,8 @@ int main()
 
     auto check = [&](const char* name, dsp* combined, FAUSTFLOAT scale, bool dated) {
         std::unique_ptr<dsp> owner(combined);
+        // A sentinel, so that a frame the combiner does not write is not taken from the previous case
+        std::fill(output.begin(), output.end(), FAUSTFLOAT(-1));
         combined->init(48000);
         if (dated) {
             combined->compute(1000., count, inputs, outputs);

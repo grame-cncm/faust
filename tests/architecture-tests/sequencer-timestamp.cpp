@@ -23,30 +23,34 @@
  ************************************************************************/
 
 #include <cstdio>
+#include <vector>
 
 #include "faust/dsp/dsp-combiner.h"
 
 class dated_dsp : public dsp {
    private:
     int fGain;
+    int fSampleRate;
 
    public:
-    int    fDatedCalls   = 0;
-    int    fUndatedCalls = 0;
-    double fLastDate     = 0;
+    int                 fDatedCalls   = 0;
+    int                 fUndatedCalls = 0;
+    double              fLastDate     = 0;
+    std::vector<double> fDates;   // date of each dated call
+    std::vector<int>    fCounts;  // length of each dated call
 
-    explicit dated_dsp(int gain) : fGain(gain) {}
+    explicit dated_dsp(int gain, int sample_rate = 48000) : fGain(gain), fSampleRate(sample_rate) {}
 
     int        getNumInputs() override { return 1; }
     int        getNumOutputs() override { return 1; }
     void       buildUserInterface(UI*) override {}
-    int        getSampleRate() override { return 48000; }
+    int        getSampleRate() override { return fSampleRate; }
     void       init(int) override {}
     void       instanceInit(int) override {}
     void       instanceConstants(int) override {}
     void       instanceResetUserInterface() override {}
     void       instanceClear() override {}
-    dated_dsp* clone() override { return new dated_dsp(fGain); }
+    dated_dsp* clone() override { return new dated_dsp(fGain, fSampleRate); }
     void       metadata(Meta*) override {}
 
     void compute(int count, FAUSTFLOAT** inputs, FAUSTFLOAT** outputs) override
@@ -61,11 +65,56 @@ class dated_dsp : public dsp {
     {
         ++fDatedCalls;
         fLastDate = date_usec;
+        fDates.push_back(date_usec);
+        fCounts.push_back(count);
         for (int i = 0; i < count; ++i) {
             outputs[0][i] = fGain * inputs[0][i] + FAUSTFLOAT(date_usec / 1000);
         }
     }
 };
+
+// A block longer than the buffers of the sequencer is computed in slices: each child receives
+// every slice, dated with its first frame, and the outputs of each slice land at its frames.
+static bool checkSlices(const char* name, double date, int sample_rate, int buffer_size, int count,
+                        const std::vector<double>& dates, const std::vector<int>& counts)
+{
+    dated_dsp*    first  = new dated_dsp(1, sample_rate);
+    dated_dsp*    second = new dated_dsp(2, sample_rate);
+    dsp_sequencer sequence(first, second, buffer_size);
+    sequence.init(48000);
+
+    std::vector<FAUSTFLOAT> input(count), output(count, FAUSTFLOAT(-1));
+    for (int i = 0; i < count; ++i) {
+        input[i] = FAUSTFLOAT(i);
+    }
+    FAUSTFLOAT* inputs[]  = {input.data()};
+    FAUSTFLOAT* outputs[] = {output.data()};
+    sequence.compute(date, count, inputs, outputs);
+
+    bool ok = first->fDates == dates && second->fDates == dates && first->fCounts == counts &&
+              second->fCounts == counts && first->fUndatedCalls == 0 && second->fUndatedCalls == 0;
+    for (size_t slice = 0, frame = 0; ok && slice < dates.size(); frame += counts[slice++]) {
+        for (int i = 0; i < counts[slice]; ++i) {
+            // The two children's computation, with the date of the slice
+            FAUSTFLOAT shift    = FAUSTFLOAT(dates[slice] / 1000);
+            FAUSTFLOAT middle   = 1 * input[frame + i] + shift;
+            FAUSTFLOAT expected = 2 * middle + shift;
+            if (output[frame + i] != expected) {
+                std::fprintf(stderr, "%s: frame %d, got %a, expected %a\n", name, int(frame) + i,
+                             double(output[frame + i]), double(expected));
+                return false;
+            }
+        }
+    }
+    if (!ok) {
+        std::fprintf(stderr, "%s: %d dated calls of the first DSP:", name, int(first->fDates.size()));
+        for (size_t i = 0; i < first->fDates.size(); ++i) {
+            std::fprintf(stderr, " [%d frames at %.17g]", first->fCounts[i], first->fDates[i]);
+        }
+        std::fprintf(stderr, "\n");
+    }
+    return ok;
+}
 
 int main()
 {
@@ -104,6 +153,29 @@ int main()
         return 1;
     }
 
+    // 10 frames through buffers of 4: slices of 4, 4 and 2 frames
+    const double slice1 = 1000. + 4 * 1000000. / 48000;
+    const double slice2 = 1000. + 8 * 1000000. / 48000;
+    if (!checkSlices("dated slices", 1000., 48000, 4, 10, {1000., slice1, slice2}, {4, 4, 2})) {
+        return 1;
+    }
+    // -1 (control timestamps in frames) is given to every slice unchanged
+    if (!checkSlices("slices dated -1", -1., 48000, 4, 10, {-1., -1., -1.}, {4, 4, 2})) {
+        return 1;
+    }
+    // A block that fits in the buffers keeps the caller's date, even if the DSP reports a
+    // sample rate of 0
+    if (!checkSlices("short block, sample rate 0", 1000., 0, 4, 3, {1000.}, {3})) {
+        return 1;
+    }
+    // A buffer size of 0 is taken as 1 frame: slicing still moves forward
+    const double frame1 = 1000. + 1000000. / 48000;
+    const double frame2 = 1000. + 2 * 1000000. / 48000;
+    if (!checkSlices("buffer size 0", 1000., 48000, 0, 3, {1000., frame1, frame2}, {1, 1, 1})) {
+        return 1;
+    }
+
     std::puts("sequencer timestamp forwarding: 6 samples and both child call paths passed");
+    std::puts("sequencer slices: dates, lengths and samples of 4 sliced blocks passed");
     return 0;
 }

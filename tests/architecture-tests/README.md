@@ -91,4 +91,11 @@ make -C tests/architecture-tests check-combiner-long-block
 The sequencer, splitter, merger and crossfader combiners use intermediate
 buffers of 4096 frames. A block of 10000 frames of a running counter must go
 through each of them, in float and double, sample-exact across the slices
-they are computed in, including the dated `compute` of the sequencer.
+they are computed in, including the dated `compute` of the sequencer. The
+outputs are filled with a sentinel first, so that a slice left uncomputed is
+seen.
+
+`check-sequencer-timestamp` checks the date of each slice of the dated
+sequencer: the first slice keeps the caller's date, the next ones add their
+offset at the sample rate of the DSP, a date of -1 (timestamps in frames) is
+passed unchanged, and a buffer size of 0 is taken as 1 frame.

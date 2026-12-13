@@ -144,8 +144,9 @@ class dsp_binary_combiner : public ::dsp {
 
      public:
 
+        // A buffer of at least one frame, so that computeSlices always moves forward
         dsp_binary_combiner(::dsp* dsp1, ::dsp* dsp2, int buffer_size, Layout layout, const std::string& label)
-        :fDSP1(dsp1), fDSP2(dsp2), fBufferSize(buffer_size), fLayout(layout), fLabel(label),
+        :fDSP1(dsp1), fDSP2(dsp2), fBufferSize((buffer_size > 0) ? buffer_size : 1), fLayout(layout), fLabel(label),
         fSliceInputs(nullptr), fSliceOutputs(nullptr)
         {}
 
@@ -257,8 +258,10 @@ class dsp_sequencer : public dsp_binary_combiner {
         virtual void compute(double date_usec, int count, FAUSTFLOAT** inputs, FAUSTFLOAT** outputs)
         {
             computeSlices(count, inputs, outputs, [this, date_usec](int frame, int slice, FAUSTFLOAT** ins, FAUSTFLOAT** outs) {
-                // A date of -1 means the control timestamps are given in frames (see timed-dsp.h)
-                double date = (date_usec == -1) ? date_usec : date_usec + frame * 1000000. / getSampleRate();
+                // A date of -1 means the control timestamps are given in frames (see timed-dsp.h).
+                // The first slice keeps the caller's date: a block that fits in the buffers is
+                // computed exactly as before, whatever the sample rate the DSP reports.
+                double date = (date_usec == -1 || frame == 0) ? date_usec : date_usec + frame * 1000000. / getSampleRate();
                 fDSP1->compute(date, slice, ins, fDSP1Outputs);
                 fDSP2->compute(date, slice, fDSP1Outputs, outs);
             });
