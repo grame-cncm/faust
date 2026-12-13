@@ -5760,8 +5760,12 @@ void ScalarCompiler::planCut(Tree Lg, const std::vector<Tree>& S0)
             }
         }
         // the cuts that satisfy every constraint : the fewest buffers, then the fewest streams in
-        // the larger loop, then the best balance
-        int best = -1, bestS = 0, nbal = 0;
+        // the larger loop, then the best balance. A cut must reduce the memory streams : each loop
+        // keeps at most 4/5 of the streams of the whole loop, and at most kStreams of them. Halving
+        // a loop of a hundred streams leaves two loops beyond what the prefetchers and the line fill
+        // buffers can follow, and then the cut only adds a loop
+        const int kStreams = 48;
+        int       best = -1, bestS = 0, nbal = 0;
         for (size_t j = 0; j < cands.size(); j++) {
             long   w1  = candW1[j];
             double bal = double(std::min(w1, W - w1)) / double(W);
@@ -5772,7 +5776,7 @@ void ScalarCompiler::planCut(Tree Lg, const std::vector<Tree>& S0)
             int s1, s2;
             streamsOf(&cands[j], s1, s2);
             int sm = std::max(s1, s2);
-            if (sm > ML) {
+            if (5 * sm > 4 * ML || sm > kStreams) {
                 continue;
             }
             bool better = best < 0 || candBuf[j] < candBuf[best] || (candBuf[j] == candBuf[best] && sm < bestS) ||
@@ -5806,8 +5810,8 @@ void ScalarCompiler::planCut(Tree Lg, const std::vector<Tree>& S0)
             if (nbal == 0) {
                 fClass->addZone3(subst("// cut: none, W = $0, no cut of balance 0.4 among $1", T(int(W)), T(int(cands.size()))));
             } else {
-                fClass->addZone3(subst("// cut: none, W = $0, $1 cuts of balance 0.4 among $2, none within the $3 streams",
-                                       T(int(W)), T(nbal), T(int(cands.size())), T(ML)));
+                fClass->addZone3(subst("// cut: none, W = $0, $1 cuts of balance 0.4 among $2, none with at most 4/5 of the $3 streams and $4 per loop",
+                                       T(int(W)), T(nbal), T(int(cands.size())), T(ML), T(kStreams)));
             }
             return;
         }
