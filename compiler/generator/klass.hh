@@ -98,6 +98,10 @@ class Klass {
     std::list<std::string> fZone4Code;   ///< code after all loops
 
     Loop*           fTopLoop;       ///< active loops currently open
+    // -cut (LA-COUPE-DANS-LE-SCALAIRE) : the two per-sample loops of a chunk ; fTopLoop is the
+    // one being written. The second replays IOTA from its value before the first (fCutIota)
+    Loop* fCutLoops[2] = {nullptr, nullptr};
+    bool  fCutIota     = false;
     property<Loop*> fLoopProperty;  ///< loops used to compute some signals
 
     bool fVec;
@@ -154,6 +158,19 @@ class Klass {
     }  ///< Returns the name of the class
 
     Loop* topLoop() { return fTopLoop; }
+    // -cut : open the second loop, then select the loop the statements go to
+    void openCutLoops()
+    {
+        fCutLoops[0] = fTopLoop;
+        fCutLoops[1] = new Loop(0, "count");
+        fBlockBound  = true;  // the loops exchange values through buffers of one chunk
+    }
+    bool hasCutLoops() const { return fCutLoops[1] != nullptr; }
+    void selectCutLoop(int p) { fTopLoop = fCutLoops[p]; }
+    int  selectedCutLoop() const { return fTopLoop == fCutLoops[1] ? 1 : 0; }
+    void setCutIota() { fCutIota = true; }
+    // -cut : a value of the first loop stored for the second, in the loop even in the cone mode
+    void addCutStore(const Statement& stmt) { fCutLoops[0]->addExecCode(stmt); }
 
     void buildTasksList();
 
@@ -238,6 +255,7 @@ class Klass {
     std::list<std::string> fConeTests;
     bool                   coneMentions(const std::string& vname) const;
     void                   printSettledLoops(int n, std::ostream& fout);
+    void                   printCutLoops(int n, std::ostream& fout, const std::list<Statement>* head);
 
     virtual void println(int n, std::ostream& fout);
 

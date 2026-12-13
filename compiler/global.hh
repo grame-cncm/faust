@@ -309,6 +309,10 @@ struct global {
     int  gTempOps;        // -temp <n> option, structural staging : sigTemp barriers placed at
                           // normalization on single-use expressions of n operations or more
                           // (1 = every operation, the SSA form ; 0 = off)
+    bool        gCut;        // -cut : the classic scalar loop cut in two by a minimum cut (ocpp)
+    int         gCutMin;     // -cut-min <W> : no cut below W operations per sample
+    std::string gCutExport;  // -cut-export <prefix> : the graph of the cut in <prefix>.txt
+    std::string gCutFile;    // -cut-file <file> : the part of each node, read from a file
     bool gReassoc;        // -reassoc option : late state-join reassociation of the sums inside
                           // single-definition recursive groups (off-path terms first and flat,
                           // state-dependent terms joined last -- minimal recurrence chain)
@@ -907,6 +911,7 @@ struct global {
         kLowerSums,      // -lsum
         kMatrixRows,     // -mxr
         kFPGAMemThresh,  // -fpga-mem-th
+        kCut,            // -cut and its parameters
         kCount
     };
     // Whether this compilation applies the option : on, in a backend that applies it, under the
