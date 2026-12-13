@@ -81,3 +81,14 @@ converts both arguments to the type written.
   that compile alone without an SDK. A header that does not compile alone on
   the machine without the macros is reported as skipped, with its first
   error, not as a failure.
+
+The combiner block length regression runs with:
+
+```sh
+make -C tests/architecture-tests check-combiner-long-block
+```
+
+The sequencer, splitter, merger and crossfader combiners use intermediate
+buffers of 4096 frames. A block of 10000 frames of a running counter must go
+through each of them, in float and double, sample-exact across the slices
+they are computed in, including the dated `compute` of the sequencer.

@@ -57,6 +57,16 @@ check-recursive-feedback-reset:
 	  "$$tmp/test" || status=1; \
 	done; exit $$status
 
+.PHONY: check-combiner-long-block
+check-combiner-long-block:
+	@set -eu; status=0; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+	for precision in float double; do \
+	  $(CXX) $(CXXFLAGS) -std=c++11 -ffp-contract=off -DFAUSTFLOAT=$$precision \
+	    -I"$(ARCH)" combiner-long-block.cpp -o "$$tmp/test"; \
+	  echo "Combiner long blocks ($$precision)"; \
+	  "$$tmp/test" || status=1; \
+	done; exit $$status
+
 .PHONY: check-smoothing-step
 check-smoothing-step:
 	@set -eu; status=0; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
