@@ -267,6 +267,17 @@ class FaustDSP {
     }
 
     /**
+     * Invoke compute on an empty block, with inputs that a computed frame would take into the
+     * DSP state: the output of the next blocks then shows whether a frame was computed.
+     */
+    computeEmpty() {
+        for (let i = 0; i < this.numIn; i++) {
+            this.dspInChannnels[i].fill(1000);
+        }
+        this.factory.compute(this.dsp, 0, this.ins, this.outs);
+    }
+
+    /**
      * Parse UI description JSON tree.
      * @param {Array} ui - UI description array.
      */
@@ -763,6 +774,9 @@ function startDSP(instance, buffer_size, memory) {
             DSP.setParamValue('/' + param[1], parseFloat(param[0]));
         }
     } catch (e) { }
+
+    // An empty block computes nothing : the output still matches the reference
+    DSP.computeEmpty();
 
     // Compute samples and write output file
     while (nbsamples > 0) {

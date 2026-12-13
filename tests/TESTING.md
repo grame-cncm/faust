@@ -157,6 +157,17 @@ declared twice in one block, which the C and C++ scopes accept, and the
 interpreter, whose variables are all fields, stopped on `modulations`. No
 required gate ran those backends, and both defects lived for two weeks.
 
+The node wrapper of the `wasm` and `wast` legs
+(`architecture/webaudio/wasm-standalone-node-wrapper-double.js`) calls
+`compute` once on an empty block before the first block, with inputs that
+a computed frame would take into the state of the program. Before
+`wasm, wast : loops test their end before their code`, the loops of both
+backends tested their end after their code, and a module called with
+`count = 0` computed one frame: with such a compiler, 75 of the 112
+programs fail in each of the 13 legs (measured 2026-12-13, Apple M5, Node
+22.23). Most programs of a `wasm` or `wast` leg
+failing at once point there first.
+
 The `llvm`, `llvm1`, `interp`, `interp1`, `wasm`, `wast`, `rust` families
 chain their legs in one recipe ("Known harness defects" 3): they stop at
 their first failing leg, `-k` or not. Run their legs one by one, and count

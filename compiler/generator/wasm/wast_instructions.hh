@@ -741,7 +741,8 @@ class WASTInstVisitor : public TextInstVisitor, public WASInst {
         tab(fTab, *fOut);
     }
 
-    // Loop : beware: compiled loop don't work with an index of 0
+    // Loop : the end test comes before the code, so that a loop whose test fails at entry
+    // (a 'compute' called with count = 0) does not run its code
     virtual void visit(ForLoopInst* inst)
     {
         // Don't generate empty loops...
@@ -756,10 +757,17 @@ class WASTInstVisitor : public TextInstVisitor, public WASInst {
         // Init loop counter
         inst->fInit->accept(this);
 
+        // (loop (if end (then code increment (br loop))))
         *fOut << "(loop $for-in-" << name << " ";
         fTab++;
         tab(fTab, *fOut);
-        *fOut << "(block $for-out-" << name << " ";
+
+        // Loop counter test
+        *fOut << "(if ";
+        inst->fEnd->accept(this);
+        fTab++;
+        tab(fTab, *fOut);
+        *fOut << "(then ";
 
         // Loop code
         fTab++;
@@ -769,14 +777,10 @@ class WASTInstVisitor : public TextInstVisitor, public WASInst {
         // Loop counter increment
         inst->fIncrement->accept(this);
 
-        // Loop counter test and possibly branch out
-        *fOut << "(if ";
-        inst->fEnd->accept(this);
-        *fOut << " (then (br $for-in-" << name << ")) (else (br $for-out-" << name << ")))";
+        // Branch to the loop
+        *fOut << "(br $for-in-" << name << "))";
+        fTab -= 2;
         tab(fTab, *fOut);
-
-        fTab--;
-        back(1, *fOut);
         *fOut << ")";
         fTab--;
         tab(fTab, *fOut);

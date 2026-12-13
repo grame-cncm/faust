@@ -1447,7 +1447,8 @@ class WASMInstVisitor : public DispatchVisitor, public WASInst {
         *fOut << int8_t(BinaryConsts::End);
     }
 
-    // Loop : beware, compiled loop does not work with an index of 0
+    // Loop : the end test comes before the code, so that a loop whose test fails at entry
+    // (a 'compute' called with count = 0) does not run its code
     virtual void visit(ForLoopInst* inst)
     {
         // Don't generate empty loops...
@@ -1458,32 +1459,26 @@ class WASMInstVisitor : public DispatchVisitor, public WASInst {
         // Init loop counter
         inst->fInit->accept(this);
 
-        // Loop block
+        // loop { if (end) { code; increment; br loop } }
         *fOut << int8_t(BinaryConsts::Loop) << S32LEB(BinaryConsts::Empty);
 
-        // Loop body block
-        *fOut << int8_t(BinaryConsts::Block) << S32LEB(BinaryConsts::Empty);
+        // Loop counter test
+        inst->fEnd->accept(this);
+        *fOut << int8_t(BinaryConsts::If) << S32LEB(BinaryConsts::Empty);
 
-        // Loop code code
+        // Loop code
         inst->fCode->accept(this);
 
         // Loop counter increment
         inst->fIncrement->accept(this);
 
-        // Loop counter test and possibly branch out
-        inst->fEnd->accept(this);
-        *fOut << int8_t(BinaryConsts::If) << S32LEB(BinaryConsts::Empty);
-        // Branch to loop
-        *fOut << int8_t(BinaryConsts::Br) << U32LEB(2);
-        // Branch out
+        // Branch to the loop (the if is label 0, the loop label 1)
         *fOut << int8_t(BinaryConsts::Br) << U32LEB(1);
+
         // End of if
         *fOut << int8_t(BinaryConsts::End);
 
-        // End of body block
-        *fOut << int8_t(BinaryConsts::End);
-
-        // End of loop block
+        // End of loop
         *fOut << int8_t(BinaryConsts::End);
     }
 };
