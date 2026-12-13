@@ -696,7 +696,25 @@ void Klass::printLoopGraphInternal(int n, ostream& fout)
  */
 void Klass::printLoopGraphScalar(int n, ostream& fout)
 {
+    if (hasCutLoops()) {
+        printCutLoops(n, fout, nullptr);
+        return;
+    }
     fTopLoop->printoneln(n, fout);
+}
+
+/**
+ * -cut : the first loop (with head at the head of its body), IOTA brought back to its value before
+ * it, then the second loop, which reads what the first stored in the buffers of the chunk
+ */
+void Klass::printCutLoops(int n, ostream& fout, const std::list<Statement>* head)
+{
+    fCutLoops[0]->printoneln(n, fout, head);
+    if (fCutIota) {
+        tab(n, fout);
+        fout << "IOTA = iCutIota;";
+    }
+    fCutLoops[1]->printoneln(n, fout);
 }
 
 /**
@@ -785,12 +803,20 @@ void Klass::printSettledLoops(int n, ostream& fout)
     }
     tab(n, fout);
     fout << "if (iSettled) {";
-    fTopLoop->printoneln(n + 1, fout);
+    if (hasCutLoops()) {
+        printCutLoops(n + 1, fout, nullptr);
+    } else {
+        fTopLoop->printoneln(n + 1, fout);
+    }
     tab(n, fout);
     fout << "} else {";
     std::list<Statement> head = fConeUpdates;
     head.insert(head.end(), fConeCode.begin(), fConeCode.end());
-    fTopLoop->printoneln(n + 1, fout, &head);
+    if (hasCutLoops()) {
+        printCutLoops(n + 1, fout, &head);
+    } else {
+        fTopLoop->printoneln(n + 1, fout, &head);
+    }
     tab(n, fout);
     fout << "}";
 }
@@ -1337,6 +1363,12 @@ static bool parseWriteTarget(const std::string& code, std::string& lhs, bool& is
 
 void Klass::sinkExpensiveCalls()
 {
+    if (hasCutLoops() && fTopLoop == fCutLoops[0]) {
+        // -cut : each loop on its own, the selected one restored
+        selectCutLoop(1);
+        sinkExpensiveCalls();
+        selectCutLoop(0);
+    }
     if (fTopLoop == nullptr) {
         return;
     }

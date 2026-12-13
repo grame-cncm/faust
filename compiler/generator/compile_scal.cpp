@@ -35,6 +35,7 @@
 #include <memory>
 #include <iostream>
 #include <sstream>
+#include <set>
 #include <vector>
 
 #include "mixForm.hh"
@@ -76,6 +77,7 @@
 #include "revealSum.hh"
 #include "descend.hh"
 #include "kernelWorkVec.hh"
+#include "xtended.hh"
 #include "groupPlan.hh"
 #include "revealMatrix.hh"
 #include "lowerSums.hh"
@@ -1978,6 +1980,14 @@ string ScalarCompiler::CS(Tree sig)
     if (fControlContext) {
         return controlCS(sig);
     }
+    if (fCutOn) {
+        return cutCS(sig);
+    }
+    return CSplain(sig);
+}
+
+string ScalarCompiler::CSplain(Tree sig)
+{
     // contextor contextRecursivness;
     string code;
 
@@ -4952,6 +4962,841 @@ void ScalarCompiler::compileMultiSignal(Tree L)
     compileMultiSignalAux(L);
 }
 
+/*****************************************************************************
+ -cut : the per-sample loop of a chunk cut in two loops (LA-COUPE-DANS-LE-SCALAIRE)
+ *****************************************************************************/
+
+namespace {
+
+// the maximum flow of a graph of integer capacities (Dinic), then the side of the source of a
+// minimum cut : the vertices the source still reaches in the residual graph
+struct CutFlow {
+    struct Edge {
+        int  to, rev;
+        long cap;
+    };
+    std::vector<std::vector<Edge>> g;
+    std::vector<int>               level, next;
+
+    explicit CutFlow(int n) : g(n), level(n), next(n) {}
+
+    void add(int a, int b, long c)
+    {
+        int ra = int(g[b].size());
+        int rb = int(g[a].size());
+        g[a].push_back({b, ra, c});
+        g[b].push_back({a, rb, 0});
+    }
+
+    bool levels(int s, int t)
+    {
+        std::fill(level.begin(), level.end(), -1);
+        std::vector<int> q{s};
+        level[s] = 0;
+        for (size_t h = 0; h < q.size(); h++) {
+            int v = q[h];
+            for (const Edge& e : g[v]) {
+                if (e.cap > 0 && level[e.to] < 0) {
+                    level[e.to] = level[v] + 1;
+                    q.push_back(e.to);
+                }
+            }
+        }
+        return level[t] >= 0;
+    }
+
+    long push(int v, int t, long f)
+    {
+        if (v == t) {
+            return f;
+        }
+        for (int& i = next[v]; i < int(g[v].size()); i++) {
+            Edge& e = g[v][i];
+            if (e.cap > 0 && level[e.to] == level[v] + 1) {
+                long d = push(e.to, t, std::min(f, e.cap));
+                if (d > 0) {
+                    e.cap -= d;
+                    g[e.to][e.rev].cap += d;
+                    return d;
+                }
+            }
+        }
+        return 0;
+    }
+
+    std::vector<char> sourceSide(int s, int t)
+    {
+        while (levels(s, t)) {
+            std::fill(next.begin(), next.end(), 0);
+            while (push(s, t, LONG_MAX) > 0) {
+            }
+        }
+        std::vector<char> seen(g.size(), 0);
+        std::vector<int>  st{s};
+        seen[s] = 1;
+        while (!st.empty()) {
+            int v = st.back();
+            st.pop_back();
+            for (const Edge& e : g[v]) {
+                if (e.cap > 0 && !seen[e.to]) {
+                    seen[e.to] = 1;
+                    st.push_back(e.to);
+                }
+            }
+        }
+        return seen;
+    }
+};
+
+// the weight of a node, an estimate of its operations : n - 1 for an n-ary sum or product, 4 for
+// a division or a remainder, 8 for a function of the C library, 2n - 3 for a filter of n operands,
+// 0 for a projection, an input, a bargraph or an attach, 1 otherwise
+int cutWeight(Tree t)
+{
+    static const std::set<std::string> calls = {
+        "sin",  "cos",  "tan",  "asin",      "acos", "atan",  "atan2", "exp",   "exp2",  "exp10", "log",
+        "log2", "log10", "pow", "remainder", "fmod", "sinh",  "cosh",  "tanh",  "asinh", "acosh", "atanh"};
+    tvec V;
+    int  op, i;
+    Tree x, y, ff, largs, label, mn, mx;
+    if (isSigSum(t, V) || isSigProd(t, V)) {
+        return std::max(0, int(V.size()) - 1);
+    }
+    if (isSigBinOp(t, &op, x, y)) {
+        return (op == kDiv || op == kRem) ? 4 : 1;
+    }
+    if (isSigFFun(t, ff, largs)) {
+        return 8;
+    }
+    if (sigXtendedData(t) != nullptr) {
+        return calls.count(((xtended*)sigXtendedData(t))->sname()) ? 8 : 1;
+    }
+    if (isSigFIR(t, V) || isSigIIR(t, V) || kernelWorkVec(t, V)) {
+        return std::max(1, 2 * int(V.size()) - 3);
+    }
+    if (isSigVBargraph(t, label, mn, mx, x) || isSigHBargraph(t, label, mn, mx, x) ||
+        isSigAttach(t, x, y) || isProj(t, &i, x) || isSigInput(t, &i)) {
+        return 0;
+    }
+    return 1;
+}
+
+}  // namespace
+
+/**
+ * A node every loop may read as it is : a number, a value computed once per block or less often,
+ * an input (each loop reads its buffer), unless the node is read with a delay
+ */
+bool ScalarCompiler::cutAnywhere(Tree sig)
+{
+    int  k;
+    Tree w;
+    if (isProj(sig, &k, w)) {
+        return false;  // a recursion is computed in the loop, whatever its type
+    }
+    // a node read with a delay writes its line in the loop, whatever its rate, a number as well
+    Occurrences* o = fOccMarkup->retrieve(sig);
+    if (o != nullptr && o->getMaxDelay() > 0) {
+        return false;
+    }
+    if (isNum(sig) || !sig->getType()) {
+        return true;
+    }
+    return getCertifiedSigType(sig)->variability() < kSamp || isSigInput(sig, &k);
+}
+
+void ScalarCompiler::cutSelect(int p)
+{
+    fCutCur = p;
+    fClass->selectCutLoop(p);
+}
+
+/**
+ * The loop of every node computed at every sample, by a minimum cut of the graph of the loop.
+ * The nodes that must share a loop are merged : a delayed read and the signal it reads (its line
+ * is written by one loop), a filter and its source, the projections of a recursive group and
+ * their definitions, the reads of one table, the nodes of a family. The edges at delay 0 left
+ * between the classes order them ; the strongly connected components of that graph are the
+ * vertices of the cut. A bipartition keeps the first loop closed upstream, and costs one buffer
+ * per value of the first loop read by the second. The candidates are the minimum cuts between
+ * two seeds, the components before beta - delta and after beta + delta of three weighted
+ * topological orders (by ASAP levels, by ALAP levels, depth first) ; the cut kept has a balance
+ * of at least 0.4 and the fewest buffers, the better balance between equals. Under -cut-file
+ * the loop of every node is read from the file instead
+ */
+void ScalarCompiler::planCut(Tree Lg, const std::vector<Tree>& S0)
+{
+    // the schedule, then the capture points of the displays it does not hold
+    std::vector<Tree> S = S0;
+    {
+        std::unordered_set<Tree> inS(S.begin(), S.end());
+        for (Tree p : fDisplayCapturePoints) {
+            if (!inS.count(p)) {
+                S.push_back(p);
+                Lg = cons(p, Lg);
+            }
+        }
+    }
+    digraph<Tree> F = fullGraph(Lg);
+    // a node typed slower than the sample that reads a node of the sample (a recursion at delay 0)
+    // is computed in the loop as well
+    std::unordered_map<Tree, bool>  sampled;
+    std::function<bool(Tree)>       readsSample = [&](Tree u) -> bool {
+        auto it = sampled.find(u);
+        if (it != sampled.end()) {
+            return it->second;
+        }
+        sampled[u] = false;
+        bool r     = false;
+        for (const auto& e : F.destinations(u)) {
+            Tree c = e.first;
+            if (c != u && !isNum(c) && (!cutAnywhere(c) || readsSample(c))) {
+                r = true;
+                break;
+            }
+        }
+        sampled[u] = r;
+        return r;
+    };
+    std::vector<Tree>             V;
+    std::unordered_map<Tree, int> ix;
+    for (Tree s : S) {
+        if ((!cutAnywhere(s) || (!isNum(s) && readsSample(s))) && ix.emplace(s, int(V.size())).second) {
+            V.push_back(s);
+        }
+    }
+    const int n = int(V.size());
+    for (Tree t : V) {
+        auto c = fConditionProperty.find(t);
+        if (c != fConditionProperty.end() && c->second != nullptr && !isNil(c->second)) {
+            fClass->addZone3("// cut: none, the loop has conditional statements");
+            return;
+        }
+    }
+
+    // the classes of the nodes that share a loop
+    std::vector<int> uf(n);
+    for (int v = 0; v < n; v++) {
+        uf[v] = v;
+    }
+    auto root = [&uf](int a) {
+        while (uf[a] != a) {
+            uf[a] = uf[uf[a]];
+            a     = uf[a];
+        }
+        return a;
+    };
+    auto unite = [&](Tree a, Tree b) {
+        auto ia = ix.find(a);
+        auto ib = ix.find(b);
+        if (ia != ix.end() && ib != ix.end()) {
+            int ra = root(ia->second);
+            int rb = root(ib->second);
+            if (ra != rb) {
+                uf[std::max(ra, rb)] = std::min(ra, rb);
+            }
+        }
+    };
+    std::vector<std::vector<int>>  preds(n);  // the nodes read at delay 0
+    std::unordered_map<Tree, Tree> groups, tables;
+    for (int v = 0; v < n; v++) {
+        Tree t = V[v];
+        for (const auto& e : F.destinations(t)) {
+            auto j = ix.find(e.first);
+            if (j == ix.end() || j->second == v) {
+                continue;
+            }
+            for (int d : e.second) {
+                if (d >= 1) {
+                    unite(t, e.first);
+                } else {
+                    preds[v].push_back(j->second);
+                }
+            }
+        }
+        // a negation is a signed read of its operand : a sum, a filter read the operand of a
+        // negated term or coefficient
+        for (const auto& e : F.destinations(t)) {
+            if (e.second.count(0) == 0) {
+                continue;
+            }
+            Tree y = e.first, x;
+            while (isSigNeg(y, x)) {
+                auto j = ix.find(x);
+                if (j != ix.end() && j->second != v) {
+                    preds[v].push_back(j->second);
+                }
+                y = x;
+            }
+        }
+        Tree x, y, w, tbl, ri;
+        tvec W, Fv;
+        int  i;
+        if (isSigDelay(t, x, y)) {
+            unite(t, x);
+        } else if (isSigIIR(t, W)) {
+            if (fusedFirInput(t) && firFusedIntoIIR(W[0]) && isSigFIR(W[0], Fv)) {
+                unite(t, Fv[0]);
+            }
+        } else if (isSigFIR(t, W) || kernelWorkVec(t, W)) {
+            unite(t, W[0]);
+        } else if (isProj(t, &i, w)) {
+            Tree id, le;
+            if (isRec(w, id, le)) {
+                unite(t, nth(le, i));
+            }
+            auto g = groups.emplace(w, t);
+            if (!g.second) {
+                unite(t, g.first->second);
+            }
+        } else if (isSigRDTbl(t, tbl, ri)) {
+            auto e = tables.emplace(tbl, t);
+            if (!e.second) {
+                unite(t, e.first->second);
+            }
+            Tree size, gen, wi, ws;
+            if (isSigWRTbl(tbl, size, gen, wi, ws)) {
+                unite(t, wi);
+                unite(t, ws);
+            }
+        }
+    }
+    {
+        // a family is computed in one loop, at its first host ; an automaton with the families
+        // accumulated in its loop
+        std::vector<Tree> famRep(fFamilies.size(), nullptr);
+        for (size_t k = 0; k < fFamilies.size(); k++) {
+            const Family& f = fFamilies[k];
+            if (f.dismantled) {
+                continue;
+            }
+            auto join = [&](Tree a) {
+                if (!ix.count(a)) {
+                    return;
+                }
+                if (famRep[k] == nullptr) {
+                    famRep[k] = a;
+                } else {
+                    unite(famRep[k], a);
+                }
+            };
+            for (Tree a : f.plan.members) {
+                join(a);
+            }
+            for (Tree a : f.plan.priv) {
+                join(a);
+            }
+            for (Tree a : f.plan.hosts) {
+                join(a);
+            }
+            if (f.plan.group != nullptr) {
+                auto g = groups.find(f.plan.group);
+                if (g != groups.end()) {
+                    join(g->second);
+                }
+            }
+        }
+        for (size_t k = 0; k < fFamilies.size(); k++) {
+            for (int j : fFamilies[k].fused) {
+                if (famRep[k] != nullptr && j >= 0 && j < int(famRep.size()) && famRep[j] != nullptr) {
+                    unite(famRep[k], famRep[j]);
+                }
+            }
+        }
+    }
+    std::vector<int> cls(n), clsOf(n, -1);
+    int              k = 0;
+    for (int v = 0; v < n; v++) {
+        int r = root(v);
+        if (clsOf[r] < 0) {
+            clsOf[r] = k++;
+        }
+        cls[v] = clsOf[r];
+    }
+
+    // the strongly connected components of the classes, the edges going from a value to its readers
+    std::vector<std::vector<int>> cs(k);
+    for (int v = 0; v < n; v++) {
+        for (int p : preds[v]) {
+            if (cls[p] != cls[v]) {
+                cs[cls[p]].push_back(cls[v]);
+            }
+        }
+    }
+    std::vector<int>  idx(k, -1), low(k, 0), ccomp(k, -1), st;
+    std::vector<char> onst(k, 0);
+    int               counter = 0, m = 0;
+    for (int r = 0; r < k; r++) {
+        if (idx[r] >= 0) {
+            continue;
+        }
+        std::vector<std::pair<int, size_t>> work{{r, 0}};
+        while (!work.empty()) {
+            int    v = work.back().first;
+            size_t i = work.back().second;
+            work.pop_back();
+            if (i == 0) {
+                idx[v] = low[v] = counter++;
+                st.push_back(v);
+                onst[v] = 1;
+            }
+            bool descended = false;
+            for (size_t j = i; j < cs[v].size(); j++) {
+                int w = cs[v][j];
+                if (idx[w] < 0) {
+                    work.push_back({v, j + 1});
+                    work.push_back({w, 0});
+                    descended = true;
+                    break;
+                }
+                if (onst[w]) {
+                    low[v] = std::min(low[v], idx[w]);
+                }
+            }
+            if (descended) {
+                continue;
+            }
+            if (low[v] == idx[v]) {
+                while (true) {
+                    int w = st.back();
+                    st.pop_back();
+                    onst[w]  = 0;
+                    ccomp[w] = m;
+                    if (w == v) {
+                        break;
+                    }
+                }
+                m++;
+            }
+            if (!work.empty()) {
+                int u  = work.back().first;
+                low[u] = std::min(low[u], low[v]);
+            }
+        }
+    }
+    std::vector<int> comp(n);
+    for (int v = 0; v < n; v++) {
+        comp[v] = ccomp[cls[v]];
+    }
+    std::vector<long>          cw(m, 0);
+    std::vector<std::set<int>> cpred(m), csucc(m);
+    for (int v = 0; v < n; v++) {
+        cw[comp[v]] += cutWeight(V[v]);
+        for (int p : preds[v]) {
+            if (comp[p] != comp[v]) {
+                cpred[comp[v]].insert(comp[p]);
+                csucc[comp[p]].insert(comp[v]);
+            }
+        }
+    }
+    // the values : a node read by another component, with the components that read it
+    std::vector<std::set<int>> readers(n);
+    for (int v = 0; v < n; v++) {
+        for (int p : preds[v]) {
+            if (comp[p] != comp[v]) {
+                readers[p].insert(comp[v]);
+            }
+        }
+    }
+    std::vector<int> values;
+    for (int u = 0; u < n; u++) {
+        if (!readers[u].empty()) {
+            values.push_back(u);
+        }
+    }
+    long W = 0;
+    for (long c : cw) {
+        W += c;
+    }
+
+    if (!gGlobal->gCutExport.empty()) {
+        // the graph in the format of tools/coupe/coupe.py : the nodes merged in a class read
+        // each other, which puts them in one component
+        std::ofstream            out(gGlobal->gCutExport + ".txt");
+        std::vector<std::vector<int>> links(n);
+        std::vector<int>         last(k, -1);
+        for (int v = 0; v < n; v++) {
+            int c = cls[v];
+            if (last[c] >= 0) {
+                links[v].push_back(last[c]);
+                links[last[c]].push_back(v);
+            }
+            last[c] = v;
+        }
+        for (int v = 0; v < n; v++) {
+            out << "n " << v << " Prim Op/1#1 - " << v << " - - :";
+            for (int p : preds[v]) {
+                out << " " << p;
+            }
+            for (int p : links[v]) {
+                out << " " << p;
+            }
+            out << "\n";
+        }
+        for (int v = 0; v < n; v++) {
+            out << "w " << v << " " << cutWeight(V[v]) << "\n";
+        }
+    }
+
+    // the components the first loop must hold : what is already compiled, the cone of the settled
+    // regime (printed with the first loop), and everything they read
+    std::vector<char> first(m, 0);
+    for (int v = 0; v < n; v++) {
+        std::string code;
+        if (getCompiledExpression(V[v], code) || (fSettled && inCone(V[v]))) {
+            first[comp[v]] = 1;
+        }
+    }
+    {
+        std::vector<int> work;
+        for (int c = 0; c < m; c++) {
+            if (first[c]) {
+                work.push_back(c);
+            }
+        }
+        while (!work.empty()) {
+            int c = work.back();
+            work.pop_back();
+            for (int p : cpred[c]) {
+                if (!first[p]) {
+                    first[p] = 1;
+                    work.push_back(p);
+                }
+            }
+        }
+    }
+
+    auto buffers = [&](const std::vector<char>& in1) {
+        int b = 0;
+        for (int u : values) {
+            if (in1[comp[u]]) {
+                for (int d : readers[u]) {
+                    if (!in1[d]) {
+                        b++;
+                        break;
+                    }
+                }
+            }
+        }
+        return b;
+    };
+
+    std::vector<char> chosen;  // per component, 1 : the first loop
+    std::ostringstream why;
+    if (!gGlobal->gCutFile.empty()) {
+        std::ifstream in(gGlobal->gCutFile);
+        if (!in) {
+            throw faustexception("ERROR : -cut-file : cannot read " + gGlobal->gCutFile + "\n");
+        }
+        std::vector<int> part(n, 1);
+        std::string      line;
+        while (std::getline(in, line)) {
+            std::istringstream ls(line);
+            std::string        tag;
+            int                id, p;
+            if ((ls >> tag >> id >> p) && tag == "p" && id >= 0 && id < n && (p == 1 || p == 2)) {
+                part[id] = p;
+            }
+        }
+        chosen.assign(m, 2);
+        for (int v = 0; v < n; v++) {
+            char c = (part[v] == 1) ? 1 : 0;
+            if (chosen[comp[v]] != 2 && chosen[comp[v]] != c) {
+                throw faustexception("ERROR : -cut-file : the cut separates nodes that share a loop\n");
+            }
+            chosen[comp[v]] = c;
+        }
+        for (int c = 0; c < m; c++) {
+            if ((first[c] && !chosen[c])) {
+                throw faustexception("ERROR : -cut-file : the cut leaves the cone of the settled regime in the second loop\n");
+            }
+            for (int p : cpred[c]) {
+                if (chosen[c] && !chosen[p]) {
+                    throw faustexception("ERROR : -cut-file : the first loop reads the second\n");
+                }
+            }
+        }
+        why << "file";
+    } else if (W < gGlobal->gCutMin) {
+        fClass->addZone3(subst("// cut: none, W = $0 < $1", T(int(W)), T(gGlobal->gCutMin)));
+        return;
+    } else if (m < 2) {
+        fClass->addZone3(subst("// cut: none, W = $0 in one component", T(int(W))));
+        return;
+    } else {
+        // the weighted topological orders of the components
+        std::vector<int> order, indeg(m);
+        for (int c = 0; c < m; c++) {
+            indeg[c] = int(cpred[c].size());
+        }
+        std::vector<int> ready;
+        for (int c = 0; c < m; c++) {
+            if (indeg[c] == 0) {
+                ready.push_back(c);
+            }
+        }
+        while (!ready.empty()) {
+            int c = ready.back();
+            ready.pop_back();
+            order.push_back(c);
+            for (int s : csucc[c]) {
+                if (--indeg[s] == 0) {
+                    ready.push_back(s);
+                }
+            }
+        }
+        faustassert(int(order.size()) == m);
+        std::vector<int> asap(m, 0), alap(m, 0);
+        for (int c : order) {
+            for (int p : cpred[c]) {
+                asap[c] = std::max(asap[c], asap[p] + 1);
+            }
+        }
+        int top = 0;
+        for (int c = 0; c < m; c++) {
+            top = std::max(top, asap[c]);
+        }
+        for (int c = 0; c < m; c++) {
+            alap[c] = top;
+        }
+        for (auto it = order.rbegin(); it != order.rend(); ++it) {
+            for (int s : csucc[*it]) {
+                alap[*it] = std::min(alap[*it], alap[s] - 1);
+            }
+        }
+        auto byLevel = [m](const std::vector<int>& lev) {
+            std::vector<int> o(m);
+            for (int c = 0; c < m; c++) {
+                o[c] = c;
+            }
+            std::stable_sort(o.begin(), o.end(), [&lev](int a, int b) { return lev[a] != lev[b] ? lev[a] < lev[b] : a < b; });
+            return o;
+        };
+        std::vector<int> dfs;
+        {
+            // depth first from the sinks in turn : a chain finishes before the next one starts
+            std::vector<char> seen(m, 0);
+            for (int r = 0; r < m; r++) {
+                if (!csucc[r].empty() || seen[r]) {
+                    continue;
+                }
+                seen[r] = 1;
+                std::vector<std::pair<int, std::set<int>::const_iterator>> stack{{r, cpred[r].begin()}};
+                while (!stack.empty()) {
+                    int  c  = stack.back().first;
+                    auto& it = stack.back().second;
+                    bool pushed = false;
+                    while (it != cpred[c].end()) {
+                        int p = *it;
+                        ++it;
+                        if (!seen[p]) {
+                            seen[p] = 1;
+                            stack.push_back({p, cpred[p].begin()});
+                            pushed = true;
+                            break;
+                        }
+                    }
+                    if (!pushed) {
+                        dfs.push_back(c);
+                        stack.pop_back();
+                    }
+                }
+            }
+            faustassert(int(dfs.size()) == m);
+        }
+        // the ancestors of the forced components may not be seeds of the second loop
+        std::vector<std::vector<char>> cands;
+        std::vector<long>              candW1;
+        std::vector<int>               candBuf;
+        int                            nv  = int(values.size());
+        long                           big = nv + 1;
+        for (const std::vector<int>& ord : {byLevel(asap), byLevel(alap), dfs}) {
+            std::vector<double> ps(m), pe(m);
+            long                acc = 0;
+            for (int c : ord) {
+                ps[c] = double(acc) / double(W);
+                acc += cw[c];
+                pe[c] = double(acc) / double(W);
+            }
+            for (int b = 1; b < 20; b++) {
+                for (double dl : {0.0, 0.05, 0.1, 0.2, 0.3}) {
+                    double           beta = b / 20.0;
+                    std::vector<int> ss, ts;
+                    std::vector<char> inss(m, 0);
+                    for (int c : ord) {
+                        if (pe[c] <= beta - dl) {
+                            ss.push_back(c);
+                            inss[c] = 1;
+                        }
+                    }
+                    for (int c : ord) {
+                        if (first[c]) {
+                            continue;
+                        }
+                        if (dl == 0.0 ? !inss[c] : ps[c] >= beta + dl) {
+                            ts.push_back(c);
+                        }
+                    }
+                    if (ss.empty() || ts.empty()) {
+                        continue;
+                    }
+                    const int s = m + nv, t = m + nv + 1;
+                    CutFlow   G(m + nv + 2);
+                    for (int c = 0; c < m; c++) {
+                        for (int p : cpred[c]) {
+                            G.add(c, p, big);  // c in the first loop => p too
+                        }
+                        if (first[c]) {
+                            G.add(s, c, big);
+                        }
+                    }
+                    for (int j = 0; j < nv; j++) {
+                        int u = values[j];
+                        G.add(comp[u], t, 1);
+                        G.add(s, m + j, 1);
+                        for (int d : readers[u]) {
+                            G.add(m + j, d, big);
+                        }
+                    }
+                    for (int c : ss) {
+                        G.add(s, c, big);
+                    }
+                    for (int c : ts) {
+                        G.add(c, t, big);
+                    }
+                    std::vector<char> side = G.sourceSide(s, t);
+                    std::vector<char> in1(side.begin(), side.begin() + m);
+                    long              w1 = 0;
+                    for (int c = 0; c < m; c++) {
+                        if (in1[c]) {
+                            w1 += cw[c];
+                        }
+                    }
+                    if (w1 <= 0 || w1 >= W || std::find(cands.begin(), cands.end(), in1) != cands.end()) {
+                        continue;
+                    }
+                    cands.push_back(in1);
+                    candW1.push_back(w1);
+                    candBuf.push_back(buffers(in1));
+                }
+            }
+        }
+        int best = -1;
+        for (size_t j = 0; j < cands.size(); j++) {
+            long   w1  = candW1[j];
+            double bal = double(std::min(w1, W - w1)) / double(W);
+            if (bal < 0.4) {
+                continue;
+            }
+            if (best < 0 || candBuf[j] < candBuf[best] ||
+                (candBuf[j] == candBuf[best] && std::min(w1, W - w1) > std::min(candW1[best], W - candW1[best]))) {
+                best = int(j);
+            }
+        }
+        if (best < 0) {
+            fClass->addZone3(subst("// cut: none, W = $0, no cut of balance 0.4 among $1", T(int(W)), T(int(cands.size()))));
+            return;
+        }
+        chosen = cands[best];
+        why << "W = " << W << ", first loop " << candW1[best] << ", " << cands.size() << " candidates";
+    }
+
+    // the loops of the nodes, the buffers of the values read by the second loop
+    for (int v = 0; v < n; v++) {
+        fCutPart[V[v]] = chosen[comp[v]] ? 0 : 1;
+    }
+    int nb = 0;
+    for (int u : values) {
+        if (!chosen[comp[u]]) {
+            continue;
+        }
+        bool read2 = false;
+        for (int d : readers[u]) {
+            read2 = read2 || !chosen[d];
+        }
+        if (read2) {
+            std::string ctype, vname;
+            getTypedNames(getCertifiedSigType(V[u]), "Cut", ctype, vname);
+            fClass->addZone1(subst("$0 \t$1[$2];", ctype, vname, T(gGlobal->gVecSize)));
+            fCutBuf[V[u]] = vname;
+            nb++;
+        }
+    }
+    fClass->addZone3(subst("// cut: two loops, $0, $1 buffers", why.str(), T(nb)));
+    fCutOn = true;
+    fClass->openCutLoops();
+    cutSelect(0);
+    // a value compiled before the cut (in the first loop) is stored after what is already written
+    for (int u : values) {
+        std::string code;
+        auto        b = fCutBuf.find(V[u]);
+        if (b != fCutBuf.end() && getCompiledExpression(V[u], code)) {
+            fClass->addCutStore(Statement("", subst("$0[i] = $1;", b->second, code)));
+        }
+    }
+}
+
+/**
+ * A node compiled under -cut : in its loop. A value of the first loop read by the second is read
+ * in its buffer, which the first loop writes right after computing it ; an input read by both
+ * loops is read by each in the input buffer
+ */
+string ScalarCompiler::cutCS(Tree sig)
+{
+    std::string code;
+    auto        pit = fCutPart.find(sig);
+    if (pit == fCutPart.end()) {
+        int k;
+        if (getCompiledExpression(sig, code)) {
+            auto c = fCutCompiledIn.find(sig);
+            if (c != fCutCompiledIn.end() && c->second != fCutCur && !cutAnywhere(sig)) {
+                std::ostringstream e;
+                e << "ERROR : -cut : a node outside the cut read by both loops : " << ppsig(sig, 300) << "\n";
+                throw faustexception(e.str());
+            }
+            if (c != fCutCompiledIn.end() && c->second != fCutCur && isSigInput(sig, &k)) {
+                return subst("$1input$0[i]", T(k), icast());
+            }
+            return code;
+        }
+        fCutCompiledIn[sig] = fCutCur;
+        return CSplain(sig);
+    }
+    const int  p     = pit->second;
+    const int  cur   = fCutCur;
+    const bool fresh = !getCompiledExpression(sig, code);
+    if (fresh) {
+        if (p != cur) {
+            cutSelect(p);
+        }
+        fCutCompiledIn[sig] = p;
+        code = CSplain(sig);
+        auto b = fCutBuf.find(sig);
+        if (b != fCutBuf.end()) {
+            fClass->addCutStore(Statement("", subst("$0[i] = $1;", b->second, code)));
+        }
+        if (p != cur) {
+            cutSelect(cur);
+        }
+    }
+    if (p == cur || isNum(sig)) {
+        return code;  // a number is read as it is, only its line is written in its loop
+    }
+    if (p == 0) {
+        auto b = fCutBuf.find(sig);
+        if (b != fCutBuf.end()) {
+            return subst("$0[i]", b->second);
+        }
+        std::ostringstream e;
+        e << "ERROR : -cut : the second loop reads a value of the first without a buffer : " << ppsig(sig, 300)
+          << "\n  while compiling : " << (fCutAt ? ppsig(fCutAt, 2000) : ppsig(sig, 0)) << "\n";
+        throw faustexception(e.str());
+    }
+    std::ostringstream e;
+    e << "ERROR : -cut : the first loop reads a value of the second : " << ppsig(sig, 300) << "\n";
+    throw faustexception(e.str());
+}
+
 void ScalarCompiler::compileMultiSignalAux(Tree L)
 {
     // contextor recursivness(0);
@@ -5333,6 +6178,9 @@ void ScalarCompiler::compileMultiSignalAux(Tree L)
     // experimental loop-split emission (-ls): the materialized DAG becomes
     // separate loops; on unsupported constructs, fall back to classic
     // emission (the pre-scan throws before anything has been written)
+    if (gGlobal->optionApplies(global::ScopedOption::kCut)) {
+        planCut(Lg, S.elements());
+    }
     bool loopSplitDone = false;
     if (gGlobal->optionApplies(global::ScopedOption::kLoopSplit)) {
         try {
@@ -5366,6 +6214,13 @@ void ScalarCompiler::compileMultiSignalAux(Tree L)
             if (fFamPrivate.count(s)) {
                 continue;  // -fam : computed in its family's loop, at the host
             }
+            if (fCutOn) {
+                auto p = fCutPart.find(s);
+                if (p != fCutPart.end()) {
+                    cutSelect(p->second);
+                }
+                fCutAt = s;
+            }
             CS(s);
             gGlobal->gSTEP++;
         }
@@ -5391,8 +6246,18 @@ void ScalarCompiler::compileMultiSignalAux(Tree L)
                 continue;
             }
             firstChan[s] = i;
+            if (fCutOn) {
+                auto p = fCutPart.find(s);
+                cutSelect(p != fCutPart.end() ? p->second : 1);
+            }
+            std::string out;
+            if (int k; fCutOn && isSigInput(s, &k) && fCutCompiledIn.count(s) && fCutCompiledIn[s] != fCutCur) {
+                out = CS(s);  // -cut : an input cached by the other loop, read in its buffer
+            } else {
+                out = generateCacheCode(s, CS(s));
+            }
             fClass->addExecCode(Statement("", subst("output$0[i] = $2($1);  // Zone Exec Code",
-                                                    T(i), generateCacheCode(s, CS(s)), xcast())));
+                                                    T(i), out, xcast())));
         }
 
         // spec SIGNAUX-ATTACHES : captures at end of loop body, then the
@@ -5407,7 +6272,16 @@ void ScalarCompiler::compileMultiSignalAux(Tree L)
         // 2-definition groups, which the kMonoDelay criterion (singleton
         // self-recursions only) cannot serve.
         for (const auto& v : fSingleDelayScalarCandidates) {
-            fClass->scalarizeSingleDelay(v);
+            if (fCutOn) {
+                // the vector lives in one of the two loops
+                cutSelect(0);
+                if (!fClass->scalarizeSingleDelay(v)) {
+                    cutSelect(1);
+                    fClass->scalarizeSingleDelay(v);
+                }
+            } else {
+                fClass->scalarizeSingleDelay(v);
+            }
         }
     }
 
@@ -5424,6 +6298,9 @@ void ScalarCompiler::compileMultiSignalAux(Tree L)
     }
 
     ensureIotaCode();
+    if (fCutOn) {
+        cutSelect(0);
+    }
 }
 
 /*****************************************************************************
@@ -6006,8 +6883,10 @@ void ScalarCompiler::getTypedNames(Type t, const string& prefix, string& ctype, 
  * @param iota expression
  * @return variable name
  */
-string ScalarCompiler::generateIotaCache(const std::string& exp, bool headSafe)
+string ScalarCompiler::generateIotaCache(const std::string& exp0, bool headSafe)
 {
+    // -cut : an index variable is declared in one loop, each loop has its own
+    const std::string exp = fCutOn ? subst("$0|$1", T(fCutCur), exp0) : exp0;
     if (fIotaCache.find(exp) == fIotaCache.end()) {
         string vname = getFreshID("vIota");
         if (gGlobal->optionApplies(global::ScopedOption::kRingPreload) && headSafe) {
@@ -6020,10 +6899,10 @@ string ScalarCompiler::generateIotaCache(const std::string& exp, bool headSafe)
             // head it would read the PREVIOUS tick's value of its inputs --
             // the one-sample class of bug, caught by the suite on
             // comb_delay2 when this hoist was unconditional.
-            fClass->addPreCode(Statement("", subst("int $0 = $1;", vname, exp)));
+            fClass->addPreCode(Statement("", subst("int $0 = $1;", vname, exp0)));
             fIotaHeadNames.insert(vname);
         } else {
-            fClass->addExecCode(Statement("", subst("int $0 = $1;", vname, exp)));
+            fClass->addExecCode(Statement("", subst("int $0 = $1;", vname, exp0)));
         }
         fIotaCache[exp] = vname;
     }
@@ -6801,6 +7680,12 @@ void ScalarCompiler::emitDisplayList()
         std::string ctype = (ty->nature() == kInt) ? "int" : ifloat();
         std::string name  = subst("fDpyCap$0", T(k++));
         fClass->addZone2(subst("$0 \t$1;", ctype, name));
+        if (fCutOn) {
+            // the loop of the captured value, or of its first compilation
+            auto pp = fCutPart.find(p);
+            auto pc = fCutCompiledIn.find(p);
+            cutSelect(pp != fCutPart.end() ? pp->second : pc != fCutCompiledIn.end() ? pc->second : 1);
+        }
         fClass->addExecCode(Statement("", subst("$0 = $1;", name, CS(p))));
         fDisplayCaptures[p] = name;
     }
@@ -7996,6 +8881,10 @@ void ScalarCompiler::emitAdjacentUpdates()
         }
     }
     for (Tree e : exps) {
+        if (fCutOn) {
+            auto pp = fCutPart.find(e);
+            cutSelect(pp != fCutPart.end() ? pp->second : 0);
+        }
         std::vector<const AdjHigh*> hs;
         for (const auto& h : fAdjHighs) {
             if (h.exp == e) {
@@ -8704,7 +9593,18 @@ void ScalarCompiler::ensureIotaCode()
     if (fMaxIota >= 0) {
         fClass->addDeclCode("int \tIOTA;");
         fClass->addClearCode(subst("IOTA = $0;", T(fMaxIota)));
-        fClass->addPostCode(Statement("", "IOTA = faust_wrap_add(IOTA, 1);"));
+        if (fCutOn) {
+            // -cut : each loop advances IOTA over the chunk, the second from the same start
+            fClass->addZone3("int \tiCutIota = IOTA;");
+            cutSelect(0);
+            fClass->addPostCode(Statement("", "IOTA = faust_wrap_add(IOTA, 1);"));
+            cutSelect(1);
+            fClass->addPostCode(Statement("", "IOTA = faust_wrap_add(IOTA, 1);"));
+            cutSelect(0);
+            fClass->setCutIota();
+        } else {
+            fClass->addPostCode(Statement("", "IOTA = faust_wrap_add(IOTA, 1);"));
+        }
     }
 }
 

@@ -177,6 +177,21 @@ class ScalarCompiler : public Compiler {
     bool                           inCone(Tree sig);
     std::map<Tree, int, treeorder>                fScheduleOrder;
 
+    // -cut (LA-COUPE-DANS-LE-SCALAIRE) : the per-sample loop of a chunk cut in two loops. Every
+    // node computed at every sample has its loop (fCutPart, 0 or 1) ; a value of the first loop
+    // read by the second is stored, right after it is computed, in a buffer of the chunk (fCutBuf)
+    bool                                         fCutOn  = false;
+    int                                          fCutCur = 0;  ///< the loop being written
+    Tree                                         fCutAt  = nullptr;  ///< the node of the schedule being compiled
+    std::unordered_map<Tree, int>                fCutPart;
+    std::unordered_map<Tree, std::string>        fCutBuf;
+    std::unordered_map<Tree, int>                fCutCompiledIn;  ///< an input : the loop of its first read
+    void                                         planCut(Tree Lg, const std::vector<Tree>& S);
+    void                                         cutSelect(int p);
+    std::string                                  cutCS(Tree sig);
+    std::string                                  CSplain(Tree sig);
+    bool                                         cutAnywhere(Tree sig);
+
     // -fam (LES-FAMILLES-DE-LA-FORME-DE-CALCUL, compile_fam.cpp) : the sum families, each
     // emitted as one loop at its first host ; its private nodes leave the schedule
     struct FamCtx;
