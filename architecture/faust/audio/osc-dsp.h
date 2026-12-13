@@ -27,6 +27,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <algorithm>
 #include "faust/audio/audio.h"
 #include "faust/dsp/dsp.h"
 #include "OSCIO.h"
@@ -97,24 +98,35 @@ class oscdsp : public audio, public oscfaust::OSCIO {
             }
         }
 
+        /*
+            Receives 'nvalues' interleaved input values, or without inputs the number of frames to
+            compute. The frames are computed in slices of at most kMaxBuffer frames, the size of
+            the buffers: each slice is sent as its own output messages.
+        */
         void receive(int nvalues, float* val) 
         {
             int inChans = numInputs();
-            if (!inChans) {
-                compute(nvalues);
-                return;
+            int nframes = (inChans > 0) ? nvalues / inChans : nvalues;
+            for (int offset = 0; offset < nframes; offset += kMaxBuffer) {
+                int slice = (std::min)(kMaxBuffer, nframes - offset);
+                for (int frame = 0; frame < slice; frame++) {
+                    for (int c = 0; c < inChans; c++) {
+                        fInBuffers[c][frame] = val[(offset + frame) * inChans + c];
+                    }
+                }
+                compute(slice);
             }
-
-            for (int i = 0; i < nvalues; i++) {
-                int c = i % inChans;
-                int frame = i / inChans;
-                fInBuffers[c][frame] = val[i];
-            }
-            compute(nvalues / inChans);
         }
 
-        int	getNumInputs() const	{ return fDSP ? fDSP->getNumInputs() : 0; }
-        int	getNumOutputs() const	{ return fDSP ? fDSP->getNumOutputs() : 0; }
+        // OSCIO: the audio inputs and outputs of the OSC messages, those of the DSP
+        int numInputs() const { return fDSP ? fDSP->getNumInputs() : 0; }
+        int numOutputs() const { return fDSP ? fDSP->getNumOutputs() : 0; }
+
+        // audio
+        int getBufferSize() { return kMaxBuffer; }
+        int getSampleRate() { return 44100; }
+        int getNumInputs() { return numInputs(); }
+        int getNumOutputs() { return numOutputs(); }
 	
 };
 

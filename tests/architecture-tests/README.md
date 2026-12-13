@@ -134,3 +134,14 @@ frame, the DSP must never receive more frames at once than the buffers
 hold, and the dated slices carry the dates of the sequencer. A `dsp_adapter`
 without channels in its buffers passes the block whole. The target runs in
 float and double, with and without the `<windows.h>` macros.
+
+The OSC audio input and output run with:
+
+```sh
+make -C tests/architecture-tests check-osc-dsp-receive
+```
+
+`oscdsp` must be instantiable, and a message of 10000 frames (with 2 inputs,
+or without inputs) must be computed in slices of its 4096-frame buffers, each
+slice sent as its own output messages. `OSCIO::send` is replaced by a
+recorder; `OSCIO.h` comes from `architecture/osclib/faust/faust`.

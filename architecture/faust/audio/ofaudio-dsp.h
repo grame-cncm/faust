@@ -25,6 +25,8 @@
 #ifndef __openframework__
 #define __openframework__
 
+#include <algorithm>
+
 #include "faust/audio/audio.h"
 #include "faust/dsp/dsp.h"
 
@@ -36,6 +38,9 @@ class ofaudio : public audio, public ofBaseSoundInput, public ofBaseSoundOutput 
     
     private:
     
+        // Size of the deinterleaved buffers, in frames: longer blocks are computed in slices
+        enum { kMaxSlice = 4096 };
+
         ofSoundStream fStream;
         ofSoundBuffer fInBuffer;
         float** fNIInputs;
@@ -75,19 +80,25 @@ class ofaudio : public audio, public ofBaseSoundInput, public ofBaseSoundOutput 
         {
             AVOIDDENORMALS;
             
-            // Interleave input (= fInBuffer)
-            for (int chan = 0; chan < fDSP->getNumInputs(); chan++) {
-                for (int frame = 0; frame < output.getNumFrames(); frame++) {
-                    fNIInputs[chan][frame] = fInBuffer[chan + frame * fDSP->getNumInputs()];
+            // The block length comes from the stream: compute it in slices of at most kMaxSlice frames
+            const int count = int(output.getNumFrames());
+            for (int offset = 0; offset < count; offset += kMaxSlice) {
+                const int slice = (std::min)(int(kMaxSlice), count - offset);
+
+                // Deinterleave input (= fInBuffer)
+                for (int chan = 0; chan < fDSP->getNumInputs(); chan++) {
+                    for (int frame = 0; frame < slice; frame++) {
+                        fNIInputs[chan][frame] = fInBuffer[chan + (offset + frame) * fDSP->getNumInputs()];
+                    }
                 }
-            }
-            
-            fDSP->compute(output.getNumFrames(), fNIInputs, fNIOutputs);
-            
-            // Interleave output
-            for (int chan = 0; chan < fDSP->getNumOutputs(); chan++) {
-                for (int frame = 0; frame < output.getNumFrames(); frame++) {
-                    output[chan + frame * fDSP->getNumOutputs()] = fNIOutputs[chan][frame];
+
+                fDSP->compute(slice, fNIInputs, fNIOutputs);
+
+                // Interleave output
+                for (int chan = 0; chan < fDSP->getNumOutputs(); chan++) {
+                    for (int frame = 0; frame < slice; frame++) {
+                        output[chan + (offset + frame) * fDSP->getNumOutputs()] = fNIOutputs[chan][frame];
+                    }
                 }
             }
         }
@@ -99,11 +110,11 @@ class ofaudio : public audio, public ofBaseSoundInput, public ofBaseSoundOutput 
             
             fNIInputs = new float*[fDSP->getNumInputs()];
             for (int i = 0; i < fDSP->getNumInputs(); i++) {
-                fNIInputs[i] = new float[4096];
+                fNIInputs[i] = new float[kMaxSlice];
             }
             fNIOutputs = new float*[fDSP->getNumOutputs()];
             for (int i = 0; i < fDSP->getNumOutputs(); i++) {
-                fNIOutputs[i] = new float[4096];
+                fNIOutputs[i] = new float[kMaxSlice];
             }
             
             if (fDSP->getNumInputs() > 0) {

@@ -109,6 +109,21 @@ check-adapter-long-block:
 	  done; \
 	done; exit $$status
 
+# oscdsp works with float buffers. OSCIO.h comes from the OSC library sources
+.PHONY: check-osc-dsp-receive
+check-osc-dsp-receive:
+	@set -eu; status=0; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+	for macros in none windows; do \
+	  if [ $$macros = windows ]; then force="-include windows-minmax.h"; else force=""; fi; \
+	  echo "OSC audio receive (min/max macros: $$macros)"; \
+	  if $(CXX) $(CXXFLAGS) -std=c++11 -ffp-contract=off -DFAUSTFLOAT=float $$force \
+	       -I"$(ARCH)" -I"$(ARCH)/osclib/faust/faust" osc-dsp-receive.cpp -o "$$tmp/test"; then \
+	    "$$tmp/test" || status=1; \
+	  else \
+	    echo "FAIL does not compile"; status=1; \
+	  fi; \
+	done; exit $$status
+
 .PHONY: check-smoothing-step
 check-smoothing-step:
 	@set -eu; status=0; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
