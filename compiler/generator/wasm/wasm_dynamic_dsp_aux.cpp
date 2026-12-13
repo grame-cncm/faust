@@ -84,6 +84,11 @@ LIBFAUST_API wasm_dsp_factory* createWasmDSPFactoryFromString(const string& name
             if (dsp_factory_aux) {
                 dsp_factory_aux->setName(name_app);
                 wasm_dsp_factory* factory = new wasm_dsp_factory(dsp_factory_aux);
+#ifdef WASMTIME
+                if (!(factory = wasm_dsp_factory::checkFactory(factory, error_msg))) {
+                    return nullptr;
+                }
+#endif
                 wasm_dsp_factory::gWasmFactoryTable.setFactory(factory);
                 factory->setSHAKey(sha_key);
                 factory->setDSPCode(expanded_dsp_content);
@@ -113,6 +118,11 @@ LIBFAUST_API wasm_dsp_factory* createWasmDSPFactoryFromSignals(const string& nam
     if (dsp_factory_aux) {
         dsp_factory_aux->setName(name_app);
         wasm_dsp_factory* factory = new wasm_dsp_factory(dsp_factory_aux);
+#ifdef WASMTIME
+        if (!(factory = wasm_dsp_factory::checkFactory(factory, error_msg))) {
+            return nullptr;
+        }
+#endif
         wasm_dsp_factory::gWasmFactoryTable.setFactory(factory);
         return factory;
     } else {

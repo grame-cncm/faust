@@ -48,20 +48,47 @@
 
 class LIBFAUST_API wasm_dsp_factory;
 
+// The functions of a Faust module that wasm_dsp calls, found when the module is instantiated
+struct wasm_dsp_exports {
+    wasmtime_func_t compute{};
+    wasmtime_func_t getNumInputs{};
+    wasmtime_func_t getNumOutputs{};
+    wasmtime_func_t getSampleRate{};
+    wasmtime_func_t init{};
+    wasmtime_func_t instanceInit{};
+    wasmtime_func_t instanceConstants{};
+    wasmtime_func_t instanceResetUserInterface{};
+    wasmtime_func_t instanceClear{};
+};
+
 class LIBFAUST_API wasm_dsp : public wasm_dsp_imp {
    private:
     // One store per DSP instance (required for thread‑safety)
-    wasmtime_store_t*   fStore;
-    wasmtime_instance_t fInstance{};
-    wasmtime_func_t     fComputeFunc{};
+    wasmtime_store_t* fStore;
+    wasm_dsp_exports  fExports;
 
-    /// Helper – call exported int(int) with dsp index = 0
-    int callIntExport(const char* name);
+    // Set when a call to the module fails (a trap): compute then gives silence, without calling
+    // the module, until the next init, instanceInit or instanceClear
+    bool fFailed = false;
+
+    // Calls a function of the module: false if the call fails, the failure being reported on the
+    // error output
+    bool call(const wasmtime_func_t& func, const char* name, const wasmtime_val_t* args,
+              size_t nargs, wasmtime_val_t* results, size_t nresults);
+
+    // Calls a function of the module with the DSP index, and returns its int result, or 'fallback'
+    int callInt(const wasmtime_func_t& func, const char* name, int fallback);
+
+    // Calls a function of the module with the DSP index and 'value'
+    void callWithInt(const wasmtime_func_t& func, const char* name, int value);
 
    public:
-    wasm_dsp(wasm_dsp_factory* factory, wasmtime_store_t* store,
-             const wasmtime_instance_t& instance, char* memory_base);
+    wasm_dsp(wasm_dsp_factory* factory, wasmtime_store_t* store, char* memory_base,
+             const wasm_dsp_exports& exports);
     ~wasm_dsp();
+
+    // The bytes of wasm memory a module needs for its DSP and audio buffers
+    static size_t requiredMemory(JSONUIDecoderBase* decoder);
 
     int getNumInputs() override;
     int getNumOutputs() override;
@@ -91,13 +118,21 @@ typedef class faust_smartptr<wasm_dsp_factory> SDsp_factory;
 
 class LIBFAUST_API wasm_dsp_factory : public wasm_dsp_factory_imp, public faust_smartable {
    private:
-    dsp_factory_base* fFactory;
+    dsp_factory_base* fFactory = nullptr;
 
     // Long‑lived objects shared by all DSP instances
     wasm_engine_t*     fEngine    = nullptr;
     wasmtime_linker_t* fLinker    = nullptr;
     wasm_byte_vec_t    fWasmBytes = WASM_EMPTY_VEC;
     wasmtime_module_t* fModule    = nullptr;
+
+    // Why the module cannot run, empty if it can
+    std::string fError;
+
+    // Instantiates the module in 'store', and finds its memory and the functions wasm_dsp calls:
+    // false, with the reason in 'error', if any of them fails
+    bool instantiate(wasmtime_store_t* store, wasmtime_instance_t& instance, char*& memory,
+                     size_t& memory_size, wasm_dsp_exports& exports, std::string& error);
 
    protected:
     wasm_dsp_factory(const std::string& binary_code);
@@ -106,6 +141,10 @@ class LIBFAUST_API wasm_dsp_factory : public wasm_dsp_factory_imp, public faust_
     wasm_dsp_factory() : wasm_dsp_factory_imp() {}
     wasm_dsp_factory(dsp_factory_base* factory);
     virtual ~wasm_dsp_factory();
+
+    // A factory whose module cannot run in wasmtime is deleted: then nullptr, with the reason in
+    // 'error_msg'. Otherwise 'factory'.
+    static wasm_dsp_factory* checkFactory(wasm_dsp_factory* factory, std::string& error_msg);
 
     std::string getName() override { return fDecoder->getName(); }
 
@@ -125,8 +164,9 @@ class LIBFAUST_API wasm_dsp_factory : public wasm_dsp_factory_imp, public faust_
 
     wasm_dsp* createDSPInstance() override;
 
-    /** Register the math functions that the FAUST‑generated WASM expects. */
-    static void registerMathFuns(wasmtime_linker_t* linker, wasmtime_store_t* store);
+    /** Register the math functions that the FAUST‑generated WASM expects: the first error, or "".
+     */
+    static std::string registerMathFuns(wasmtime_linker_t* linker);
 
     static dsp_factory_table<SDsp_factory> gWasmFactoryTable;
 

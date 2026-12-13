@@ -54,34 +54,85 @@ using namespace std;
 #define CTX(st) wasmtime_store_context(st)
 
 // ---------------------------------------------------------------------
+// Errors, traps and exports
+// ---------------------------------------------------------------------
+
+// The message of a wasmtime error, which is then deleted
+static string takeMessage(wasmtime_error_t* error)
+{
+    wasm_byte_vec_t message;
+    wasmtime_error_message(error, &message);
+    string res(message.data, message.size);
+    wasm_byte_vec_delete(&message);
+    wasmtime_error_delete(error);
+    return res.substr(0, res.find('\0'));
+}
+
+// The message of a trap, which is then deleted
+static string takeMessage(wasm_trap_t* trap)
+{
+    wasm_message_t message;
+    wasm_trap_message(trap, &message);
+    string res(message.data, message.size);
+    wasm_byte_vec_delete(&message);
+    wasm_trap_delete(trap);
+    return res.substr(0, res.find('\0'));
+}
+
+// Whether the module imports a memory, that is was compiled with an external memory
+static bool importsMemory(const wasmtime_module_t* module)
+{
+    wasm_importtype_vec_t imports;
+    wasmtime_module_imports(module, &imports);
+    bool res = false;
+    for (size_t i = 0; i < imports.size; i++) {
+        res = res ||
+              (wasm_externtype_kind(wasm_importtype_type(imports.data[i])) == WASM_EXTERN_MEMORY);
+    }
+    wasm_importtype_vec_delete(&imports);
+    return res;
+}
+
+// The function 'name' exported by the instance: false if there is none
+static bool exportedFunc(wasmtime_context_t* context, const wasmtime_instance_t* instance,
+                         const char* name, wasmtime_func_t& func)
+{
+    wasmtime_extern_t item;
+    if (!wasmtime_instance_export_get(context, instance, name, strlen(name), &item)) {
+        return false;
+    }
+    bool res = (item.kind == WASMTIME_EXTERN_FUNC);
+    if (res) {
+        func = item.of.func;
+    }
+    wasmtime_extern_delete(&item);
+    return res;
+}
+
+// ---------------------------------------------------------------------
 // Functype helpers
 // ---------------------------------------------------------------------
 
-// helper – build 1-param/1-result functype safely
+// helper – build 1-param/1-result functype (to be deleted by the caller)
 static wasm_functype_t* fn_1_1(wasm_valkind_t p, wasm_valkind_t r)
 {
-    // allocate the pointer array on the heap (linker will free it later)
-    auto** params  = new wasm_valtype_t*[1];
-    auto** results = new wasm_valtype_t*[1];
-    params[0]      = wasm_valtype_new(p);
-    results[0]     = wasm_valtype_new(r);
+    wasm_valtype_t* params[]  = {wasm_valtype_new(p)};
+    wasm_valtype_t* results[] = {wasm_valtype_new(r)};
 
+    // The vectors copy the arrays, and take ownership of the valtypes
     wasm_valtype_vec_t pvec;
     wasm_valtype_vec_t rvec;
-    wasm_valtype_vec_new(&pvec, 1, params);   // takes ownership of `params`
-    wasm_valtype_vec_new(&rvec, 1, results);  // takes ownership of `results`
+    wasm_valtype_vec_new(&pvec, 1, params);
+    wasm_valtype_vec_new(&rvec, 1, results);
 
-    return wasm_functype_new(&pvec, &rvec);  // takes ownership of valtypes & arrays
+    return wasm_functype_new(&pvec, &rvec);  // takes ownership of the vectors
 }
 
 // helper – 2-param/1-result
 static wasm_functype_t* fn_2_1(wasm_valkind_t p0, wasm_valkind_t p1, wasm_valkind_t r0)
 {
-    auto** params  = new wasm_valtype_t*[2];
-    auto** results = new wasm_valtype_t*[1];
-    params[0]      = wasm_valtype_new(p0);
-    params[1]      = wasm_valtype_new(p1);
-    results[0]     = wasm_valtype_new(r0);
+    wasm_valtype_t* params[]  = {wasm_valtype_new(p0), wasm_valtype_new(p1)};
+    wasm_valtype_t* results[] = {wasm_valtype_new(r0)};
 
     wasm_valtype_vec_t pvec;
     wasm_valtype_vec_t rvec;
@@ -229,71 +280,185 @@ static wasm_trap_t* _abs_cb(void*, wasmtime_caller_t*, const wasmtime_val_t* arg
 // Factory
 // ---------------------------------------------------------------------
 
+// A module that cannot run leaves the reason in fError (see checkFactory)
 wasm_dsp_factory::wasm_dsp_factory(const string& binary_code) : wasm_dsp_factory_imp()
 {
     fEngine = wasm_engine_new();
-    fLinker = wasmtime_linker_new(fEngine);
+    fLinker = (fEngine) ? wasmtime_linker_new(fEngine) : nullptr;
+    if (!fLinker) {
+        fError = "cannot create the wasmtime engine";
+        return;
+    }
 
     // Register math funcs
-    wasmtime_store_t* store = wasmtime_store_new(fEngine, nullptr, nullptr);
-    registerMathFuns(fLinker, store);
+    fError = registerMathFuns(fLinker);
+    if (!fError.empty()) {
+        return;
+    }
 
     // Compile module
     wasm_byte_vec_new_uninitialized(&fWasmBytes, binary_code.size());
     memcpy(fWasmBytes.data, binary_code.data(), binary_code.size());
 
-    wasmtime_module_new(fEngine, reinterpret_cast<const uint8_t*>(fWasmBytes.data), fWasmBytes.size,
-                        &fModule);
+    if (wasmtime_error_t* error =
+            wasmtime_module_new(fEngine, reinterpret_cast<const uint8_t*>(fWasmBytes.data),
+                                fWasmBytes.size, &fModule)) {
+        fModule = nullptr;
+        fError  = "cannot compile the wasm module : " + takeMessage(error);
+        return;
+    }
 
-    wasm_trap_t*        trap = nullptr;
-    wasmtime_instance_t inst;
-    wasmtime_linker_instantiate(fLinker, CTX(store), fModule, &inst, &trap);
+    // Nothing provides an imported memory: a module compiled with internal_memory = false, or
+    // a DSP with soundfiles (always compiled with an external memory)
+    if (importsMemory(fModule)) {
+        fError =
+            "the wasm module imports its memory : the wasmtime runtime needs a module compiled "
+            "with an internal memory (internal_memory = true, and no soundfile)";
+        return;
+    }
 
-    wasmtime_extern_t memExt;
-    wasmtime_instance_export_get(CTX(store), &inst, "memory", strlen("memory"), &memExt);
+    // A first instance, to check the module and read the JSON at the start of its memory
+    wasmtime_store_t*   store = wasmtime_store_new(fEngine, nullptr, nullptr);
+    wasmtime_instance_t instance;
+    char*               memory      = nullptr;
+    size_t              memory_size = 0;
+    wasm_dsp_exports    exports;
+    if (instantiate(store, instance, memory, memory_size, exports, fError)) {
+        const char* end = static_cast<const char*>(memchr(memory, 0, memory_size));
+        if (!end || end == memory) {
+            fError = "the wasm module has no JSON at the start of its memory";
+        } else {
+            fDecoder = createJSONUIDecoder(string(memory, size_t(end - memory)));
+            // The audio buffers in wasm memory have the precision of the module, the caller's
+            // ones are in FAUSTFLOAT: both must agree
+            bool module_double = fDecoder->hasCompileOption("-double");
+            bool host_double   = (sizeof(FAUSTFLOAT) == sizeof(double));
+            if (module_double != host_double) {
+                fError = string("the wasm module computes in ") +
+                         (module_double ? "double" : "single") +
+                         " precision, and this libfaust exchanges samples in " +
+                         (host_double ? "double" : "single") + " precision (FAUSTFLOAT)";
+            } else if (memory_size < wasm_dsp::requiredMemory(fDecoder)) {
+                fError = "the memory of the wasm module cannot hold its DSP and its audio buffers";
+            }
+        }
+    }
+    if (store) {
+        wasmtime_store_delete(store);
+    }
+}
 
-    char* memory     = reinterpret_cast<char*>(wasmtime_memory_data(CTX(store), &memExt.of.memory));
-    std::string json = std::string(memory);
-    fDecoder         = createJSONUIDecoder(json);
+bool wasm_dsp_factory::instantiate(wasmtime_store_t* store, wasmtime_instance_t& instance,
+                                   char*& memory, size_t& memory_size, wasm_dsp_exports& exports,
+                                   string& error)
+{
+    if (!store) {
+        error = "cannot create a wasmtime store";
+        return false;
+    }
+    wasm_trap_t* trap = nullptr;
+    if (wasmtime_error_t* err =
+            wasmtime_linker_instantiate(fLinker, CTX(store), fModule, &instance, &trap)) {
+        error = "cannot instantiate the wasm module : " + takeMessage(err);
+        return false;
+    }
+    if (trap) {
+        error = "the start of the wasm module traps : " + takeMessage(trap);
+        return false;
+    }
 
-    wasmtime_store_delete(store);
+    wasmtime_extern_t item;
+    if (!wasmtime_instance_export_get(CTX(store), &instance, "memory", strlen("memory"), &item)) {
+        error = "the wasm module exports no memory";
+        return false;
+    }
+    bool is_memory = (item.kind == WASMTIME_EXTERN_MEMORY);
+    if (is_memory) {
+        memory      = reinterpret_cast<char*>(wasmtime_memory_data(CTX(store), &item.of.memory));
+        memory_size = wasmtime_memory_data_size(CTX(store), &item.of.memory);
+    }
+    wasmtime_extern_delete(&item);
+    if (!is_memory) {
+        error = "the 'memory' export of the wasm module is not a memory";
+        return false;
+    }
+
+    const struct {
+        const char*      name;
+        wasmtime_func_t* func;
+    } funcs[] = {{"compute", &exports.compute},
+                 {"getNumInputs", &exports.getNumInputs},
+                 {"getNumOutputs", &exports.getNumOutputs},
+                 {"getSampleRate", &exports.getSampleRate},
+                 {"init", &exports.init},
+                 {"instanceInit", &exports.instanceInit},
+                 {"instanceConstants", &exports.instanceConstants},
+                 {"instanceResetUserInterface", &exports.instanceResetUserInterface},
+                 {"instanceClear", &exports.instanceClear}};
+    for (const auto& f : funcs) {
+        if (!exportedFunc(CTX(store), &instance, f.name, *f.func)) {
+            error = string("the wasm module exports no function '") + f.name + "'";
+            return false;
+        }
+    }
+    return true;
+}
+
+wasm_dsp_factory* wasm_dsp_factory::checkFactory(wasm_dsp_factory* factory, string& error_msg)
+{
+    if (factory->fError.empty()) {
+        return factory;
+    }
+    error_msg = "ERROR : " + factory->fError + "\n";
+    delete factory;
+    return nullptr;
 }
 
 //--------------------------------------------------------------------
 // Helper: register one host callback
 //--------------------------------------------------------------------
+// The linker does not keep the type 'ft', which is deleted: the error message, or ""
 #if FAUST_WASMTIME_RAW_MATH
-static void define_func(wasmtime_linker_t* linker, wasmtime_store_t*, const char* name,
-                        wasm_functype_t* ft, wasmtime_func_unchecked_callback_t cb)
+static string define_func(wasmtime_linker_t* linker, const char* name, wasm_functype_t* ft,
+                          wasmtime_func_unchecked_callback_t cb)
 {
-    wasmtime_linker_define_func_unchecked(linker, "env", 3,    // module name
-                                          name, strlen(name),  // export name
-                                          ft,                  // type
-                                          cb,                  // callback
-                                          nullptr,             // env  (not needed)
-                                          nullptr              // finalizer (not needed)
-    );
+    wasmtime_error_t* error =
+        wasmtime_linker_define_func_unchecked(linker, "env", 3,    // module name
+                                              name, strlen(name),  // export name
+                                              ft,                  // type
+                                              cb,                  // callback
+                                              nullptr,             // env  (not needed)
+                                              nullptr              // finalizer (not needed)
+        );
+    wasm_functype_delete(ft);
+    return (error) ? string("cannot define '") + name + "' : " + takeMessage(error) : "";
 }
 #else
-static void define_func(wasmtime_linker_t* linker, wasmtime_store_t*, const char* name,
-                        wasm_functype_t* ft, wasmtime_func_callback_t cb)
+static string define_func(wasmtime_linker_t* linker, const char* name, wasm_functype_t* ft,
+                          wasmtime_func_callback_t cb)
 {
-    wasmtime_linker_define_func(linker, "env", 3,    // module name
-                                name, strlen(name),  // export name
-                                ft,                  // type
-                                cb,                  // callback
-                                nullptr,             // env  (not needed)
-                                nullptr              // finalizer (not needed)
+    wasmtime_error_t* error = wasmtime_linker_define_func(linker, "env", 3,    // module name
+                                                          name, strlen(name),  // export name
+                                                          ft,                  // type
+                                                          cb,                  // callback
+                                                          nullptr,             // env  (not needed)
+                                                          nullptr  // finalizer (not needed)
     );
+    wasm_functype_delete(ft);
+    return (error) ? string("cannot define '") + name + "' : " + takeMessage(error) : "";
 }
 #endif
 
-void wasm_dsp_factory::registerMathFuns(wasmtime_linker_t* linker, wasmtime_store_t* s)
+string wasm_dsp_factory::registerMathFuns(wasmtime_linker_t* linker)
 {
-    define_func(linker, s, "_abs", fn_1_1(WASM_I32, WASM_I32), _abs_cb);
+    string error = define_func(linker, "_abs", fn_1_1(WASM_I32, WASM_I32), _abs_cb);
 
-#define REG_UN(name, kind) define_func(linker, s, #name, fn_1_1(kind, kind), name##_cb)
-#define REG_BIN(name, kind) define_func(linker, s, #name, fn_2_1(kind, kind, kind), name##_cb)
+// After an error, the other functions are not defined
+#define REG_UN(name, kind) \
+    error = (error.empty()) ? define_func(linker, #name, fn_1_1(kind, kind), name##_cb) : error
+#define REG_BIN(name, kind) \
+    error =                 \
+        (error.empty()) ? define_func(linker, #name, fn_2_1(kind, kind, kind), name##_cb) : error
 
     // Float
     REG_UN(_sinf, WASM_F32);
@@ -343,6 +508,8 @@ void wasm_dsp_factory::registerMathFuns(wasmtime_linker_t* linker, wasmtime_stor
 
 #undef REG_UN
 #undef REG_BIN
+
+    return error;
 }
 
 wasm_dsp_factory::wasm_dsp_factory(dsp_factory_base* factory)
@@ -353,6 +520,7 @@ wasm_dsp_factory::wasm_dsp_factory(dsp_factory_base* factory)
 
 wasm_dsp_factory::~wasm_dsp_factory()
 {
+    delete fFactory;
     if (fModule) {
         wasmtime_module_delete(fModule);
     }
@@ -414,32 +582,36 @@ LIBFAUST_API string wasm_dsp_factory::getJSON()
 
 wasm_dsp* wasm_dsp_factory::createDSPInstance()
 {
-    wasmtime_store_t* store = wasmtime_store_new(fEngine, nullptr, nullptr);
-
-    wasm_trap_t*        trap = nullptr;
-    wasmtime_instance_t inst;
-    wasmtime_linker_instantiate(fLinker, CTX(store), fModule, &inst, &trap);
-
-    wasmtime_extern_t memExt;
-    wasmtime_instance_export_get(CTX(store), &inst, "memory", strlen("memory"), &memExt);
-
-    char* memory = reinterpret_cast<char*>(wasmtime_memory_data(CTX(store), &memExt.of.memory));
-    return new wasm_dsp(this, store, inst, memory);
+    // A factory whose module cannot run, when not removed by checkFactory
+    if (!fError.empty()) {
+        cerr << "ERROR : wasm_dsp_factory::createDSPInstance : " << fError << endl;
+        return nullptr;
+    }
+    wasmtime_store_t*   store = wasmtime_store_new(fEngine, nullptr, nullptr);
+    wasmtime_instance_t instance;
+    char*               memory      = nullptr;
+    size_t              memory_size = 0;
+    wasm_dsp_exports    exports;
+    string              error;
+    if (!instantiate(store, instance, memory, memory_size, exports, error)) {
+        cerr << "ERROR : wasm_dsp_factory::createDSPInstance : " << error << endl;
+        if (store) {
+            wasmtime_store_delete(store);
+        }
+        return nullptr;
+    }
+    return new wasm_dsp(this, store, memory, exports);
 }
 
 // ---------------------------------------------------------------------
 // DSP instance
 // ---------------------------------------------------------------------
 
-wasm_dsp::wasm_dsp(wasm_dsp_factory* factory, wasmtime_store_t* store,
-                   const wasmtime_instance_t& instance, char* memory)
-    : wasm_dsp_imp(factory, memory), fStore(store), fInstance(instance)
+wasm_dsp::wasm_dsp(wasm_dsp_factory* factory, wasmtime_store_t* store, char* memory,
+                   const wasm_dsp_exports& exports)
+    : wasm_dsp_imp(factory, memory), fStore(store), fExports(exports)
 {
     initDecoder();
-
-    wasmtime_extern_t ext;
-    wasmtime_instance_export_get(CTX(fStore), &fInstance, "compute", strlen("compute"), &ext);
-    fComputeFunc = ext.of.func;
 }
 
 wasm_dsp::~wasm_dsp()
@@ -447,84 +619,97 @@ wasm_dsp::~wasm_dsp()
     wasmtime_store_delete(fStore);
 }
 
-int wasm_dsp::callIntExport(const char* name)
+size_t wasm_dsp::requiredMemory(JSONUIDecoderBase* decoder)
 {
-    wasmtime_extern_t ext;
-    wasmtime_instance_export_get(CTX(fStore), &fInstance, name, strlen(name), &ext);
+    // As laid out by initDecoder: the DSP, then the pointers to the audio buffers, then the buffers
+    size_t channels = size_t(decoder->getNumInputs() + decoder->getNumOutputs());
+    return size_t(decoder->getDSPSize()) +
+           channels * (sizeof(FAUSTFLOAT*) + size_t(kBufferSize) * sizeof(FAUSTFLOAT));
+}
 
+bool wasm_dsp::call(const wasmtime_func_t& func, const char* name, const wasmtime_val_t* args,
+                    size_t nargs, wasmtime_val_t* results, size_t nresults)
+{
+    wasm_trap_t*      trap = nullptr;
+    wasmtime_error_t* error =
+        wasmtime_func_call(CTX(fStore), &func, args, nargs, results, nresults, &trap);
+    if (!error && !trap) {
+        return true;
+    }
+    // A failed call: the message is reported once, until the DSP is initialized again
+    string message = (error) ? takeMessage(error) : "";
+    if (trap) {
+        message += (message.empty() ? "" : " ; ") + takeMessage(trap);
+    }
+    if (!fFailed) {
+        cerr << "ERROR : wasm_dsp::" << name << " : " << message << endl;
+    }
+    fFailed = true;
+    return false;
+}
+
+int wasm_dsp::callInt(const wasmtime_func_t& func, const char* name, int fallback)
+{
     wasmtime_val_t arg;
     arg.kind   = WASM_I32;
     arg.of.i32 = 0;
-    wasmtime_val_t out;
-    wasm_trap_t*   trap = nullptr;
-    wasmtime_func_call(CTX(fStore), &ext.of.func, &arg, 1, &out, 1, &trap);
-    return out.of.i32;
+    wasmtime_val_t res;
+    return (call(func, name, &arg, 1, &res, 1) && res.kind == WASM_I32) ? res.of.i32 : fallback;
+}
+
+void wasm_dsp::callWithInt(const wasmtime_func_t& func, const char* name, int value)
+{
+    wasmtime_val_t args[2];
+    args[0].kind   = WASM_I32;
+    args[0].of.i32 = 0;
+    args[1].kind   = WASM_I32;
+    args[1].of.i32 = value;
+    call(func, name, args, 2, nullptr, 0);
 }
 
 int wasm_dsp::getNumInputs()
 {
-    return callIntExport("getNumInputs");
+    return callInt(fExports.getNumInputs, "getNumInputs", fFactory->fDecoder->getNumInputs());
 }
 int wasm_dsp::getNumOutputs()
 {
-    return callIntExport("getNumOutputs");
+    return callInt(fExports.getNumOutputs, "getNumOutputs", fFactory->fDecoder->getNumOutputs());
 }
 int wasm_dsp::getSampleRate()
 {
-    return callIntExport("getSampleRate");
+    return callInt(fExports.getSampleRate, "getSampleRate", -1);
 }
 
 void wasm_dsp::instanceResetUserInterface()
 {
-    wasmtime_extern_t ext;
-    wasmtime_instance_export_get(CTX(fStore), &fInstance, "instanceResetUserInterface",
-                                 strlen("instanceResetUserInterface"), &ext);
     wasmtime_val_t arg;
-    arg.kind          = WASM_I32;
-    arg.of.i32        = 0;
-    wasm_trap_t* trap = nullptr;
-    wasmtime_func_call(CTX(fStore), &ext.of.func, &arg, 1, nullptr, 0, &trap);
+    arg.kind   = WASM_I32;
+    arg.of.i32 = 0;
+    call(fExports.instanceResetUserInterface, "instanceResetUserInterface", &arg, 1, nullptr, 0);
 }
 
 void wasm_dsp::instanceClear()
 {
-    wasmtime_extern_t ext;
-    wasmtime_instance_export_get(CTX(fStore), &fInstance, "instanceClear", strlen("instanceClear"),
-                                 &ext);
+    fFailed = false;
     wasmtime_val_t arg;
-    arg.kind          = WASM_I32;
-    arg.of.i32        = 0;
-    wasm_trap_t* trap = nullptr;
-    wasmtime_func_call(CTX(fStore), &ext.of.func, &arg, 1, nullptr, 0, &trap);
-}
-
-static void call_i32_i32(wasmtime_store_t* st, const wasmtime_instance_t* inst, const char* fn,
-                         int v, wasm_trap_t** trap)
-{
-    wasmtime_extern_t ext;
-    wasmtime_instance_export_get(CTX(st), inst, fn, strlen(fn), &ext);
-    wasmtime_val_t a[2];
-    a[0].kind   = WASM_I32;
-    a[0].of.i32 = 0;
-    a[1].kind   = WASM_I32;
-    a[1].of.i32 = v;
-    wasmtime_func_call(CTX(st), &ext.of.func, a, 2, nullptr, 0, trap);
+    arg.kind   = WASM_I32;
+    arg.of.i32 = 0;
+    call(fExports.instanceClear, "instanceClear", &arg, 1, nullptr, 0);
 }
 
 void wasm_dsp::init(int sr)
 {
-    wasm_trap_t* t = nullptr;
-    call_i32_i32(fStore, &fInstance, "init", sr, &t);
+    fFailed = false;
+    callWithInt(fExports.init, "init", sr);
 }
 void wasm_dsp::instanceInit(int sr)
 {
-    wasm_trap_t* t = nullptr;
-    call_i32_i32(fStore, &fInstance, "instanceInit", sr, &t);
+    fFailed = false;
+    callWithInt(fExports.instanceInit, "instanceInit", sr);
 }
 void wasm_dsp::instanceConstants(int sr)
 {
-    wasm_trap_t* t = nullptr;
-    call_i32_i32(fStore, &fInstance, "instanceConstants", sr, &t);
+    callWithInt(fExports.instanceConstants, "instanceConstants", sr);
 }
 
 wasm_dsp* wasm_dsp::clone()
@@ -535,9 +720,11 @@ wasm_dsp* wasm_dsp::clone()
 void wasm_dsp::compute(int count, FAUSTFLOAT** inputs, FAUSTFLOAT** outputs)
 {
     // The audio buffers in the wasm memory hold kBufferSize frames: a longer block is
-    // computed in slices of at most kBufferSize frames, a shorter one in a single call
+    // computed in slices of at most kBufferSize frames, a shorter one in a single call.
+    // An empty block does not call the module, so that compute(0) changes nothing even with a
+    // module whose loops test their end after their body.
     int offset = 0;
-    do {
+    while (!fFailed && offset < count) {
         int slice = std::min<int>(kBufferSize, count - offset);
 
         for (int c = 0; c < fFactory->fDecoder->getNumInputs(); ++c) {
@@ -553,16 +740,23 @@ void wasm_dsp::compute(int count, FAUSTFLOAT** inputs, FAUSTFLOAT** outputs)
         a[2].of.i32 = fWasmInputs;
         a[3].kind   = WASM_I32;
         a[3].of.i32 = fWasmOutputs;
-
-        wasm_trap_t* trap = nullptr;
-        wasmtime_func_call(CTX(fStore), &fComputeFunc, a, 4, nullptr, 0, &trap);
+        if (!call(fExports.compute, "compute", a, 4, nullptr, 0)) {
+            break;
+        }
 
         for (int c = 0; c < fFactory->fDecoder->getNumOutputs(); ++c) {
             memcpy(outputs[c] + offset, fOutputs[c], sizeof(FAUSTFLOAT) * slice);
         }
 
         offset += slice;
-    } while (offset < count);
+    }
+
+    // After a failed call, the frames not computed are silent
+    if (offset < count) {
+        for (int c = 0; c < fFactory->fDecoder->getNumOutputs(); ++c) {
+            memset(outputs[c] + offset, 0, sizeof(FAUSTFLOAT) * (count - offset));
+        }
+    }
 }
 
 #else
@@ -729,6 +923,11 @@ LIBFAUST_API wasm_dsp_factory* readWasmDSPFactoryFromBitcode(const string& bit_c
 {
     wasm_dsp_factory* factory =
         new wasm_dsp_factory(new text_dsp_factory_aux("BitcodeDSP", "", "", bit_code, ""));
+#ifdef WASMTIME
+    if (!(factory = wasm_dsp_factory::checkFactory(factory, error_msg))) {
+        return nullptr;
+    }
+#endif
     wasm_dsp_factory::gWasmFactoryTable.setFactory(factory);
     return factory;
 }

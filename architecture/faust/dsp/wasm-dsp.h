@@ -85,6 +85,11 @@ class LIBFAUST_API wasm_dsp : public ::dsp {
 
 /**
  * Wasm DSP factory class.
+ *
+ * In the wasmtime runtime, a factory runs its module and exchanges samples in FAUSTFLOAT: the module
+ * must have its own memory (internal_memory = true, and no soundfile, a DSP with soundfiles being
+ * always compiled with an external memory), and compute in the precision of FAUSTFLOAT (-double
+ * needs FAUSTFLOAT = double). Otherwise no factory is created, and error_msg says why.
  */
 class LIBFAUST_API wasm_dsp_factory : public dsp_factory {
     
@@ -125,6 +130,10 @@ class LIBFAUST_API wasm_dsp_factory : public dsp_factory {
          Note that the factory keeps track of all DSP allocated with 'createDSPInstance',
          so a DSP can be manually deleted using the C++ 'delete', or will be finally garbaged
          by 'deleteWasmDSPFactory' if needed.
+         In the wasmtime runtime, a null pointer if the module cannot be instantiated.
+         An instance whose module traps during a call reports it on the error output; 'compute'
+         then gives silence, without calling the module, until the next 'init', 'instanceInit'
+         or 'instanceClear'.
          */
         wasm_dsp* createDSPInstance();
 
@@ -157,7 +166,8 @@ LIBFAUST_API wasm_dsp_factory* getWasmDSPFactoryFromSHAKey(const std::string& sh
  * @param argc - the number of parameters in argv array
  * @param argv - the array of parameters
  * @param error_msg - the error string to be filled
- * @param internal_memory - whether to use an internally allocated memory block for wasm module
+ * @param internal_memory - whether to use an internally allocated memory block for wasm module.
+ *        The wasmtime runtime needs true (see wasm_dsp_factory).
  *
  * @return a DSP factory on success, otherwise a null pointer.
  */
@@ -175,7 +185,8 @@ LIBFAUST_API wasm_dsp_factory* createWasmDSPFactoryFromFile(const std::string& f
  * @param argc - the number of parameters in argv array
  * @param argv - the array of parameters
  * @param error_msg - the error string to be filled
- * @param internal_memory - whether to use an internally allocated memory block for wasm module
+ * @param internal_memory - whether to use an internally allocated memory block for wasm module.
+ *        The wasmtime runtime needs true (see wasm_dsp_factory).
  *
  * @return a DSP factory on success, otherwise a null pointer.
  */
@@ -191,7 +202,8 @@ LIBFAUST_API wasm_dsp_factory* createWasmDSPFactoryFromString(const std::string&
  * @param argc - the number of parameters in argv array
  * @param argv - the array of parameters
  * @param error_msg - the error string to be filled
- * @param internal_memory - whether to use an internally allocated memory block for wasm module
+ * @param internal_memory - whether to use an internally allocated memory block for wasm module.
+ *        The wasmtime runtime needs true (see wasm_dsp_factory).
  *
  * @return a DSP factory on success, otherwise a null pointer.
  */
@@ -208,7 +220,8 @@ LIBFAUST_API wasm_dsp_factory* createWasmDSPFactoryFromSignals(const std::string
  * @param argc - the number of parameters in argv array
  * @param argv - the array of parameters
  * @param error_msg - the error string to be filled
- * @param internal_memory - whether to use an internally allocated memory block for wasm module
+ * @param internal_memory - whether to use an internally allocated memory block for wasm module.
+ *        The wasmtime runtime needs true (see wasm_dsp_factory).
  *
  * @return a DSP factory on success, otherwise a null pointer.
  */
