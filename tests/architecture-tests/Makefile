@@ -27,6 +27,23 @@ check-sr-adapter-reset:
 	  "$$tmp/test" || status=1; \
 	done; exit $$status
 
+# dsp_down_sampler and dsp_up_sampler on long blocks, also after the min and max macros of <windows.h>
+.PHONY: check-sr-adapter-long-block
+check-sr-adapter-long-block:
+	@set -eu; status=0; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+	for precision in float double; do \
+	  for macros in none windows; do \
+	    if [ $$macros = windows ]; then force="-include windows-minmax.h"; else force=""; fi; \
+	    echo "Sample-rate adapter long blocks (FAUSTFLOAT $$precision, min/max macros: $$macros)"; \
+	    if $(CXX) $(CXXFLAGS) -std=c++11 -ffp-contract=off -DFAUSTFLOAT=$$precision $$force \
+	         -I"$(ARCH)" sr-adapter-long-block.cpp -o "$$tmp/test" -lpthread; then \
+	      "$$tmp/test" || status=1; \
+	    else \
+	      echo "FAIL does not compile"; status=1; \
+	    fi; \
+	  done; \
+	done; exit $$status
+
 .PHONY: check-combiner-control
 check-combiner-control:
 	@set -eu; status=0; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \

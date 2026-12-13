@@ -25,6 +25,23 @@ wrapped DSP reset calls, control preservation, and internal sample rates.
 `ARCH` can select another checkout's architecture headers for baseline testing;
 `CXX` and `CXXFLAGS` select the host compiler and optional sanitizer flags.
 
+The same adapters on long blocks run with:
+
+```sh
+make -C tests/architecture-tests check-sr-adapter-long-block
+```
+
+In both directions, with the five filters and factors 2, 3, 4, 8, 16 and 32,
+a block of 1 to 40000 frames, after an empty block, must give exactly the
+output of the same signal computed in short blocks (a multiple of the factor
+when down-sampling), with separate buffers, on a clone, and with outputs
+that share the buffers of the inputs. The wrapped DSP, two inputs and three
+outputs with a state each, must never receive more than 4096 frames at
+once; the adapter must not allocate while it computes, nor change the
+inputs of the caller. The cases run on a thread with a stack of 256 KB, which
+buffers of a long block on the stack overflow. The target runs in float and
+double, with and without the `<windows.h>` macros.
+
 The `timed_dsp` scheduling regression runs with:
 
 ```sh

@@ -31,6 +31,7 @@
 #include <string.h>
 #include <cmath>
 #include <algorithm>
+#include <vector>
 #include <assert.h>
 #include <stdio.h>
 
@@ -531,16 +532,46 @@ struct dsp_bus : public ::dsp {
     
 };
 
-// Base class for sample-rate adapter
+/*
+    Base class for sample-rate adapter.
+
+    The DSP computes in buffers of the adapter, allocated once by the constructor: they hold
+    kBufferSize frames at the higher of the two sample rates. A block longer than that is computed
+    in slices, each a separate call of the DSP, with the state of the filters and of the DSP
+    carried from one slice to the next: the output is the same as in a single call.
+*/
 template <typename FILTER>
 class sr_sampler : public decorator_dsp {
     
     protected:
     
+        enum { kBufferSize = 4096 };
+
         std::vector<FILTER> fInputLowPass;
         std::vector<FILTER> fOutputLowPass;
     
-        inline int getFactor() { return this->fOutputLowPass[0].getFactor(); }
+        // The input and output buffers of the DSP, and their pointers
+        std::vector<std::vector<FAUSTFLOAT>> fInputBuffers;
+        std::vector<std::vector<FAUSTFLOAT>> fOutputBuffers;
+        std::vector<FAUSTFLOAT*> fInputs;
+        std::vector<FAUSTFLOAT*> fOutputs;
+
+        // The longest slice, in frames at the sample rate of the caller
+        int fSliceSize;
+
+        inline int getFactor() { return FILTER().getFactor(); }
+
+        void allocateBuffers(int frames)
+        {
+            fInputBuffers.assign(fDSP->getNumInputs(), std::vector<FAUSTFLOAT>(frames));
+            fOutputBuffers.assign(fDSP->getNumOutputs(), std::vector<FAUSTFLOAT>(frames));
+            for (auto& buffer : fInputBuffers) {
+                fInputs.push_back(buffer.data());
+            }
+            for (auto& buffer : fOutputBuffers) {
+                fOutputs.push_back(buffer.data());
+            }
+        }
 
         void clearFilters()
         {
@@ -560,7 +591,7 @@ class sr_sampler : public decorator_dsp {
             clearFilters();
         }
 
-        sr_sampler(::dsp* dsp):decorator_dsp(dsp)
+        sr_sampler(::dsp* dsp):decorator_dsp(dsp), fSliceSize(1)
         {
             for (int chan = 0; chan < fDSP->getNumInputs(); chan++) {
                 fInputLowPass.push_back(FILTER());
@@ -575,10 +606,54 @@ class sr_sampler : public decorator_dsp {
 template <typename FILTER>
 class dsp_down_sampler : public sr_sampler<FILTER> {
     
+    private:
+
+        // The inputs of the caller, filtered: the caller may share its input buffers with another DSP
+        std::vector<FAUSTFLOAT> fFiltered;
+
+        void computeSlice(int offset, int count, FAUSTFLOAT** inputs, FAUSTFLOAT** outputs)
+        {
+            int factor = this->getFactor();
+            int real_count = count / factor;
+
+            // Adapt inputs
+            for (int chan = 0; chan < this->fDSP->getNumInputs(); chan++) {
+                this->fInputLowPass[chan].compute(count, inputs[chan] + offset, fFiltered.data());
+                // Decimate
+                for (int frame = 0; frame < real_count; frame++) {
+                    this->fInputs[chan][frame] = fFiltered[frame * factor];
+                }
+            }
+
+            // Compute at lower rate
+            this->fDSP->compute(real_count, this->fInputs.data(), this->fOutputs.data());
+
+            // Adapt outputs
+            for (int chan = 0; chan < this->fDSP->getNumOutputs(); chan++) {
+                FAUSTFLOAT* output = outputs[chan] + offset;
+                // Puts zeros
+                memset(output, 0, sizeof(FAUSTFLOAT) * count);
+                for (int frame = 0; frame < real_count; frame++) {
+                    // Copy one sample every 'DownFactor'
+                    // Apply volume
+                    //output[frame * factor] = this->fOutputs[chan][frame] * factor;
+                    output[frame * factor] = this->fOutputs[chan][frame];
+                }
+                // Lowpass filtering in place on 'outputs'
+                this->fOutputLowPass[chan].compute(count, output, output);
+            }
+        }
+
     public:
     
         dsp_down_sampler(dsp* dsp):sr_sampler<FILTER>(dsp)
-        {}
+        {
+            // Slices of a multiple of the factor: the decimation keeps the frames of a single call
+            int factor = this->getFactor();
+            this->fSliceSize = (std::max)(1, int(this->kBufferSize) / factor) * factor;
+            this->allocateBuffers(this->fSliceSize / factor);
+            fFiltered.resize(this->fSliceSize);
+        }
     
         virtual void init(int sample_rate)
         {
@@ -601,57 +676,62 @@ class dsp_down_sampler : public sr_sampler<FILTER> {
     
         virtual void compute(int count, FAUSTFLOAT** inputs, FAUSTFLOAT** outputs)
         {
-            int real_count = count / this->getFactor();
-            
-            // Adapt inputs
-            FAUSTFLOAT** fInputs = (FAUSTFLOAT**)alloca(this->fDSP->getNumInputs() * sizeof(FAUSTFLOAT*));
-            FAUSTFLOAT* filtered = (FAUSTFLOAT*)alloca(sizeof(FAUSTFLOAT) * count);
-            for (int chan = 0; chan < this->fDSP->getNumInputs(); chan++) {
-                // The caller may share its input buffers with another DSP.
-                this->fInputLowPass[chan].compute(count, inputs[chan], filtered);
-                // Allocate fInputs with 'real_count' frames
-                fInputs[chan] = (FAUSTFLOAT*)alloca(sizeof(FAUSTFLOAT) * real_count);
-                // Decimate
-                for (int frame = 0; frame < real_count; frame++) {
-                    fInputs[chan][frame] = filtered[frame * this->getFactor()];
-                }
-            }
-            
-            // Allocate fOutputs with 'real_count' frames
-            FAUSTFLOAT** fOutputs = (FAUSTFLOAT**)alloca(this->fDSP->getNumOutputs() * sizeof(FAUSTFLOAT*));
-            for (int chan = 0; chan < this->fDSP->getNumOutputs(); chan++) {
-                fOutputs[chan] = (FAUSTFLOAT*)alloca(sizeof(FAUSTFLOAT) * real_count);
-            }
-            
-            // Compute at lower rate
-            this->fDSP->compute(real_count, fInputs, fOutputs);
-            
-            // Adapt outputs
-            for (int chan = 0; chan < this->fDSP->getNumOutputs(); chan++) {
-                // Puts zeros
-                memset(outputs[chan], 0, sizeof(FAUSTFLOAT) * count);
-                for (int frame = 0; frame < real_count; frame++) {
-                    // Copy one sample every 'DownFactor'
-                    // Apply volume
-                    //outputs[chan][frame * this->getFactor()] = fOutputs[chan][frame] * this->getFactor();
-                    outputs[chan][frame * this->getFactor()] = fOutputs[chan][frame];
-                }
-                // Lowpass filtering in place on 'outputs'
-                this->fOutputLowPass[chan].compute(count, outputs[chan], outputs[chan]);
+            for (int offset = 0; offset < count; offset += this->fSliceSize) {
+                computeSlice(offset, (std::min)(this->fSliceSize, count - offset), inputs, outputs);
             }
         }
-    
+
         virtual void compute(double /*date_usec*/, int count, FAUSTFLOAT** inputs, FAUSTFLOAT** outputs) { compute(count, inputs, outputs); }
 };
 
 // Up sample-rate adapter
 template <typename FILTER>
 class dsp_up_sampler : public sr_sampler<FILTER> {
-    
+
+    private:
+
+        void computeSlice(int offset, int count, FAUSTFLOAT** inputs, FAUSTFLOAT** outputs)
+        {
+            int factor = this->getFactor();
+            int real_count = count * factor;
+
+            // Adapt inputs
+            for (int chan = 0; chan < this->fDSP->getNumInputs(); chan++) {
+                FAUSTFLOAT* input = this->fInputs[chan];
+                // Puts zeros
+                memset(input, 0, sizeof(FAUSTFLOAT) * real_count);
+                for (int frame = 0; frame < count; frame++) {
+                    // Copy one sample every 'UpFactor'
+                    input[frame * factor] = inputs[chan][offset + frame];
+                }
+                // Lowpass filtering in place on the inputs of the DSP
+                this->fInputLowPass[chan].compute(real_count, input, input);
+            }
+
+            // Compute at upper rate
+            this->fDSP->compute(real_count, this->fInputs.data(), this->fOutputs.data());
+
+            // Adapt outputs
+            for (int chan = 0; chan < this->fDSP->getNumOutputs(); chan++) {
+                FAUSTFLOAT* output = this->fOutputs[chan];
+                // Lowpass filtering in place on the outputs of the DSP
+                this->fOutputLowPass[chan].compute(real_count, output, output);
+                // Decimate
+                for (int frame = 0; frame < count; frame++) {
+                    // Apply volume
+                    //outputs[chan][offset + frame] = output[frame * factor] * factor;
+                    outputs[chan][offset + frame] = output[frame * factor];
+                }
+            }
+        }
+
     public:
     
         dsp_up_sampler(dsp* dsp):sr_sampler<FILTER>(dsp)
-        {}
+        {
+            this->fSliceSize = (std::max)(1, int(this->kBufferSize) / this->getFactor());
+            this->allocateBuffers(this->fSliceSize * this->getFactor());
+        }
     
         virtual void init(int sample_rate)
         {
@@ -674,44 +754,8 @@ class dsp_up_sampler : public sr_sampler<FILTER> {
     
         virtual void compute(int count, FAUSTFLOAT** inputs, FAUSTFLOAT** outputs)
         {
-            int real_count = count * this->getFactor();
-            
-            // Adapt inputs
-            FAUSTFLOAT** fInputs = (FAUSTFLOAT**)alloca(this->fDSP->getNumInputs() * sizeof(FAUSTFLOAT*));
-            
-            for (int chan = 0; chan < this->fDSP->getNumInputs(); chan++) {
-                // Allocate fInputs with 'real_count' frames
-                fInputs[chan] = (FAUSTFLOAT*)alloca(sizeof(FAUSTFLOAT) * real_count);
-                // Puts zeros
-                memset(fInputs[chan], 0, sizeof(FAUSTFLOAT) * real_count);
-                for (int frame = 0; frame < count; frame++) {
-                    // Copy one sample every 'UpFactor'
-                    fInputs[chan][frame * this->getFactor()] = inputs[chan][frame];
-                }
-                // Lowpass filtering in place on 'fInputs'
-                this->fInputLowPass[chan].compute(real_count, fInputs[chan], fInputs[chan]);
-            }
-            
-            // Allocate fOutputs with 'real_count' frames
-            FAUSTFLOAT** fOutputs = (FAUSTFLOAT**)alloca(this->fDSP->getNumOutputs() * sizeof(FAUSTFLOAT*));
-            
-            for (int chan = 0; chan < this->fDSP->getNumOutputs(); chan++) {
-                fOutputs[chan] = (FAUSTFLOAT*)alloca(sizeof(FAUSTFLOAT) * real_count);
-            }
-            
-            // Compute at upper rate
-            this->fDSP->compute(real_count, fInputs, fOutputs);
-            
-            // Adapt outputs
-            for (int chan = 0; chan < this->fDSP->getNumOutputs(); chan++) {
-                // Lowpass filtering in place on 'fOutputs'
-                this->fOutputLowPass[chan].compute(real_count, fOutputs[chan], fOutputs[chan]);
-                // Decimate
-                for (int frame = 0; frame < count; frame++) {
-                    // Apply volume
-                    //outputs[chan][frame] = fOutputs[chan][frame * this->getFactor()] * this->getFactor();
-                    outputs[chan][frame] = fOutputs[chan][frame * this->getFactor()];
-                }
+            for (int offset = 0; offset < count; offset += this->fSliceSize) {
+                computeSlice(offset, (std::min)(this->fSliceSize, count - offset), inputs, outputs);
             }
         }
     
