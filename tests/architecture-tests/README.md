@@ -135,6 +135,26 @@ hold, and the dated slices carry the dates of the sequencer. A `dsp_adapter`
 without channels in its buffers passes the block whole. The target runs in
 float and double, with and without the `<windows.h>` macros.
 
+The adapter chain of the JUCE architectures runs with:
+
+```sh
+make -C tests/architecture-tests check-host-adapter-chain
+```
+
+`FaustHostAdapter` (`juce-dsp-adapter.h`) is compiled in C++17, as JUCE
+requires, with the stand-in of `juce-stub/JuceLibraryCode/JuceHeader.h`, which
+only has what the header uses. A DSP of 2 inputs and 3 outputs computes in
+place in buffers of float and double samples, alternately, so that the
+adapters are rebuilt at each block, with fewer, as many and more channels
+than it has, in blocks of 1 to 10000 frames: inputs the host does not have
+must be zero, outputs it does not have cleared, and every other sample exact.
+Run it under AddressSanitizer as well (`CXXFLAGS="-O1 -g
+-fsanitize=address,undefined"`): the channel adapter allocates samples of the
+DSP, so above the sample adapter it was given buffers half the size it wrote
+and read, with float samples in the DSP and double in the host; and the sample
+adapter reads the channel adapter when it is deleted. The target runs in float
+and double, with and without the `<windows.h>` macros.
+
 The OSC audio input and output run with:
 
 ```sh

@@ -92,6 +92,24 @@ check-combiner-long-block:
 	  done; \
 	done; exit $$status
 
+# The adapter chain of FaustHostAdapter, with the JUCE stand-in of juce-stub (in C++17, as JUCE),
+# also after the min and max macros of <windows.h>
+.PHONY: check-host-adapter-chain
+check-host-adapter-chain:
+	@set -eu; status=0; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+	for precision in float double; do \
+	  for macros in none windows; do \
+	    if [ $$macros = windows ]; then force="-include windows-minmax.h"; else force=""; fi; \
+	    echo "Host adapter chain (FAUSTFLOAT $$precision, min/max macros: $$macros)"; \
+	    if $(CXX) $(CXXFLAGS) -std=c++17 -ffp-contract=off -DFAUSTFLOAT=$$precision $$force \
+	         -I"$(ARCH)" -Ijuce-stub/JuceLibraryCode host-adapter-chain.cpp -o "$$tmp/test"; then \
+	      "$$tmp/test" || status=1; \
+	    else \
+	      echo "FAIL does not compile"; status=1; \
+	    fi; \
+	  done; \
+	done; exit $$status
+
 # dsp_sample_adapter, dsp_adapter and mydsp_poly, also after the min and max macros of <windows.h>
 .PHONY: check-adapter-long-block
 check-adapter-long-block:

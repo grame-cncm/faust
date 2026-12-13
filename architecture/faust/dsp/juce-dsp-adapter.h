@@ -55,13 +55,16 @@
 
     The DSP is computed through a chain of at most two adapters:
 
-        host buffers -> [dsp_adapter] -> [dsp_sample_adapter] -> DSP
+        host buffers -> [dsp_sample_adapter] -> [dsp_adapter] -> DSP
 
     - dsp_sample_adapter<FAUSTFLOAT, FloatType> converts the host samples to FAUSTFLOAT and back,
       when FloatType is not FAUSTFLOAT;
     - dsp_adapter gives the DSP zeroed inputs and scratch outputs for its channels beyond those of
       the host, when the DSP has more channels than the host (fewer channels need no adapter: the
-      DSP only uses the first channels of the buffer).
+      DSP only uses the first channels of the buffer). Its buffers hold FAUSTFLOAT samples, so it
+      is next to the DSP: above the sample adapter, it would give it buffers of FAUSTFLOAT samples
+      for its channels of host samples, half the size it writes when FAUSTFLOAT is float and the
+      host double.
 
     When the host has more output channels than the DSP, 'compute' clears the channels the DSP
     does not write. The host does not guarantee their content: JUCE's VST3 wrapper hands the
@@ -91,9 +94,10 @@ class FaustHostAdapter {
 
         static constexpr int kMaxSlice = 4096;    // size of the adapter buffers, in frames
 
-        // Adapters around the DSP, which they do not delete
-        std::unique_ptr<dsp> fSampleAdapter;      // float/double, or null
+        // Adapters around the DSP, which they do not delete. The sample adapter is around the
+        // channel adapter, which it reads when it is deleted: it is declared last, deleted first
         std::unique_ptr<dsp> fChannelAdapter;     // channel counts, or null
+        std::unique_ptr<dsp> fSampleAdapter;      // float/double, or null
         dsp* fCompute = nullptr;                  // the DSP, or the last adapter: what compute calls
 
         // Host configuration the adapters have been built for
@@ -123,16 +127,16 @@ class FaustHostAdapter {
                 return;
             }
 
-            fChannelAdapter.reset();
             fSampleAdapter.reset();
+            fChannelAdapter.reset();
             fCompute = base;
-            if (!std::is_same<FloatType, FAUSTFLOAT>::value) {
-                fSampleAdapter = std::make_unique<dsp_sample_adapter<FAUSTFLOAT, FloatType, kMaxSlice>>(fCompute, false);
-                fCompute = fSampleAdapter.get();
-            }
             if (fCompute->getNumInputs() > hw_inputs || fCompute->getNumOutputs() > hw_outputs) {
                 fChannelAdapter = std::make_unique<dsp_adapter>(fCompute, hw_inputs, hw_outputs, kMaxSlice, false);
                 fCompute = fChannelAdapter.get();
+            }
+            if (!std::is_same<FloatType, FAUSTFLOAT>::value) {
+                fSampleAdapter = std::make_unique<dsp_sample_adapter<FAUSTFLOAT, FloatType, kMaxSlice>>(fCompute, false);
+                fCompute = fSampleAdapter.get();
             }
 
             fBase = base;
