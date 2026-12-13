@@ -101,3 +101,19 @@ seen. Each case is also compiled after the `min` and `max` macros of
 sequencer: the first slice keeps the caller's date, the next ones add their
 offset at the sample rate of the DSP, a date of -1 (timestamps in frames) is
 passed unchanged, and a buffer size of 0 is taken as 1 frame.
+
+The adapters with fixed buffers run with:
+
+```sh
+make -C tests/architecture-tests check-adapter-long-block
+```
+
+`dsp_sample_adapter` (buffers of 4096 frames in the precision of the DSP),
+`dsp_adapter` when the DSP has more channels than the host (the extra channels
+are buffers of the adapter) and `mydsp_poly` (mix buffers of 4096 frames),
+alone or followed by an effect, must compute a block of 10000 frames in
+slices: every sample is checked against an input that changes with the
+frame, the DSP must never receive more frames at once than the buffers
+hold, and the dated slices carry the dates of the sequencer. A `dsp_adapter`
+without channels in its buffers passes the block whole. The target runs in
+float and double, with and without the `<windows.h>` macros.

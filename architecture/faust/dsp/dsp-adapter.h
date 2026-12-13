@@ -36,7 +36,11 @@
 
 #include "faust/dsp/dsp.h"
 
-// Adapts a DSP for a different number of inputs/outputs
+/*
+    Adapts a DSP for a different number of inputs/outputs. The inputs and outputs of the DSP
+    beyond those of the host use buffers of 'buffer_size' frames: when there are any, longer
+    blocks are computed in slices of at most 'buffer_size' frames.
+*/
 class dsp_adapter : public decorator_dsp {
     
     private:
@@ -51,16 +55,20 @@ class dsp_adapter : public decorator_dsp {
         int fBufferSize;
         bool fDelete;
     
-        void adaptBuffers(FAUSTFLOAT** inputs, FAUSTFLOAT** outputs)
+        // The host channels, from frame 'offset' on
+        void adaptBuffers(FAUSTFLOAT** inputs, FAUSTFLOAT** outputs, int offset = 0)
         {
             for (int i = 0; i < fHWInputs; i++) {
-                fAdaptedInputs[i] = inputs[i];
+                fAdaptedInputs[i] = inputs[i] + offset;
             }
             for (int i = 0; i < fHWOutputs; i++) {
-                fAdaptedOutputs[i] = outputs[i];
+                fAdaptedOutputs[i] = outputs[i] + offset;
             }
         }
     
+        // Whether the DSP has inputs or outputs in the buffers of the adapter
+        bool hasBuffers() { return fDSPInputs > fHWInputs || fDSPOutputs > fHWOutputs; }
+
     public:
     
         dsp_adapter(::dsp* dsp, int hw_inputs, int hw_outputs, int buffer_size, bool to_delete = true):decorator_dsp(dsp)
@@ -69,23 +77,23 @@ class dsp_adapter : public decorator_dsp {
             fHWOutputs = hw_outputs;
             fDSPInputs = dsp->getNumInputs();
             fDSPOutputs = dsp->getNumOutputs();
-            fBufferSize = buffer_size;
+            fBufferSize = (buffer_size > 0) ? buffer_size : 1;  // at least one frame, so that slices move forward
             fDelete = to_delete;
             
             const int input_slots = std::max<int>(fDSPInputs, fHWInputs);
             fAdaptedInputs = new FAUSTFLOAT*[input_slots];
             const int extra_inputs = (std::max)(0, fDSPInputs - fHWInputs);
             for (int i = 0; i < extra_inputs; i++) {
-                fAdaptedInputs[i + fHWInputs] = new FAUSTFLOAT[buffer_size];
-                memset(fAdaptedInputs[i + fHWInputs], 0, sizeof(FAUSTFLOAT) * buffer_size);
+                fAdaptedInputs[i + fHWInputs] = new FAUSTFLOAT[fBufferSize];
+                memset(fAdaptedInputs[i + fHWInputs], 0, sizeof(FAUSTFLOAT) * fBufferSize);
             }
             
             const int output_slots = std::max<int>(fDSPOutputs, fHWOutputs);
             fAdaptedOutputs = new FAUSTFLOAT*[output_slots];
             const int extra_outputs = (std::max)(0, fDSPOutputs - fHWOutputs);
             for (int i = 0; i < extra_outputs; i++) {
-                fAdaptedOutputs[i + fHWOutputs] = new FAUSTFLOAT[buffer_size];
-                memset(fAdaptedOutputs[i + fHWOutputs], 0, sizeof(FAUSTFLOAT) * buffer_size);
+                fAdaptedOutputs[i + fHWOutputs] = new FAUSTFLOAT[fBufferSize];
+                memset(fAdaptedOutputs[i + fHWOutputs], 0, sizeof(FAUSTFLOAT) * fBufferSize);
             }
         }
     
@@ -112,18 +120,35 @@ class dsp_adapter : public decorator_dsp {
     
         virtual void compute(double date_usec, int count, FAUSTFLOAT** inputs, FAUSTFLOAT** outputs)
         {
-            adaptBuffers(inputs, outputs);
-            fDSP->compute(date_usec, count, fAdaptedInputs, fAdaptedOutputs);
+            if (count <= fBufferSize || !hasBuffers()) {
+                adaptBuffers(inputs, outputs);
+                fDSP->compute(date_usec, count, fAdaptedInputs, fAdaptedOutputs);
+                return;
+            }
+            for (int offset = 0; offset < count; offset += fBufferSize) {
+                adaptBuffers(inputs, outputs, offset);
+                // Each slice is dated with its first frame; -1 (timestamps in frames) is kept
+                double date = (date_usec == -1 || offset == 0) ? date_usec : date_usec + offset * 1000000. / getSampleRate();
+                fDSP->compute(date, (std::min)(fBufferSize, count - offset), fAdaptedInputs, fAdaptedOutputs);
+            }
         }
     
         virtual void compute(int count, FAUSTFLOAT** inputs, FAUSTFLOAT** outputs)
         {
-            adaptBuffers(inputs, outputs);
-            fDSP->compute(count, fAdaptedInputs, fAdaptedOutputs);
+            if (count <= fBufferSize || !hasBuffers()) {
+                adaptBuffers(inputs, outputs);
+                fDSP->compute(count, fAdaptedInputs, fAdaptedOutputs);
+                return;
+            }
+            for (int offset = 0; offset < count; offset += fBufferSize) {
+                adaptBuffers(inputs, outputs, offset);
+                fDSP->compute((std::min)(fBufferSize, count - offset), fAdaptedInputs, fAdaptedOutputs);
+            }
         }
 };
 
-// Adapts a DSP for a different sample size
+// Adapts a DSP for a different sample size. Samples are converted in buffers of SIZE frames:
+// longer blocks are computed in slices of at most SIZE frames.
 template <typename REAL_INT, typename REAL_EXT, int SIZE=4096>
 class dsp_sample_adapter : public decorator_dsp {
     
@@ -133,20 +158,22 @@ class dsp_sample_adapter : public decorator_dsp {
         REAL_INT** fAdaptedOutputs;
         bool fDelete;
     
-        void adaptInputBuffers(int count, FAUSTFLOAT** inputs)
+        // Converts 'count' frames of the host inputs, from frame 'offset' on
+        void adaptInputBuffers(int offset, int count, FAUSTFLOAT** inputs)
         {
             for (int chan = 0; chan < fDSP->getNumInputs(); chan++) {
                 for (int frame = 0; frame < count; frame++) {
-                    fAdaptedInputs[chan][frame] = REAL_INT(reinterpret_cast<REAL_EXT**>(inputs)[chan][frame]);
+                    fAdaptedInputs[chan][frame] = REAL_INT(reinterpret_cast<REAL_EXT**>(inputs)[chan][offset + frame]);
                 }
             }
         }
     
-        void adaptOutputsBuffers(int count, FAUSTFLOAT** outputs)
+        // Converts 'count' frames into the host outputs, from frame 'offset' on
+        void adaptOutputsBuffers(int offset, int count, FAUSTFLOAT** outputs)
         {
             for (int chan = 0; chan < fDSP->getNumOutputs(); chan++) {
                 for (int frame = 0; frame < count; frame++) {
-                    reinterpret_cast<REAL_EXT**>(outputs)[chan][frame] = REAL_EXT(fAdaptedOutputs[chan][frame]);
+                    reinterpret_cast<REAL_EXT**>(outputs)[chan][offset + frame] = REAL_EXT(fAdaptedOutputs[chan][frame]);
                 }
             }
         }
@@ -186,20 +213,31 @@ class dsp_sample_adapter : public decorator_dsp {
     
         virtual void compute(int count, FAUSTFLOAT** inputs, FAUSTFLOAT** outputs)
         {
-            assert(count <= SIZE);
-            adaptInputBuffers(count, inputs);
-            // DSP base class uses FAUSTFLOAT** type, so reinterpret_cast has to be used even if the real DSP uses REAL_INT
-            fDSP->compute(count, reinterpret_cast<FAUSTFLOAT**>(fAdaptedInputs), reinterpret_cast<FAUSTFLOAT**>(fAdaptedOutputs));
-            adaptOutputsBuffers(count, outputs);
+            // One slice for a block of at most SIZE frames, as many as needed beyond
+            int offset = 0;
+            do {
+                const int slice = (std::min)(SIZE, count - offset);
+                adaptInputBuffers(offset, slice, inputs);
+                // DSP base class uses FAUSTFLOAT** type, so reinterpret_cast has to be used even if the real DSP uses REAL_INT
+                fDSP->compute(slice, reinterpret_cast<FAUSTFLOAT**>(fAdaptedInputs), reinterpret_cast<FAUSTFLOAT**>(fAdaptedOutputs));
+                adaptOutputsBuffers(offset, slice, outputs);
+                offset += slice;
+            } while (offset < count);
         }
     
         virtual void compute(double date_usec, int count, FAUSTFLOAT** inputs, FAUSTFLOAT** outputs)
         {
-            assert(count <= SIZE);
-            adaptInputBuffers(count, inputs);
-            // DSP base class uses FAUSTFLOAT** type, so reinterpret_cast has to be used even if the real DSP uses REAL_INT
-            fDSP->compute(date_usec, count, reinterpret_cast<FAUSTFLOAT**>(fAdaptedInputs), reinterpret_cast<FAUSTFLOAT**>(fAdaptedOutputs));
-            adaptOutputsBuffers(count, outputs);
+            int offset = 0;
+            do {
+                const int slice = (std::min)(SIZE, count - offset);
+                adaptInputBuffers(offset, slice, inputs);
+                // Each slice is dated with its first frame; -1 (timestamps in frames) is kept
+                double date = (date_usec == -1 || offset == 0) ? date_usec : date_usec + offset * 1000000. / getSampleRate();
+                // DSP base class uses FAUSTFLOAT** type, so reinterpret_cast has to be used even if the real DSP uses REAL_INT
+                fDSP->compute(date, slice, reinterpret_cast<FAUSTFLOAT**>(fAdaptedInputs), reinterpret_cast<FAUSTFLOAT**>(fAdaptedOutputs));
+                adaptOutputsBuffers(offset, slice, outputs);
+                offset += slice;
+            } while (offset < count);
         }
 };
 

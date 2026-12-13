@@ -710,6 +710,8 @@ class mydsp_poly : public dsp_voice_group, public dsp_poly {
 
         FAUSTFLOAT** fMixBuffer;        // Intermediate buffer for mixing voices
         FAUSTFLOAT** fOutBuffer;        // Intermediate buffer for output
+        FAUSTFLOAT** fSliceInputs;      // Inputs of the current slice, for blocks longer than MIX_BUFFER_SIZE
+        FAUSTFLOAT** fSliceOutputs;     // Outputs of the current slice
         midi_interface* fMidiHandler;   // The midi_interface the DSP is connected to
         int fDate;                      // Current date for managing voices
         FAUSTFLOAT fStopLevel;          // Stop level threshold
@@ -955,6 +957,8 @@ class mydsp_poly : public dsp_voice_group, public dsp_poly {
                 fMixBuffer[chan] = new FAUSTFLOAT[MIX_BUFFER_SIZE];
                 fOutBuffer[chan] = new FAUSTFLOAT[MIX_BUFFER_SIZE];
             }
+            fSliceInputs = new FAUSTFLOAT*[getNumInputs()];
+            fSliceOutputs = new FAUSTFLOAT*[getNumOutputs()];
 
             dsp_voice_group::init();
         }
@@ -969,7 +973,8 @@ class mydsp_poly : public dsp_voice_group, public dsp_poly {
             }
             delete[] fMixBuffer;
             delete[] fOutBuffer;
-            
+            delete[] fSliceInputs;
+            delete[] fSliceOutputs;
         }
 
         // DSP API
@@ -1046,10 +1051,37 @@ class mydsp_poly : public dsp_voice_group, public dsp_poly {
             return new mydsp_poly(fDSP->clone(), int(fVoiceTable.size()), fVoiceControl, fGroupControl, fStopLevel);
         }
 
+        /*
+            Blocks longer than the mixing buffers are computed in slices of at most MIX_BUFFER_SIZE
+            frames. A legato transition then crossfades over the first slice, not over the whole block.
+        */
         void compute(int count, FAUSTFLOAT** inputs, FAUSTFLOAT** outputs)
         {
-            assert(count <= MIX_BUFFER_SIZE);
+            if (count <= MIX_BUFFER_SIZE) {
+                computeBlock(count, inputs, outputs);
+                return;
+            }
+            for (int offset = 0; offset < count; offset += MIX_BUFFER_SIZE) {
+                for (int chan = 0; chan < getNumInputs(); chan++) {
+                    fSliceInputs[chan] = inputs[chan] + offset;
+                }
+                for (int chan = 0; chan < getNumOutputs(); chan++) {
+                    fSliceOutputs[chan] = outputs[chan] + offset;
+                }
+                computeBlock((std::min)(MIX_BUFFER_SIZE, count - offset), fSliceInputs, fSliceOutputs);
+            }
+        }
 
+        void compute(double date_usec, int count, FAUSTFLOAT** inputs, FAUSTFLOAT** outputs)
+        {
+            compute(count, inputs, outputs);
+        }
+
+    private:
+
+        // A block of at most MIX_BUFFER_SIZE frames
+        void computeBlock(int count, FAUSTFLOAT** inputs, FAUSTFLOAT** outputs)
+        {
             // First clear the intermediate fOutBuffer
             clear(count, fOutBuffer);
 
@@ -1087,10 +1119,7 @@ class mydsp_poly : public dsp_voice_group, public dsp_poly {
             copy(count, fOutBuffer, outputs);
         }
 
-        void compute(double date_usec, int count, FAUSTFLOAT** inputs, FAUSTFLOAT** outputs)
-        {
-            compute(count, inputs, outputs);
-        }
+    public:
     
         // Terminate all active voices, gently or immediately (depending of 'hard' value)
         virtual void allNotesOff(bool hard = false)

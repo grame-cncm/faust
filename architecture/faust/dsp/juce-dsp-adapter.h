@@ -81,9 +81,9 @@
     rebuilds them when the block it gets does not match, so never on the following blocks.
 
     Blocks longer than kMaxSlice frames (offline renders can use large ones) are computed in
-    several slices of at most kMaxSlice frames. kMaxSlice is the size of the adapter buffers,
-    and must not exceed the buffers of the DSP itself: the mixing buffers of a polyphonic DSP
-    (MIX_BUFFER_SIZE in poly-dsp.h) and the buffers of a dsp_sequencer (-effect), 4096 frames.
+    several slices of at most kMaxSlice frames, the size of the adapter buffers. The polyphonic
+    DSP (MIX_BUFFER_SIZE in poly-dsp.h) and the dsp_sequencer of -effect slice longer blocks
+    themselves, so that kMaxSlice does not have to match their buffers.
 */
 class FaustHostAdapter {
 
