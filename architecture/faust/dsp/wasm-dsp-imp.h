@@ -100,6 +100,9 @@ class LIBFAUST_API wasm_dsp_imp : public ::dsp {
         FAUSTFLOAT** fInputs;   // Wasm memory mapped to audio pointers
         FAUSTFLOAT** fOutputs;  // Wasm memory mapped to audio pointers
     
+        // Frames of each audio buffer in the wasm memory: longer blocks are computed in slices
+        enum { kBufferSize = 4096 };
+
         // Assuming fFactory and fMemory are set
         void initDecoder()
         {
@@ -113,7 +116,7 @@ class LIBFAUST_API wasm_dsp_imp : public ::dsp {
             
             int ptr_size = sizeof(FAUSTFLOAT*);
             int sample_size = sizeof(FAUSTFLOAT);
-            int buffer_size = 4096; // Max
+            int buffer_size = kBufferSize;
             
             fInputs = new FAUSTFLOAT*[fFactory->fDecoder->getNumInputs()];
             fOutputs = new FAUSTFLOAT*[fFactory->fDecoder->getNumOutputs()];

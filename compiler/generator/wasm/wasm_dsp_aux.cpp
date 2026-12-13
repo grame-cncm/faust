@@ -24,6 +24,7 @@
 #include <fstream>
 #include <iostream>
 #include <sstream>
+#include <algorithm>
 
 #ifdef _WIN32
 #pragma warning(disable : 4251 4275 4800)
@@ -533,26 +534,35 @@ wasm_dsp* wasm_dsp::clone()
 
 void wasm_dsp::compute(int count, FAUSTFLOAT** inputs, FAUSTFLOAT** outputs)
 {
-    for (int c = 0; c < fFactory->fDecoder->getNumInputs(); ++c) {
-        memcpy(fInputs[c], inputs[c], sizeof(FAUSTFLOAT) * count);
-    }
+    // The audio buffers in the wasm memory hold kBufferSize frames: a longer block is
+    // computed in slices of at most kBufferSize frames, a shorter one in a single call
+    int offset = 0;
+    do {
+        int slice = std::min<int>(kBufferSize, count - offset);
 
-    wasmtime_val_t a[4];
-    a[0].kind   = WASM_I32;
-    a[0].of.i32 = 0;
-    a[1].kind   = WASM_I32;
-    a[1].of.i32 = count;
-    a[2].kind   = WASM_I32;
-    a[2].of.i32 = fWasmInputs;
-    a[3].kind   = WASM_I32;
-    a[3].of.i32 = fWasmOutputs;
+        for (int c = 0; c < fFactory->fDecoder->getNumInputs(); ++c) {
+            memcpy(fInputs[c], inputs[c] + offset, sizeof(FAUSTFLOAT) * slice);
+        }
 
-    wasm_trap_t* trap = nullptr;
-    wasmtime_func_call(CTX(fStore), &fComputeFunc, a, 4, nullptr, 0, &trap);
+        wasmtime_val_t a[4];
+        a[0].kind   = WASM_I32;
+        a[0].of.i32 = 0;
+        a[1].kind   = WASM_I32;
+        a[1].of.i32 = slice;
+        a[2].kind   = WASM_I32;
+        a[2].of.i32 = fWasmInputs;
+        a[3].kind   = WASM_I32;
+        a[3].of.i32 = fWasmOutputs;
 
-    for (int c = 0; c < fFactory->fDecoder->getNumOutputs(); ++c) {
-        memcpy(outputs[c], fOutputs[c], sizeof(FAUSTFLOAT) * count);
-    }
+        wasm_trap_t* trap = nullptr;
+        wasmtime_func_call(CTX(fStore), &fComputeFunc, a, 4, nullptr, 0, &trap);
+
+        for (int c = 0; c < fFactory->fDecoder->getNumOutputs(); ++c) {
+            memcpy(outputs[c] + offset, fOutputs[c], sizeof(FAUSTFLOAT) * slice);
+        }
+
+        offset += slice;
+    } while (offset < count);
 }
 
 #else
