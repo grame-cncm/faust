@@ -27,6 +27,7 @@ architecture section is not modified.
 
 #include <string.h>
 #include <string>
+#include <algorithm>
 #include <assert.h>
 #include <sstream>
 
@@ -60,6 +61,10 @@ class dsp_binary_combiner : public ::dsp {
         int fBufferSize;
         Layout fLayout;
         std::string fLabel;
+
+        // Channels of the current slice, for the combiners using intermediate buffers
+        FAUSTFLOAT** fSliceInputs;
+        FAUSTFLOAT** fSliceOutputs;
 
         void buildUserInterfaceAux(UI* ui_interface)
         {
@@ -107,14 +112,46 @@ class dsp_binary_combiner : public ::dsp {
             delete [] channels;
         }
 
+        void allocateSlices()
+        {
+            fSliceInputs = new FAUSTFLOAT*[getNumInputs()];
+            fSliceOutputs = new FAUSTFLOAT*[getNumOutputs()];
+        }
+
+        /*
+            Blocks longer than the intermediate buffers are computed in several slices
+            of at most fBufferSize frames: 'compute_slice' receives the slice position
+            in the block, its length and its channels.
+        */
+        template <typename ComputeSlice>
+        void computeSlices(int count, FAUSTFLOAT** inputs, FAUSTFLOAT** outputs, ComputeSlice compute_slice)
+        {
+            if (count <= fBufferSize) {
+                compute_slice(0, count, inputs, outputs);
+                return;
+            }
+            for (int frame = 0; frame < count; frame += fBufferSize) {
+                for (int chan = 0; chan < getNumInputs(); chan++) {
+                    fSliceInputs[chan] = inputs[chan] + frame;
+                }
+                for (int chan = 0; chan < getNumOutputs(); chan++) {
+                    fSliceOutputs[chan] = outputs[chan] + frame;
+                }
+                compute_slice(frame, std::min(fBufferSize, count - frame), fSliceInputs, fSliceOutputs);
+            }
+        }
+
      public:
 
         dsp_binary_combiner(::dsp* dsp1, ::dsp* dsp2, int buffer_size, Layout layout, const std::string& label)
-        :fDSP1(dsp1), fDSP2(dsp2), fBufferSize(buffer_size), fLayout(layout), fLabel(label)
+        :fDSP1(dsp1), fDSP2(dsp2), fBufferSize(buffer_size), fLayout(layout), fLabel(label),
+        fSliceInputs(nullptr), fSliceOutputs(nullptr)
         {}
 
         virtual ~dsp_binary_combiner()
         {
+            delete [] fSliceInputs;
+            delete [] fSliceOutputs;
             delete fDSP1;
             delete fDSP2;
         }
@@ -187,6 +224,7 @@ class dsp_sequencer : public dsp_binary_combiner {
         :dsp_binary_combiner(dsp1, dsp2, buffer_size, layout, label)
         {
             fDSP1Outputs = allocateChannels(fDSP1->getNumOutputs());
+            allocateSlices();
         }
 
         virtual ~dsp_sequencer()
@@ -209,14 +247,20 @@ class dsp_sequencer : public dsp_binary_combiner {
 
         virtual void compute(int count, FAUSTFLOAT** inputs, FAUSTFLOAT** outputs)
         {
-            fDSP1->compute(count, inputs, fDSP1Outputs);
-            fDSP2->compute(count, fDSP1Outputs, outputs);
+            computeSlices(count, inputs, outputs, [this](int, int slice, FAUSTFLOAT** ins, FAUSTFLOAT** outs) {
+                fDSP1->compute(slice, ins, fDSP1Outputs);
+                fDSP2->compute(slice, fDSP1Outputs, outs);
+            });
         }
 
         virtual void compute(double date_usec, int count, FAUSTFLOAT** inputs, FAUSTFLOAT** outputs)
         {
-            fDSP1->compute(date_usec, count, inputs, fDSP1Outputs);
-            fDSP2->compute(date_usec, count, fDSP1Outputs, outputs);
+            computeSlices(count, inputs, outputs, [this, date_usec](int frame, int slice, FAUSTFLOAT** ins, FAUSTFLOAT** outs) {
+                // A date of -1 means the control timestamps are given in frames (see timed-dsp.h)
+                double date = (date_usec == -1) ? date_usec : date_usec + frame * 1000000. / getSampleRate();
+                fDSP1->compute(date, slice, ins, fDSP1Outputs);
+                fDSP2->compute(date, slice, fDSP1Outputs, outs);
+            });
         }
 
 };
@@ -309,6 +353,7 @@ class dsp_splitter : public dsp_binary_combiner {
         {
             fDSP1Outputs = allocateChannels(fDSP1->getNumOutputs());
             fDSP2Inputs = new FAUSTFLOAT*[fDSP2->getNumInputs()];
+            allocateSlices();
         }
 
         virtual ~dsp_splitter()
@@ -332,13 +377,15 @@ class dsp_splitter : public dsp_binary_combiner {
 
         virtual void compute(int count, FAUSTFLOAT** inputs, FAUSTFLOAT** outputs)
         {
-            fDSP1->compute(count, inputs, fDSP1Outputs);
+            computeSlices(count, inputs, outputs, [this](int, int slice, FAUSTFLOAT** ins, FAUSTFLOAT** outs) {
+                fDSP1->compute(slice, ins, fDSP1Outputs);
 
-            for (int chan = 0; chan < fDSP2->getNumInputs(); chan++) {
-                 fDSP2Inputs[chan] = fDSP1Outputs[chan % fDSP1->getNumOutputs()];
-            }
+                for (int chan = 0; chan < fDSP2->getNumInputs(); chan++) {
+                     fDSP2Inputs[chan] = fDSP1Outputs[chan % fDSP1->getNumOutputs()];
+                }
 
-            fDSP2->compute(count, fDSP2Inputs, outputs);
+                fDSP2->compute(slice, fDSP2Inputs, outs);
+            });
         }
 };
 
@@ -375,6 +422,7 @@ class dsp_merger : public dsp_binary_combiner {
             fDSP1Inputs = allocateChannels(fDSP1->getNumInputs());
             fDSP1Outputs = allocateChannels(fDSP1->getNumOutputs());
             fDSP2Inputs = new FAUSTFLOAT*[fDSP2->getNumInputs()];
+            allocateSlices();
         }
 
         virtual ~dsp_merger()
@@ -399,20 +447,22 @@ class dsp_merger : public dsp_binary_combiner {
 
         virtual void compute(int count, FAUSTFLOAT** inputs, FAUSTFLOAT** outputs)
         {
-            fDSP1->compute(count, inputs, fDSP1Outputs);
+            computeSlices(count, inputs, outputs, [this](int, int slice, FAUSTFLOAT** ins, FAUSTFLOAT** outs) {
+                fDSP1->compute(slice, ins, fDSP1Outputs);
 
-            memset(fDSP2Inputs, 0, sizeof(FAUSTFLOAT*) * fDSP2->getNumInputs());
+                memset(fDSP2Inputs, 0, sizeof(FAUSTFLOAT*) * fDSP2->getNumInputs());
 
-            for (int chan = 0; chan < fDSP1->getNumOutputs(); chan++) {
-                int mchan = chan % fDSP2->getNumInputs();
-                if (fDSP2Inputs[mchan]) {
-                    mix(count, fDSP2Inputs[mchan], fDSP1Outputs[chan]);
-                } else {
-                    fDSP2Inputs[mchan] = fDSP1Outputs[chan];
+                for (int chan = 0; chan < fDSP1->getNumOutputs(); chan++) {
+                    int mchan = chan % fDSP2->getNumInputs();
+                    if (fDSP2Inputs[mchan]) {
+                        mix(slice, fDSP2Inputs[mchan], fDSP1Outputs[chan]);
+                    } else {
+                        fDSP2Inputs[mchan] = fDSP1Outputs[chan];
+                    }
                 }
-            }
 
-            fDSP2->compute(count, fDSP2Inputs, outputs);
+                fDSP2->compute(slice, fDSP2Inputs, outs);
+            });
         }
 };
 
@@ -548,6 +598,7 @@ class dsp_crossfader: public dsp_binary_combiner {
         {
             fDSPOutputs1 = allocateChannels(fDSP1->getNumOutputs());
             fDSPOutputs2 = allocateChannels(fDSP1->getNumOutputs());
+            allocateSlices();
         }
     
         virtual ~dsp_crossfader()
@@ -604,17 +655,19 @@ class dsp_crossfader: public dsp_binary_combiner {
             } else if (fCrossfade == FAUSTFLOAT(0)) {
                 fDSP2->compute(count, inputs, outputs);
             } else {
-                // Compute each effect
-                fDSP1->compute(count, inputs, fDSPOutputs1);
-                fDSP2->compute(count, inputs, fDSPOutputs2);
-                // Mix between the two effects
-                FAUSTFLOAT gain1 = fCrossfade;
-                FAUSTFLOAT gain2 = FAUSTFLOAT(1) - gain1;
-                for (int frame = 0; (frame < count); frame++) {
-                    for (int chan = 0; chan < fDSP1->getNumOutputs(); chan++) {
-                        outputs[chan][frame] = fDSPOutputs1[chan][frame] * gain1 + fDSPOutputs2[chan][frame] * gain2;
+                computeSlices(count, inputs, outputs, [this](int, int slice, FAUSTFLOAT** ins, FAUSTFLOAT** outs) {
+                    // Compute each effect
+                    fDSP1->compute(slice, ins, fDSPOutputs1);
+                    fDSP2->compute(slice, ins, fDSPOutputs2);
+                    // Mix between the two effects
+                    FAUSTFLOAT gain1 = fCrossfade;
+                    FAUSTFLOAT gain2 = FAUSTFLOAT(1) - gain1;
+                    for (int frame = 0; (frame < slice); frame++) {
+                        for (int chan = 0; chan < fDSP1->getNumOutputs(); chan++) {
+                            outs[chan][frame] = fDSPOutputs1[chan][frame] * gain1 + fDSPOutputs2[chan][frame] * gain2;
+                        }
                     }
-                }
+                });
             }
         }
     

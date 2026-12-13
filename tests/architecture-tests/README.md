@@ -55,3 +55,14 @@ defines without `NOMINMAX` (`windows-minmax.h`, forced with `-include`): the
 Max SDK includes it before `JSONUI.h` in faustgen~, whose Windows build broke
 on `std::min(...)` and `std::numeric_limits<T>::max()`. The header writes
 `(std::min)(...)` and `(std::numeric_limits<T>::max)()`.
+
+The combiner block length regression runs with:
+
+```sh
+make -C tests/architecture-tests check-combiner-long-block
+```
+
+The sequencer, splitter, merger and crossfader combiners use intermediate
+buffers of 4096 frames. A block of 10000 frames of a running counter must go
+through each of them, in float and double, sample-exact across the slices
+they are computed in, including the dated `compute` of the sequencer.
