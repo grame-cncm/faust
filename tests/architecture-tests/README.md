@@ -201,6 +201,23 @@ the buffers read with the wrong sample type hold zeros, inputs the host does
 not have, so only their end is seen. The target runs in float and double,
 with and without the `<windows.h>` macros.
 
+An empty block of `mydsp_poly` runs with:
+
+```sh
+make -C tests/architecture-tests check-poly-empty-block
+```
+
+A call of `compute` with `count = 0`, plain or dated, must leave the
+instrument as it was. Computed, such a block measures a level of 0 for every
+voice: a voice in release is freed and its tail cut, and a legato note starts
+without its crossfade. Each sequence of notes and blocks (a release,
+a release under way, a legato on one voice, two voices playing) is played
+with and without its empty blocks, and the two outputs must be equal sample
+for sample. The state of every voice (note, next note, level, date) and the
+output buffer must not change across an empty block. Each sequence is played
+by the instrument alone and followed by an effect, in float and double, with
+and without the `<windows.h>` macros.
+
 The OSC audio input and output run with:
 
 ```sh

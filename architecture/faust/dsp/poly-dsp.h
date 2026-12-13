@@ -1054,9 +1054,14 @@ class mydsp_poly : public dsp_voice_group, public dsp_poly {
         /*
             Blocks longer than the mixing buffers are computed in slices of at most MIX_BUFFER_SIZE
             frames. A legato transition then crossfades over the first slice, not over the whole block.
+            An empty block changes nothing: computed, it would measure a level of 0 for every voice,
+            free the voices in release, and start a legato note without its crossfade.
         */
         void compute(int count, FAUSTFLOAT** inputs, FAUSTFLOAT** outputs)
         {
+            if (count <= 0) {
+                return;
+            }
             if (count <= MIX_BUFFER_SIZE) {
                 computeBlock(count, inputs, outputs);
                 return;

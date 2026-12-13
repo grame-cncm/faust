@@ -163,6 +163,24 @@ check-adapter-long-block:
 	  done; \
 	done; exit $$status
 
+# mydsp_poly after an empty block, alone and followed by an effect, also after the min and max
+# macros of <windows.h>
+.PHONY: check-poly-empty-block
+check-poly-empty-block:
+	@set -eu; status=0; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+	for precision in float double; do \
+	  for macros in none windows; do \
+	    if [ $$macros = windows ]; then force="-include windows-minmax.h"; else force=""; fi; \
+	    echo "Poly empty block (FAUSTFLOAT $$precision, min/max macros: $$macros)"; \
+	    if $(CXX) $(CXXFLAGS) -std=c++11 -ffp-contract=off -DFAUSTFLOAT=$$precision $$force \
+	         -I"$(ARCH)" poly-empty-block.cpp -o "$$tmp/test"; then \
+	      "$$tmp/test" || status=1; \
+	    else \
+	      echo "FAIL does not compile"; status=1; \
+	    fi; \
+	  done; \
+	done; exit $$status
+
 # oscdsp works with float buffers. OSCIO.h comes from the OSC library sources
 .PHONY: check-osc-dsp-receive
 check-osc-dsp-receive:
