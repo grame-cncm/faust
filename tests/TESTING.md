@@ -222,21 +222,27 @@ once (two trees, or a leg and a run by hand) share those files, and a
 program then fails at random. Run one at a time.
 
 These families need a compiler and a `libfaust` built with the LLVM and
-interpreter backends, which the default build leaves out. Build them, and
-their tools, before the legs :
+interpreter backends, which the default build leaves out. Build them before
+the legs :
 
 ```sh
 make -C build cmake BACKENDS=regular.cmake TARGETS=developer.cmake LLVM_CONFIG=<llvm-config> \
     CMAKEOPT="-DLLVM_BACKEND='STATIC DYNAMIC' -DINTERP_BACKEND='COMPILER STATIC DYNAMIC'"
 make -C build
-make -C tests/impulse-tests impulsellvm impulseinterp impulseinterp1 LLVM_LIB=<LLVM link flags>
-make -C tools/benchmark dynamic-faust FAUST=<binary under test> LIB=build/lib INC=architecture
 ```
+
+Each leg builds its tool (`impulsellvm`, `impulseinterp`, `impulseinterp1`,
+`impulsesignal`, and `tools/benchmark/dynamic-faust` for `llvm1`) and
+`filesCompare` before its first program, also under `-j`, with the
+`libfaust` of the build tree (`LIB`, and `MACHINE_LIB` for `impulseinterp1`),
+and rebuilds it when that library is newer: a tool linked with an older
+`libfaust` would test its backend, not the one under test.
 
 With an LLVM installed as a shared library (Ubuntu), add
 `-DLINK_LLVM_STATIC=OFF -DINCLUDE_LLVM_STATIC_IN_ARCHIVE=OFF` to `CMAKEOPT`,
-and pass the same link flags to `dynamic-faust` (`LLVM=`) and to the legs
-(`LLVM_LIB=`), for instance `"$(llvm-config --ldflags) -lLLVM-21"`.
+and pass the same link flags to the legs, as `LLVM_LIB=` for their tools
+and `LLVM=` for `dynamic-faust`, for instance
+`"$(llvm-config --ldflags) -lLLVM-21"`.
 
 A later rebuild of the tree with the default configuration (the root
 `make`) brings back a compiler without them : every program of an

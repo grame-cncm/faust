@@ -26,6 +26,8 @@ dspfiles := $(filter-out dsp/osc_enable.dsp,$(dspfiles))
 listfiles = $(dspfiles:dsp/%.dsp=ir/$1/%.ir) 
 
 SRCDIR := tools
+# The library the tool is linked with, as in the Makefile: the tool is rebuilt when it changes
+LIB ?= ../../build/lib/libfaust.a
 
 #########################################################################
 interp:  impulseinterp ir/$(outdir) $(call listfiles,$(outdir))
