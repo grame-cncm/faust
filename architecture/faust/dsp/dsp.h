@@ -183,7 +183,16 @@ class FAUST_API dsp {
          * so one cannot safely write compute(count, inputs, inputs).
          * The -inpl compilation option can be used for that, but only in scalar mode for now.
          *
-         * @param count - the number of frames to compute
+         * 'count' can be any number of frames, and need not be the same from one call to the next:
+         * an object with intermediate buffers (adapters, combiners, mydsp_poly) computes a longer
+         * block in several slices itself. A block of 0 frames changes nothing: it reads no input,
+         * writes no output and leaves the state of the DSP as it was.
+         *
+         * The buffers are given as FAUSTFLOAT**, but hold samples of the type the DSP computes: under a
+         * dsp_sample_adapter<REAL_INT, REAL_EXT> (see dsp-adapter.h), the DSP receives buffers of REAL_INT
+         * samples and the adapter buffers of REAL_EXT samples, whatever FAUSTFLOAT is.
+         *
+         * @param count - the number of frames to compute, 0 or more
          * @param inputs - the input audio buffers as an array of non-interleaved FAUSTFLOAT buffers
          * (containing either float, double or quad samples)
          * @param outputs - the output audio buffers as an array of non-interleaved FAUSTFLOAT buffers
@@ -194,6 +203,11 @@ class FAUST_API dsp {
         /**
          * Alternative DSP instance computation method for use by subclasses, incorporating an additional `date_usec` parameter,
          * which specifies the timestamp of the first sample in the audio buffers.
+         * The contracts of 'count' and of the buffers are those of the compute method above.
+         *
+         * An object that computes a block in several slices dates each slice with its first frame;
+         * a date of -1 is given to each slice as is, so the frames of the timestamps then count from
+         * the first frame of each slice (see timed-dsp.h).
          *
          * @param date_usec - the timestamp in microsec given by audio driver. By convention timestamp of -1 means 'no timestamp conversion',
          * events already have a timestamp expressed in frames.
