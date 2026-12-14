@@ -72,7 +72,8 @@ ir/llvm/inpl/reverb_tester.ir:
 ir/llvm/inpl/midi_tester.ir:
 	@echo ">>> skip midi_tester in inpl mode (crash)"
 
-ir/$(outdir)/%.ir: dsp/%.dsp reference/%.ir | ir/$(outdir)
+# The tool and filesCompare come first: with -j, a program would otherwise start before they are linked
+ir/$(outdir)/%.ir: dsp/%.dsp reference/%.ir | ir/$(outdir) impulsellvm filesCompare
 	cd $(dir $<); ../impulsellvm $(notdir $<) -double $(FAUSTOPTIONS) > ../$@ || (rm -f ../$@; false)
 	$(COMPARE) $@ reference/$(notdir $@) $(precision) || (rm -f $@; false)
 

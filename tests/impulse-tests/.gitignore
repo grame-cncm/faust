@@ -1,6 +1,8 @@
 filesCompare
 impulseinterp
+impulseinterp1
 impulsellvm
+impulsesignal
 
 # jax-related:
 tmp*

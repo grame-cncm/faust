@@ -73,7 +73,8 @@ filesCompare:
 
 #########################################################################
 # rules 
-ir/$(outdir)/%.ir: ir/$(outdir)/% reference/%.ir
+# filesCompare comes first: with -j, a comparison would otherwise start before it is linked
+ir/$(outdir)/%.ir: ir/$(outdir)/% reference/%.ir | filesCompare
 	$< -n 60000 > $@
 	$(COMPARE) $@ reference/$(notdir $@) $(precision)
 	

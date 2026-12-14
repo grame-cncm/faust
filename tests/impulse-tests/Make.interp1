@@ -69,6 +69,7 @@ ir/$(outdir)/control.ir: dsp/control.dsp reference/control.ir
 ir/$(outdir)/%.fbc: dsp/%.dsp | ir/$(outdir)
 	cd $(dir $<); $(FAUST) -lang interp $(notdir $<) -double $(FAUSTOPTIONS) > ../$@ || (rm -f ../$@; false)
 
-ir/$(outdir)/%.ir: ir/$(outdir)/%.fbc reference/%.ir
+# The tool and filesCompare come first: with -j, a program would otherwise start before they are linked
+ir/$(outdir)/%.ir: ir/$(outdir)/%.fbc reference/%.ir | impulseinterp1 filesCompare
 	./impulseinterp1 $< > $@ || (rm -f ../$@; false)
 	$(COMPARE) $@ reference/$(notdir $@) $(precision) || (rm -f $@; false)
