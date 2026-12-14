@@ -55,3 +55,29 @@ defines without `NOMINMAX` (`windows-minmax.h`, forced with `-include`): the
 Max SDK includes it before `JSONUI.h` in faustgen~, whose Windows build broke
 on `std::min(...)` and `std::numeric_limits<T>::max()`. The header writes
 `(std::min)(...)` and `(std::numeric_limits<T>::max)()`.
+
+The other architecture files are checked against the same macros with:
+
+```sh
+make -C tests/architecture-tests check-minmax-lint check-headers-minmax
+```
+
+`<windows.h>` defines `min` and `max` as macros unless `NOMINMAX` is
+defined, and the macros rewrite `std::min(a, b)`, `std::max(a, b)` and
+`std::numeric_limits<T>::max()`. The host may include it first, and so do
+several Faust headers on Windows (`timed-dsp.h`, `JSONUIDecoder.h`,
+`RtMidi.h`, `miniaudio.h`): every header included after them is exposed,
+whatever the host does. The architecture files therefore write
+`(std::min)(a, b)` and `(std::numeric_limits<T>::max)()`, which keep the
+types the call deduces; `std::min<int>(a, b)` also escapes the macro, but
+converts both arguments to the type written.
+
+- `check-minmax-lint` searches every C, C++ and Objective-C file of
+  `architecture/` that git knows (submodules aside) for the forms the macros
+  rewrite. The third-party code kept as distributed (`MINMAX_THIRD_PARTY`,
+  the Signalsmith plots of svgplot) is not checked.
+- `check-headers-minmax` compiles each header of `minmax-headers.txt` alone
+  after the macros (`windows-minmax.h`), in float and double: the headers
+  that compile alone without an SDK. A header that does not compile alone on
+  the machine without the macros is reported as skipped, with its first
+  error, not as a failure.

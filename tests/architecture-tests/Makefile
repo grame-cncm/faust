@@ -93,3 +93,50 @@ check-jsonui-nonfinite:
 	    fi; \
 	  done; \
 	done; exit $$status
+
+# The min and max macros of <windows.h> rewrite std::min(a, b), std::max(a, b) and
+# std::numeric_limits<T>::max() wherever <windows.h> came first without NOMINMAX: in the host, or
+# in a Faust header that includes it (timed-dsp.h, JSONUIDecoder.h, RtMidi.h, miniaudio.h...).
+# The architecture files write (std::min)(a, b) and (std::numeric_limits<T>::max)() instead.
+# Third-party code kept as distributed is not checked.
+MINMAX_PATTERN := std::(min|max)[[:space:]]*\(|numeric_limits[[:space:]]*<[^>]*>[[:space:]]*::[[:space:]]*(min|max)[[:space:]]*\(
+MINMAX_THIRD_PARTY := svgplot/plot.h svgplot/heatmap.h
+
+.PHONY: check-minmax-lint
+check-minmax-lint:
+	@set -u; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+	cd "$(ARCH)" || exit 2; \
+	git ls-files -z --cached --others --exclude-standard -- '*.h' '*.hh' '*.hpp' '*.c' '*.cpp' \
+	  '*.m' '*.mm' > "$$tmp/files" || exit 2; \
+	xargs -0 grep -n -I -E '$(MINMAX_PATTERN)' /dev/null < "$$tmp/files" > "$$tmp/all" 2> "$$tmp/err"; \
+	if [ -s "$$tmp/err" ]; then echo "FAIL grep:"; cat "$$tmp/err"; exit 2; fi; \
+	grep -v -F $(foreach f,$(MINMAX_THIRD_PARTY),-e "$(f):") "$$tmp/all" > "$$tmp/found"; \
+	echo "min/max macros of <windows.h>: $$(tr -cd '\0' < "$$tmp/files" | wc -c | tr -d ' ') files checked," \
+	  "$$(echo $(MINMAX_THIRD_PARTY) | wc -w | tr -d ' ') third-party files left as distributed"; \
+	if [ -s "$$tmp/found" ]; then \
+	  echo "FAIL $$(wc -l < "$$tmp/found" | tr -d ' ') calls the macros rewrite, write (std::min)(...):"; \
+	  cat "$$tmp/found"; exit 1; \
+	fi
+
+# Each header of minmax-headers.txt compiled alone after the min and max macros of <windows.h>, in
+# float and double. A header that does not compile alone without the macros on this machine (a
+# missing library) is counted as skipped, with its first error.
+.PHONY: check-headers-minmax
+check-headers-minmax:
+	@set -u; status=0; checked=0; skipped=0; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+	for h in $$(grep -v '^#' minmax-headers.txt); do \
+	  printf '#include "%s"\n' "$$h" > "$$tmp/one.cpp"; \
+	  for precision in float double; do \
+	    flags="-std=c++11 -fsyntax-only -w -DFAUSTFLOAT=$$precision -I$(ARCH)"; \
+	    if ! $(CXX) $$flags "$$tmp/one.cpp" 2> "$$tmp/err"; then \
+	      echo "SKIP $$h ($$precision): $$(grep -m1 'error' "$$tmp/err")"; skipped=$$((skipped + 1)); \
+	    elif $(CXX) $$flags -include "$(CURDIR)/windows-minmax.h" "$$tmp/one.cpp" 2> "$$tmp/err"; then \
+	      checked=$$((checked + 1)); \
+	    else \
+	      echo "FAIL $$h ($$precision) does not compile after the macros:"; \
+	      grep -m3 'error' "$$tmp/err"; status=1; \
+	    fi; \
+	  done; \
+	done; \
+	echo "Headers after the min/max macros of <windows.h>: $$checked compiled, $$skipped skipped"; \
+	exit $$status
