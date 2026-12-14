@@ -141,6 +141,21 @@ check-block-contract:
 	  done; \
 	done; exit $$status
 
+# ofaudio-dsp.h with of-stub in place of openFrameworks, which computes in float
+.PHONY: check-ofaudio
+check-ofaudio:
+	@set -eu; status=0; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+	for macros in none windows; do \
+	  if [ $$macros = windows ]; then force="-include windows-minmax.h"; else force=""; fi; \
+	  echo "openFrameworks audio (min/max macros: $$macros)"; \
+	  if $(CXX) $(CXXFLAGS) -std=c++11 -ffp-contract=off -DFAUSTFLOAT=float $$force \
+	       -I"$(ARCH)" -Iof-stub ofaudio-block.cpp -o "$$tmp/test"; then \
+	    "$$tmp/test" || status=1; \
+	  else \
+	    echo "FAIL does not compile"; status=1; \
+	  fi; \
+	done; exit $$status
+
 # vst.cpp with the instrument of vst-voices-dsp.h in place of the generated class, the test
 # appended, and the VST SDK replaced by vst-stub/audioeffectx.h. VST 2 computes in float.
 .PHONY: check-vst-voices

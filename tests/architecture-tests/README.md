@@ -176,3 +176,16 @@ is checked by adding one line to the list; `./test <name>` checks only the
 objects whose name contains `<name>`. Float and double, with and without the
 `<windows.h>` macros; run it also under AddressSanitizer
 (`CXXFLAGS="-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all"`).
+
+The openFrameworks driver runs with:
+
+```sh
+make -C tests/architecture-tests check-ofaudio
+```
+
+`ofaudio-dsp.h` is compiled with the headers of `of-stub` in place of
+openFrameworks, and the test calls its `audioIn` and `audioOut` itself. Every
+sample of interleaved blocks of 1 to 10000 frames must go through the DSP and
+back, with 2, 1 or no inputs, and the DSP must never receive more than the
+4096 frames of the deinterleaved buffers at once. Float, with and without the
+`<windows.h>` macros.
