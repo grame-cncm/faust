@@ -231,3 +231,19 @@ sample of interleaved blocks of 1 to 10000 frames must go through the DSP and
 back, with 2, 1 or no inputs, and the DSP must never receive more than the
 4096 frames of the deinterleaved buffers at once. Float, with and without the
 `<windows.h>` macros.
+
+The multi controls of the Max externals run with:
+
+```sh
+make -C tests/architecture-tests check-mspui-multi
+```
+
+`mspUI::setMultiValues` gives each sample of the multi signal to the control
+declared `[multi:n]`, n being the place of the sample modulo 256.
+`max-msp64.cpp` passes it the samples of Max, which are double whatever
+FAUSTFLOAT is: read as float samples, the controls got halves of doubles.
+Controls of indexes 0 to 3, 100 and 255, and one that is not a multi control,
+are given double and float signals in blocks within the 256 indexes, across
+their end, longer than them, and empty: after each block every control must
+hold the last sample of its index, exactly. The target runs in float and
+double, with and without the `<windows.h>` macros.

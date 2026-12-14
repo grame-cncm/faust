@@ -231,10 +231,14 @@ void faust_build_mc_dsp(t_faust* x)
     delete x->m_mc_dsp;
     x->m_mc_dsp = nullptr;
     if (x->m_dsp && x->m_mc_vector_size > 0) {
+        // The first channel of a multi signal goes to the multi controls, not to the
+        // DSP (see faust_perform64)
+        long hw_inputs = x->m_mc_inputs;
+        if (x->m_dspUI && x->m_dspUI->isMulti() && hw_inputs > 0) hw_inputs--;
         // x->m_mc_dsp will not delete the x->m_dsp object. The samples of Max
         // (double) are converted around the channel adapter, whose buffers for
         // the inputs Max does not have hold FAUSTFLOAT samples.
-        x->m_mc_dsp = createChannelAdapter<double>(x->m_dsp, x->m_mc_inputs, x->m_Outputs,
+        x->m_mc_dsp = createChannelAdapter<double>(x->m_dsp, int(hw_inputs), x->m_Outputs,
                                                    x->m_mc_vector_size, false);
     }
 }
@@ -820,8 +824,9 @@ void faust_perform64(t_faust* x, t_object* dsp64, double** ins, long numins, dou
 
     if (!x->m_mute && systhread_mutex_trylock(x->m_mutex) == MAX_ERR_NONE) {
         if (x->m_dsp) {
-            if (x->m_dspUI->isMulti()) {
-                x->m_dspUI->setMultiValues(reinterpret_cast<FAUSTFLOAT*>(ins[0]), sampleframes);
+            if (x->m_dspUI->isMulti() && numins > 0) {
+                // The samples of Max are double, whatever FAUSTFLOAT is
+                x->m_dspUI->setMultiValues(ins[0], sampleframes);
             #ifdef MC_VERSION
                 x->m_mc_dsp->compute(sampleframes, reinterpret_cast<FAUSTFLOAT**>(++ins), reinterpret_cast<FAUSTFLOAT**>(outs));
             #else

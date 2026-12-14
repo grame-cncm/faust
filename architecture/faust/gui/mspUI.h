@@ -375,12 +375,15 @@ class mspUI : public UI, public PathBuilder
             fDeclareTable[key] = val;
         }
         
-        void setMultiValues(FAUSTFLOAT* multi, int buffer_size)
+        // 'multi' holds the samples of the multi signal in their own type (double in Max),
+        // whatever FAUSTFLOAT is
+        template <typename REAL>
+        void setMultiValues(REAL* multi, int buffer_size)
         {
             for (int read = 0; read < buffer_size; read++) {
                 int write = (fMultiIndex + read) & (MULTI_SIZE - 1);
                 if (fMultiTable[write]) {
-                    *fMultiTable[write] = multi[read];
+                    *fMultiTable[write] = FAUSTFLOAT(multi[read]);
                 }
             }
             fMultiIndex += buffer_size;

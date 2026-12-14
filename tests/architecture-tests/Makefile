@@ -231,6 +231,23 @@ check-mspui-shortnames:
 	  "$$tmp/test" || status=1; \
 	done; exit $$status
 
+# The multi controls of mspUI given double and float samples, also after the min and max macros of <windows.h>
+.PHONY: check-mspui-multi
+check-mspui-multi:
+	@set -eu; status=0; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+	for precision in float double; do \
+	  for macros in none windows; do \
+	    if [ $$macros = windows ]; then force="-include windows-minmax.h"; else force=""; fi; \
+	    echo "mspUI multi controls (FAUSTFLOAT $$precision, min/max macros: $$macros)"; \
+	    if $(CXX) $(CXXFLAGS) -std=c++11 -ffp-contract=off -DFAUSTFLOAT=$$precision $$force \
+	         -I"$(ARCH)" mspui-multi.cpp -o "$$tmp/test"; then \
+	      "$$tmp/test" || status=1; \
+	    else \
+	      echo "FAIL does not compile"; status=1; \
+	    fi; \
+	  done; \
+	done; exit $$status
+
 # Also after the min and max macros of <windows.h> (windows-minmax.h), which broke JSONUI.h on Windows
 .PHONY: check-jsonui-nonfinite
 check-jsonui-nonfinite:
