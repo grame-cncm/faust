@@ -53,7 +53,7 @@ ir/$(outdir):
 filesCompare: $(SRCDIR)/filesCompare.cpp
 	$(MAKE) filesCompare
 
-impulsellvm: $(SRCDIR)/impulsellvm.cpp $(LIB)
+impulsellvm: $(SRCDIR)/impulsellvm.cpp ./archs/controlTools.h $(LIB)
 	$(MAKE) impulsellvm
 
 #########################################################################

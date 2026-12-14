@@ -386,6 +386,19 @@ function main() {
             // - button controls = 1 on first block, 0 afterwards
             e.__voiceInit(0, kSampleRate);
 
+            // An empty block first, which must compute nothing: its inputs at 1000, a value that
+            // a computed frame would take into the state of the DSP, then set back to zero. The
+            // output of the blocks that follow, compared with the reference, shows whether a
+            // frame was computed.
+            {
+                const ch = readChannels();
+                for (const input of ch.inputs) {
+                    input.fill(1000.0);
+                }
+                e.__computeVoice(0, 0);
+                ch.zeroIn(ch.inputs, kFrames);
+            }
+
             let firstBlock = true;
             let offset = 0;
             while (offset < segmentSize) {

@@ -120,6 +120,12 @@ class Impulse {
         int outputsCount = processor.getNumOutputs();
         double[][] inputs = new double[inputsCount][BLOCK_SIZE];
         double[][] outputs = new double[outputsCount][BLOCK_SIZE];
+        // An empty block first, which must compute nothing: its inputs at 1000, a value that a
+        // computed frame would take into the state of the DSP, then set back to zero. The output
+        // of the blocks that follow, compared with the reference, shows whether a frame was computed.
+        for (double[] channel : inputs) Arrays.fill(channel, 1000.0);
+        processor.compute(0, inputs, outputs);
+        for (double[] channel : inputs) Arrays.fill(channel, 0.0);
         for (double[] channel : inputs) channel[0] = 1.0;
 
         try (BufferedWriter writer = new BufferedWriter(

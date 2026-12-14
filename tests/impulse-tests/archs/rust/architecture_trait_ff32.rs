@@ -331,6 +331,25 @@ fn run_dsp(
     };
     dsp.build_user_interface(&mut ui);
 
+    // An empty block first, which must compute nothing: its inputs at 1000, a value that a
+    // computed frame would take into the state of the DSP, then set back to zero. The output
+    // of the blocks that follow, compared with the reference, shows whether a frame was computed.
+    in_buffer.iter_mut().for_each(|buffer| buffer.iter_mut().for_each(|sample| *sample = 1000.0));
+    dsp.compute(
+        0,
+        in_buffer
+            .iter()
+            .map(|buffer| buffer.as_slice())
+            .collect::<Vec<&[T]>>()
+            .as_slice(),
+        out_buffer
+            .iter_mut()
+            .map(|buffer| buffer.as_mut_slice())
+            .collect::<Vec<&mut [T]>>()
+            .as_mut_slice(),
+    );
+    in_buffer.iter_mut().for_each(|buffer| buffer.iter_mut().for_each(|sample| *sample = 0.0));
+
     // Compute
     let mut cycle = 0;
     let mut num_samples_written = 0;

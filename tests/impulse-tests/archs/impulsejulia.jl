@@ -117,6 +117,13 @@ function runDSP!(dsp::mydsp, control_ui::ControlUI, nbsamples::Int32)
 
     inputs = zeros(REAL, kFrames, nins)
     outputs = zeros(REAL, kFrames, nouts)
+
+    # An empty block first, which must compute nothing: its inputs at 1000, a value that a
+    # computed frame would take into the state of the DSP, then set back to zero. The output of
+    # the blocks that follow, compared with the reference, shows whether a frame was computed.
+    fill!(inputs, REAL(1000))
+    compute!(dsp, Int32(0), inputs, outputs)
+    fill!(inputs, REAL(0))
   
     try 
         while nbsamples > 0

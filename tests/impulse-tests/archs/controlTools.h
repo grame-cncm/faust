@@ -271,6 +271,22 @@ static inline FAUSTFLOAT normalize(FAUSTFLOAT f)
     return (fabs(f) < FAUSTFLOAT(0.000001) ? FAUSTFLOAT(0.0) : f);
 }
 
+// An empty block computes nothing: 'compute' is called once with count = 0, its inputs at 1000,
+// a value that a computed frame would take into the state of the DSP (its recursions, its delay
+// lines), then the inputs are set back to zero. The output of the blocks that follow, compared
+// with the reference, then shows whether a frame was computed.
+static void computeEmptyBlock(dsp* DSP, channels* ichan, channels* ochan)
+{
+    FAUSTFLOAT** inputs = ichan->buffers();
+    for (int chan = 0; chan < DSP->getNumInputs(); chan++) {
+        for (int frame = 0; frame < kFrames; frame++) {
+            inputs[chan][frame] = FAUSTFLOAT(1000);
+        }
+    }
+    DSP->compute(0, ichan->buffers(), ochan->buffers());
+    ichan->zero();
+}
+
 //---------------------------------------------------------------------
 // Soundfile: has to be global to be share across multiple instances
 //----------------------------------------------------------------------
@@ -333,6 +349,9 @@ static void runPolyDSP(dsp* dsp, int& linenum, int nbsamples, int num_voices = 4
         DSP->keyOn(0, 60 + i*2, 100);
     }
     
+    // An empty block first, which must compute nothing
+    computeEmptyBlock(DSP, &ichan, &ochan);
+
     int i = 0;
     try {
         // Compute audio frames
@@ -450,6 +469,9 @@ static void runDSP(dsp* DSP, const string& file, int& linenum, int nbsamples, bo
     
     GUI::updateAllGuis();
     
+    // An empty block first, which must compute nothing
+    computeEmptyBlock(DSP, ichan, ochan);
+
     // print audio frames
     int i = 0;
     try {

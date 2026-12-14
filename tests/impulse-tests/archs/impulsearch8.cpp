@@ -123,6 +123,9 @@ static void runDSP2(dsp* DSP, const string& file, int& linenum, int nbsamples, b
     
     GUI::updateAllGuis();
     
+    // An empty block first, which must compute nothing
+    computeEmptyBlock(DSP, ichan, ochan);
+
     // print audio frames
     int i = 0;
     try {

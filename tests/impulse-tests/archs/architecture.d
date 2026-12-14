@@ -368,6 +368,17 @@ static void runDSP(ref string irFile, mydsp DSP, ref const string file, ref int 
     
     // GUI::updateAllGuis();
     
+    // An empty block first, which must compute nothing: its inputs at 1000, a value that a
+    // computed frame would take into the state of the DSP, then set back to zero. The output of
+    // the blocks that follow, compared with the reference, shows whether a frame was computed.
+    for (int c = 0; c < nins; c++) {
+        for (int j = 0; j < kFrames; j++) {
+            ichan.buffers()[c][j] = 1000;
+        }
+    }
+    DSP.compute(0, ichan.buffers(), ochan.buffers());
+    ichan.zero();
+
     // print audio frames
     int i;
     try {

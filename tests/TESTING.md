@@ -157,16 +157,36 @@ declared twice in one block, which the C and C++ scopes accept, and the
 interpreter, whose variables are all fields, stopped on `modulations`. No
 required gate ran those backends, and both defects lived for two weeks.
 
-The node wrapper of the `wasm` and `wast` legs
-(`architecture/webaudio/wasm-standalone-node-wrapper-double.js`) calls
-`compute` once on an empty block before the first block, with inputs that
-a computed frame would take into the state of the program. Before
-`wasm, wast : loops test their end before their code`, the loops of both
-backends tested their end after their code, and a module called with
-`count = 0` computed one frame: with such a compiler, 75 of the 112
-programs fail in each of the 13 legs (measured 2026-12-13, Apple M5, Node
-22.23). Most programs of a `wasm` or `wast` leg
-failing at once point there first.
+**Every driver checks the empty block.** Before its first block, each
+driver calls `compute` once with `count = 0`, its inputs at 1000, a value
+that a computed frame would take into the state of the program, then sets
+them back to zero; the blocks that follow are compared with the reference
+as usual. The drivers that do so:
+
+- `computeEmptyBlock` of `archs/controlTools.h`, called by `runDSP`,
+  `runPolyDSP` and the `runDSP2` of the `impulsearch*.cpp` files: the C
+  and C++ legs, `llvm`, `llvm1`, `interp`, `interp1`, `signal`, `cmajor`;
+- the Rust architectures that call `compute` (`architecture_trait_ff32.rs`,
+  `architecture_trait_ff64.rs`, `architecture_cm.rs`,
+  `architecture_inpl.rs`, `architecture_ecrnt.rs`); the `-os` ones call
+  `frame` once per sample, and have no block to leave empty;
+- `archs/architecture.d`, `archs/impulsejulia.jl`, `archs/impulsearch.java`,
+  `tools/impulseasc.js` (its mono runs);
+- the node wrapper of the `wasm` and `wast` legs
+  (`architecture/webaudio/wasm-standalone-node-wrapper-double.js`).
+
+The drivers of `nnx`, `linen`, `jsfx` and `rnbo` do not call it.
+
+Before `wasm, wast : loops test their end before their code`, the loops
+of the `wasm` and `wast` backends tested their end after their code, and a
+module called with `count = 0` computed one frame: with such a compiler,
+75 of the 112 programs fail in each of the 13 legs (measured 2026-12-13,
+Apple M5, Node 22.23). Most programs of a leg failing at once point there
+first. The interpreter also writes its
+loops with the code before the end test (`interpreter_instructions.hh`,
+`ForLoopInst`): its runtime returns at once on an empty block
+(`interpreter_dsp_aux::compute`), and the `interp` and `interp1` legs
+check that it still does.
 
 The `llvm`, `llvm1`, `interp`, `interp1`, `wasm`, `wast`, `rust` families
 chain their legs in one recipe ("Known harness defects" 3): they stop at
@@ -1148,6 +1168,33 @@ expected:
     `int_bool_left`, `int_power`, `neg_int_min` and `zita_rev1` in
     `dlang/float`, and `math` did not compile (`atan2` called with
     `(float, double)` matches two overloads) (94 responses).
+  - Observed 2026-12-13 (Apple M5, Apple clang 21.0.0, `libraries`
+    d02cd24), the scalar legs of the families this machine runs, the
+    drivers computing an empty block first. The legs marked * give the
+    same failures, and the same responses byte for byte, with the drivers
+    that do not compute it :
+    - `cpp/float`*, `ocpp/float`*, `c/float`* : the float list above,
+      but `tester2` passes and `lazyselect_sharesums` is beyond the
+      tolerance (3e-06 from frame 80) (92 responses of 111) ;
+    - `c/quad`* : `math` does not compile (`isnanl`, `isinfl`
+      undeclared) ; `long double` is `double` on arm64, and the other
+      programs pass (110 responses) ;
+    - `signal/double`* : `bs`, which faust refuses (`accessing foreign
+      variable 'count' is not allowed in this compilation mode`) ;
+      `sound`, whose output is 0 from frame 1 ; `reverb_designer`,
+      beyond the tolerance from frame 2738 (109 responses of 112) ;
+    - `assemblyscript/double`* (`make asc`) : 24 programs whose
+      AssemblyScript code `asc` refuses (`AS238`, `TS2322`, `TS1109`...),
+      `comb_delay1`, `comb_delay2`, `grain3`, `int_add_wrap`,
+      `int_power`, `int_rem_sign`, `long_convolution`, `modulations`,
+      `osc`, `osci`, `priority`, `priority1`, `sound`, `subcontainer1`,
+      `table`, `table1`, `tester`, `tester2`, `thru_zero_flanger`,
+      `waveform2` to `waveform6` ; and `bs`, which reads `count` and
+      diverges from frame 15001, where the block size changes (87
+      responses of 112) ;
+    - `cmajor` : `bs`, see "Known harness defects" 13 (110 responses of
+      111) ;
+    - `dlang/float` : the eleven programs above (100 responses of 111).
   - Gate 2, observed 2026-11-30 (rizen, `libraries` d02cd24, 2629
     references) : `ac15_jump_test` and `bassman_middle_jump_test` fail
     in the four legs with `master-dev` `ba7873735` and with the branch.
@@ -1283,9 +1330,14 @@ does not protect it.
    Under `-j`, the programs of the first `interp1` leg ran before
    `impulseinterp1` existed (`./impulseinterp1: No such file or
    directory`, every program of `interp1/double` failed); the next legs,
-   and the same leg rerun, passed. *Fix:* build the tool before the legs
-   (`make impulseinterp1`, `impulsellvm`, `impulseinterp`), or make it an
-   order-only prerequisite of each response.
+   and the same leg rerun, passed. The same in `signal` (observed
+   2026-12-13) : every program of the leg, `../impulsesignal: No such file
+   or directory`. *Fix:* build the tool before the legs
+   (`make impulseinterp1`, `impulsellvm`, `impulseinterp`,
+   `impulsesignal`), or make it an order-only prerequisite of each
+   response. The rule of the tool in `Make.llvm`, `Make.interp`,
+   `Make.interp1` and `Make.signal` depends on `archs/controlTools.h`, as
+   in the `Makefile` : a change of the driver alone rebuilds it.
 10. **Some families need a runner the machine may lack.** Observed on
     2026-11-30 (Apple M5, Node 22.12, binaryen of MacPorts):
     - `wasm` runs `node --expose-wasm`, a flag Node 24 refuses (`bad
@@ -1324,6 +1376,11 @@ does not protect it.
       `dlt0`, `dlt256`, `ftz1` and `ftz2` pass on all 110 programs,
       `wasm/double/mapp` on 83 (27 failures, where the observation of
       2026-11-30 above counted 28 with `sound`).
+    - Observed 2026-12-13 with `wasm, wast : loops test their end before
+      their code` (Apple M5, Node 22.23.3, binaryen 132, `libraries`
+      d02cd24) : the 13 legs of `wasm` and `wast`, the `mapp` legs
+      included, pass on all 112 programs, the node wrapper computing an
+      empty block first (Gate 1).
     - `jsfx` runs `./impulsejsfx`, which no rule of the harness builds.
     - `rnbo` needs Max with the RNBO package : the patch of each program
       is opened in Max (`open`, then 15 s), and its `rnbo~` object
@@ -1390,6 +1447,19 @@ does not protect it.
     the header) : with `-j 6`, 16 responses of 109 in `dlang/float`
     (observed 2026-12-07). Run the D legs with `-j 1`. *Fix:* a package
     name of its own for each program.
+13. **The `cmajor` leg cannot run with `-j`.** Each rule of `Make.cmajor`
+    writes the Cmajor code, the C++ that `cmaj generate` makes of it and
+    the executable to the same three files of the current directory,
+    `cmajordsp.cmajor`, `cmajordsp.h` and `impulsecmajor`, whatever the
+    program. Two programs built at once overwrite each other's files :
+    `cmaj` reads a file still being written (`A brace-enclosed
+    declaration should not be followed by a semicolon`), or a response
+    comes from the executable of another program. Observed 2026-12-13
+    (Apple M5, Cmajor 1.0.3209) : with `-j 8`, 93 of the 111
+    programs failed ; with `-j 1`, 110 responses, and `bs`, which faust
+    refuses (`accessing foreign variable 'count' is not allowed in this
+    compilation mode`). Run the leg with `-j 1`. *Fix:* files named after
+    the program, under `ir/$(outdir)`.
 
 ## Still to be settled
 

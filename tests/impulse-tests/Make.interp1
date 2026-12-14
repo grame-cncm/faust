@@ -53,7 +53,7 @@ ir/$(outdir):
 filesCompare: $(SRCDIR)/filesCompare.cpp
 	$(MAKE) filesCompare
 
-impulseinterp1: $(SRCDIR)/impulseinterp1.cpp $(LIB)
+impulseinterp1: $(SRCDIR)/impulseinterp1.cpp ./archs/controlTools.h $(LIB)
 	$(MAKE) impulseinterp1
 
 #########################################################################
