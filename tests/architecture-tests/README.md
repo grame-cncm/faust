@@ -93,7 +93,9 @@ buffers of 4096 frames. A block of 10000 frames of a running counter must go
 through each of them, in float and double, sample-exact across the slices
 they are computed in, including the dated `compute` of the sequencer. The
 outputs are filled with a sentinel first, so that a slice left uncomputed is
-seen.
+seen. Each case is also compiled after the `min` and `max` macros of
+`<windows.h>`: faustgen~ includes the Max SDK before `poly-dsp.h` and its
+`dsp-combiner.h`.
 
 `check-sequencer-timestamp` checks the date of each slice of the dated
 sequencer: the first slice keeps the caller's date, the next ones add their

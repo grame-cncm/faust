@@ -57,14 +57,22 @@ check-recursive-feedback-reset:
 	  "$$tmp/test" || status=1; \
 	done; exit $$status
 
+# Also after the min and max macros of <windows.h> (windows-minmax.h): faustgen~ includes the
+# Max SDK, and so <windows.h>, before poly-dsp.h and its dsp-combiner.h
 .PHONY: check-combiner-long-block
 check-combiner-long-block:
 	@set -eu; status=0; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
 	for precision in float double; do \
-	  $(CXX) $(CXXFLAGS) -std=c++11 -ffp-contract=off -DFAUSTFLOAT=$$precision \
-	    -I"$(ARCH)" combiner-long-block.cpp -o "$$tmp/test"; \
-	  echo "Combiner long blocks ($$precision)"; \
-	  "$$tmp/test" || status=1; \
+	  for macros in none windows; do \
+	    if [ $$macros = windows ]; then force="-include windows-minmax.h"; else force=""; fi; \
+	    echo "Combiner long blocks (FAUSTFLOAT $$precision, min/max macros: $$macros)"; \
+	    if $(CXX) $(CXXFLAGS) -std=c++11 -ffp-contract=off -DFAUSTFLOAT=$$precision $$force \
+	         -I"$(ARCH)" combiner-long-block.cpp -o "$$tmp/test"; then \
+	      "$$tmp/test" || status=1; \
+	    else \
+	      echo "FAIL does not compile"; status=1; \
+	    fi; \
+	  done; \
 	done; exit $$status
 
 .PHONY: check-smoothing-step
