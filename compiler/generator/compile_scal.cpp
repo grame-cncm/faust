@@ -5887,8 +5887,12 @@ void ScalarCompiler::planCut(Tree Lg, const std::vector<Tree>& S0)
         // register pressure : each loop keeps at most 4/5 of the streams of the whole loop, or at most
         // 4/5 of its register pressure, both in breadth-first order ; and at most kStreams streams.
         // Halving a loop of a hundred streams leaves two loops beyond what the prefetchers and the
-        // line fill buffers can follow, and then the cut only adds a loop
-        const int kStreams = 48;
+        // line fill buffers can follow, and then the cut only adds a loop. A cut admitted for its
+        // registers alone adds at most kRegBuffers buffers : each buffer is a store in the first loop
+        // and a load in the second for every sample, and beyond four of them that traffic costs as
+        // much as the spills it saves, sometimes more (up to x3.7 on a chorus of twelve buffers)
+        const int kStreams    = 48;
+        const int kRegBuffers = 4;
         int       best = -1, bestS = 0, nbal = 0;
         for (size_t j = 0; j < cands.size(); j++) {
             long   w1  = candW1[j];
@@ -5909,7 +5913,7 @@ void ScalarCompiler::planCut(Tree Lg, const std::vector<Tree>& S0)
                   << s1 << "/" << s2 << " of " << ML << " R " << r1 << "/" << r2 << " of " << RL;
                 fClass->addZone3(c.str());
             }
-            if ((5 * sm > 4 * ML && 5 * rm > 4 * RL) || sm > kStreams) {
+            if ((5 * sm > 4 * ML && (5 * rm > 4 * RL || candBuf[j] > kRegBuffers)) || sm > kStreams) {
                 continue;
             }
             bool better = best < 0 || candBuf[j] < candBuf[best] || (candBuf[j] == candBuf[best] && sm < bestS) ||
@@ -5943,8 +5947,8 @@ void ScalarCompiler::planCut(Tree Lg, const std::vector<Tree>& S0)
             if (nbal == 0) {
                 fClass->addZone3(subst("// cut: none, W = $0, no cut of balance 0.4 among $1", T(int(W)), T(int(cands.size()))));
             } else {
-                fClass->addZone3(subst("// cut: none, W = $0, $1 cuts of balance 0.4 among $2, none with at most 4/5 of the $3 streams or of the $5 registers, and $4 streams per loop",
-                                       T(int(W)), T(nbal), T(int(cands.size())), T(ML), T(kStreams), T(RL)));
+                fClass->addZone3(subst("// cut: none, W = $0, $1 cuts of balance 0.4 among $2, none with at most 4/5 of the $3 streams or of the $5 registers (and $6 buffers), and $4 streams per loop",
+                                       T(int(W)), T(nbal), T(int(cands.size())), T(ML), T(kStreams), T(RL), T(kRegBuffers)));
             }
             return;
         }
