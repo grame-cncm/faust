@@ -155,6 +155,26 @@ and read, with float samples in the DSP and double in the host; and the sample
 adapter reads the channel adapter when it is deleted. The target runs in float
 and double, with and without the `<windows.h>` macros.
 
+The MIDI controls of the JUCE architectures, in the blocks of
+`FaustHostAdapter`, run with:
+
+```sh
+make -C tests/architecture-tests check-host-frame-controls
+```
+
+The JUCE architectures put a `timed_dsp` at the top of the DSP, and
+`FaustHostAdapter` dates each block -1: the controls of the block are
+timestamped in frames. Controls are dated before, in and after blocks of 1 to
+20000 frames, around the multiples of 4096 frames and at random; each one must
+change the output from its frame on. Without an adapter, `FaustHostAdapter`
+computes the whole block in a single call, so that `timed_dsp` places every
+control, also beyond 4096 frames, alone and above the `dsp_sequencer` of
+`-effect`: with a host adapter that computed in slices of 4096 frames, each
+dated -1, the controls dated beyond the first slice were applied at its end.
+Under a sample or a channel adapter, which still computes in such slices, only
+blocks of at most 4096 frames are checked. The target runs in float and
+double, with and without the `<windows.h>` macros.
+
 The channel adapter of the multichannel Max external runs with:
 
 ```sh

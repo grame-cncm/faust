@@ -83,10 +83,13 @@
     ahead, outside the audio thread, for the configuration the caller expects; 'compute' only
     rebuilds them when the block it gets does not match, so never on the following blocks.
 
-    Blocks longer than kMaxSlice frames (offline renders can use large ones) are computed in
-    several slices of at most kMaxSlice frames, the size of the adapter buffers. The polyphonic
-    DSP (MIX_BUFFER_SIZE in poly-dsp.h) and the dsp_sequencer of -effect slice longer blocks
-    themselves, so that kMaxSlice does not have to match their buffers.
+    A block of any length (offline renders can use large ones) is computed in a single call of
+    the DSP or of the last adapter: the adapters (kMaxSlice frames of buffers), the polyphonic DSP
+    (MIX_BUFFER_SIZE in poly-dsp.h) and the dsp_sequencer of -effect compute a longer block in
+    slices themselves. Without an adapter, the timed_dsp of the JUCE architectures thus gets the
+    whole block, dated -1, and applies each MIDI control at its frame (see timed-dsp.h). Under an
+    adapter, a block longer than kMaxSlice frames reaches it in slices, each dated -1: the
+    controls of the block dated beyond the first slice are applied at its end.
 */
 class FaustHostAdapter {
 
@@ -106,7 +109,7 @@ class FaustHostAdapter {
         int fHWInputs = -1;                       // host input channels
         int fHWOutputs = -1;                      // host output channels
 
-        // Channel pointers of the current slice, for the inputs and outputs of fCompute
+        // Channel pointers of the current block, for the inputs and outputs of fCompute
         std::vector<void*> fInputs;
         std::vector<void*> fOutputs;
 
@@ -151,30 +154,31 @@ class FaustHostAdapter {
             Computes the DSP 'base' in place on the 'count' frames of 'buffer' starting at frame
             'start': the inputs are read from the first 'hw_inputs' channels of the buffer, the
             outputs written to its first 'hw_outputs' channels, those beyond the DSP outputs
-            being cleared. Builds the adapter chain first
-            if 'prepare' has not been called for this configuration.
+            being cleared. Builds the adapter chain first if 'prepare' has not been called for
+            this configuration. An empty block computes nothing.
         */
         template <typename FloatType>
         void compute(dsp* base, juce::AudioBuffer<FloatType>& buffer, int start, int count, int hw_inputs, int hw_outputs)
         {
             prepare<FloatType>(base, hw_inputs, hw_outputs);
 
-            for (int offset = 0; offset < count; offset += kMaxSlice) {
-                const int slice = (std::min)(kMaxSlice, count - offset);
-                for (size_t chan = 0; chan < fInputs.size(); chan++) {
-                    fInputs[chan] = const_cast<FloatType*>(buffer.getReadPointer(int(chan), start + offset));
-                }
-                for (size_t chan = 0; chan < fOutputs.size(); chan++) {
-                    fOutputs[chan] = buffer.getWritePointer(int(chan), start + offset);
-                }
-                // MIDI timestamp is expressed in frames
-                fCompute->compute(-1, slice, (FAUSTFLOAT**)fInputs.data(), (FAUSTFLOAT**)fOutputs.data());
-                // Silence the host outputs the DSP has not written, after the DSP has read its
-                // inputs, which can share these channels
-                const int last_output = (std::min)(hw_outputs, buffer.getNumChannels());
-                for (int chan = int(fOutputs.size()); chan < last_output; chan++) {
-                    juce::FloatVectorOperations::clear(buffer.getWritePointer(chan, start + offset), slice);
-                }
+            // An empty block does not call the DSP
+            if (count <= 0) {
+                return;
+            }
+            for (size_t chan = 0; chan < fInputs.size(); chan++) {
+                fInputs[chan] = const_cast<FloatType*>(buffer.getReadPointer(int(chan), start));
+            }
+            for (size_t chan = 0; chan < fOutputs.size(); chan++) {
+                fOutputs[chan] = buffer.getWritePointer(int(chan), start);
+            }
+            // MIDI timestamp is expressed in frames: the whole block, in a single call
+            fCompute->compute(-1, count, (FAUSTFLOAT**)fInputs.data(), (FAUSTFLOAT**)fOutputs.data());
+            // Silence the host outputs the DSP has not written, after the DSP has read its
+            // inputs, which can share these channels
+            const int last_output = (std::min)(hw_outputs, buffer.getNumChannels());
+            for (int chan = int(fOutputs.size()); chan < last_output; chan++) {
+                juce::FloatVectorOperations::clear(buffer.getWritePointer(chan, start), count);
             }
         }
 

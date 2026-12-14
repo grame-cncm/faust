@@ -110,6 +110,25 @@ check-host-adapter-chain:
 	  done; \
 	done; exit $$status
 
+# Controls timestamped in frames under the timed_dsp of the JUCE architectures, in the blocks of
+# FaustHostAdapter (with the JUCE stand-in of juce-stub, in C++17), also after the min and max
+# macros of <windows.h>
+.PHONY: check-host-frame-controls
+check-host-frame-controls:
+	@set -eu; status=0; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+	for precision in float double; do \
+	  for macros in none windows; do \
+	    if [ $$macros = windows ]; then force="-include windows-minmax.h"; else force=""; fi; \
+	    echo "Controls in frames in the blocks of FaustHostAdapter (FAUSTFLOAT $$precision, min/max macros: $$macros)"; \
+	    if $(CXX) $(CXXFLAGS) -std=c++17 -ffp-contract=off -DFAUSTFLOAT=$$precision $$force \
+	         -I"$(ARCH)" -Ijuce-stub/JuceLibraryCode host-frame-controls.cpp $(TIMED_LDLIBS) -o "$$tmp/test"; then \
+	      "$$tmp/test" || status=1; \
+	    else \
+	      echo "FAIL does not compile"; status=1; \
+	    fi; \
+	  done; \
+	done; exit $$status
+
 # createChannelAdapter (the channel adapter of the multichannel Max external), hosts of both
 # sample types, also after the min and max macros of <windows.h>
 .PHONY: check-channel-adapter-chain

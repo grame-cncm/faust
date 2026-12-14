@@ -259,7 +259,10 @@ class timed_dsp : public decorator_dsp {
         virtual void compute(double date_usec, int count, FAUSTFLOAT** inputs, FAUSTFLOAT** outputs)
         {
             if (date_usec == -1) {
-                // Timestamp is expressed in frames
+                // Timestamp is expressed in frames, from the first frame of this call. An object
+                // above that computes a longer block in several calls dated -1 (dsp_adapter,
+                // dsp_sample_adapter, dsp_sequencer) has the controls of the block dated beyond
+                // its first call applied at the end of that call
                 computeAux(count, inputs, outputs, false);
             } else {
                 // Save the timestamp offset in the first callback
