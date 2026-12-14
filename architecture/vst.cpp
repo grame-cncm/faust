@@ -775,8 +775,6 @@ void Faust::synthProcessReplacing(FAUSTFLOAT** inputs, FAUSTFLOAT** outputs,
 void Faust::compute(FAUSTFLOAT** inputs, FAUSTFLOAT** outputs,
                       VstInt32 sampleFrames)
 {
-    const unsigned int output_buffer_size = sizeof(FAUSTFLOAT) * sampleFrames;
-    
     // Clear the buffers
     for (int i = 0; i < m_dsp->getNumOutputs(); ++i) {
         for (int frame = 0; frame < sampleFrames; ++frame) {
@@ -788,10 +786,11 @@ void Faust::compute(FAUSTFLOAT** inputs, FAUSTFLOAT** outputs,
         // if requested number of samples to synthesize exceeds current temporary buffer
         TRACE( fprintf(stderr, "Faust VSTi: Increasing temporary buffer to %d frames\n",
                        sampleFrames) );
-        for (unsigned int i = 0; i < MAX_POLYPHONY; ++i) {
-            m_tempOutputs[i] = (FAUSTFLOAT*) realloc(m_tempOutputs[i], output_buffer_size * m_dsp->getNumOutputs());
-            m_tempOutputSize = sampleFrames;
+        // One buffer of sampleFrames samples per output of the DSP
+        for (int i = 0; i < m_dsp->getNumOutputs(); ++i) {
+            m_tempOutputs[i] = (FAUSTFLOAT*) realloc(m_tempOutputs[i], sizeof(FAUSTFLOAT) * sampleFrames);
         }
+        m_tempOutputSize = sampleFrames;
     }
     
     std::list<voice_node*> removed;

@@ -145,3 +145,16 @@ make -C tests/architecture-tests check-osc-dsp-receive
 or without inputs) must be computed in slices of its 4096-frame buffers, each
 slice sent as its own output messages. `OSCIO::send` is replaced by a
 recorder; `OSCIO.h` comes from `architecture/osclib/faust/faust`.
+
+The polyphony of `vst.cpp` (faust2vst, faust2vsti) runs with:
+
+```sh
+make -C tests/architecture-tests check-vst-voices
+```
+
+`vst.cpp` is compiled with the instrument of `vst-voices-dsp.h` in place of
+the generated class, and with `vst-stub/audioeffectx.h` in place of the VST
+SDK. The test sends MIDI notes and host blocks of 1 to 40000 frames, longer
+than the 1024 frames of the voice buffers; every output frame must equal the
+sum of one independent voice per note, and no frame past the host buffers may
+be written. It also runs after the `<windows.h>` macros.

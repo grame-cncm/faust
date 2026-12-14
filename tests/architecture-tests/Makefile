@@ -124,6 +124,25 @@ check-osc-dsp-receive:
 	  fi; \
 	done; exit $$status
 
+# vst.cpp with the instrument of vst-voices-dsp.h in place of the generated class, the test
+# appended, and the VST SDK replaced by vst-stub/audioeffectx.h. VST 2 computes in float.
+.PHONY: check-vst-voices
+check-vst-voices:
+	@set -eu; status=0; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+	sed -e 's|<<includeIntrinsic>>||' -e 's|<<includeclass>>|#include "vst-voices-dsp.h"|' \
+	  "$(ARCH)/vst.cpp" > "$$tmp/vst-voices-arch.cpp"; \
+	echo '#include "vst-voices.cpp"' >> "$$tmp/vst-voices-arch.cpp"; \
+	for macros in none windows; do \
+	  if [ $$macros = windows ]; then force="-include $(CURDIR)/windows-minmax.h"; else force=""; fi; \
+	  echo "VST voices (min/max macros: $$macros)"; \
+	  if $(CXX) $(CXXFLAGS) -std=c++11 -ffp-contract=off -Wno-deprecated-declarations -DFAUSTFLOAT=float $$force \
+	       -I"$(CURDIR)" -I"$(CURDIR)/vst-stub" -I"$(ARCH)" "$$tmp/vst-voices-arch.cpp" -o "$$tmp/test"; then \
+	    "$$tmp/test" || status=1; \
+	  else \
+	    echo "FAIL does not compile"; status=1; \
+	  fi; \
+	done; exit $$status
+
 .PHONY: check-smoothing-step
 check-smoothing-step:
 	@set -eu; status=0; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
