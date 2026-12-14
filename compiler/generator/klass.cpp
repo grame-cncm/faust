@@ -707,14 +707,35 @@ void Klass::printLoopGraphScalar(int n, ostream& fout)
  * -cut : the first loop (with head at the head of its body), IOTA brought back to its value before
  * it, then the second loop, which reads what the first stored in the buffers of the chunk
  */
-void Klass::printCutLoops(int n, ostream& fout, const std::list<Statement>* head)
+void Klass::printCutLoops(int n, ostream& fout, const std::list<Statement>* head, bool settled)
 {
-    fCutLoops[0]->printoneln(n, fout, head);
+    if (!settled || fCutConeReads.empty()) {
+        fCutLoops[0]->printoneln(n, fout, head);
+        if (fCutIota) {
+            tab(n, fout);
+            fout << "IOTA = iCutIota;";
+        }
+        fCutLoops[1]->printoneln(n, fout);
+        return;
+    }
+    // a settled block : the cone is computed before the loops, the first loop stores none of its
+    // temporaries, the second reads them as they are
+    std::ostringstream l1, l2;
+    fCutLoops[0]->printoneln(n, l1, head);
+    fCutLoops[1]->printoneln(n, l2);
+    std::string a = l1.str(), b = l2.str();
+    for (const auto& cr : fCutConeReads) {
+        const std::regex store("\\n[\\t ]*" + cr.first + "\\[i\\] = " + cr.second + ";[\\t ]*(?=\\n)");
+        a = std::regex_replace(a, store, "");
+        const std::regex read("\\b" + cr.first + "\\[i\\]");
+        b = std::regex_replace(b, read, cr.second);
+    }
+    fout << a;
     if (fCutIota) {
         tab(n, fout);
         fout << "IOTA = iCutIota;";
     }
-    fCutLoops[1]->printoneln(n, fout);
+    fout << b;
 }
 
 /**
@@ -804,7 +825,7 @@ void Klass::printSettledLoops(int n, ostream& fout)
     tab(n, fout);
     fout << "if (iSettled) {";
     if (hasCutLoops()) {
-        printCutLoops(n + 1, fout, nullptr);
+        printCutLoops(n + 1, fout, nullptr, true);
     } else {
         fTopLoop->printoneln(n + 1, fout);
     }

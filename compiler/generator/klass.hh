@@ -102,6 +102,7 @@ class Klass {
     // one being written. The second replays IOTA from its value before the first (fCutIota)
     Loop* fCutLoops[2] = {nullptr, nullptr};
     bool  fCutIota     = false;
+    std::vector<std::pair<std::string, std::string>> fCutConeReads;
     property<Loop*> fLoopProperty;  ///< loops used to compute some signals
 
     bool fVec;
@@ -171,6 +172,8 @@ class Klass {
     void setCutIota() { fCutIota = true; }
     // -cut : a value of the first loop stored for the second, in the loop even in the cone mode
     void addCutStore(const Statement& stmt) { fCutLoops[0]->addExecCode(stmt); }
+    // the buffers of the cone of the settled regime, with the temporary each one copies
+    void addCutConeRead(const std::string& buf, const std::string& temp) { fCutConeReads.push_back({buf, temp}); }
 
     void buildTasksList();
 
@@ -255,7 +258,7 @@ class Klass {
     std::list<std::string> fConeTests;
     bool                   coneMentions(const std::string& vname) const;
     void                   printSettledLoops(int n, std::ostream& fout);
-    void                   printCutLoops(int n, std::ostream& fout, const std::list<Statement>* head);
+    void                   printCutLoops(int n, std::ostream& fout, const std::list<Statement>* head, bool settled = false);
 
     virtual void println(int n, std::ostream& fout);
 

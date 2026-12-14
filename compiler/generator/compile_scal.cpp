@@ -5204,7 +5204,8 @@ void ScalarCompiler::cutSelect(int p)
  * per value of the first loop read by the second. The candidates are the minimum cuts between
  * two seeds, the components before beta - delta and after beta + delta of three weighted
  * topological orders (by ASAP levels, by ALAP levels, depth first) ; the cut kept has a balance
- * of at least 0.4 and the fewest buffers, the better balance between equals. Under -cut-file
+ * of at least 0.4, at most 2 buffers per 100 of the weight of the loop, and the fewest buffers, the
+ * better balance between equals. Under -cut-file
  * the loop of every node is read from the file instead
  */
 void ScalarCompiler::planCut(Tree Lg, const std::vector<Tree>& S0)
@@ -5562,9 +5563,10 @@ void ScalarCompiler::planCut(Tree Lg, const std::vector<Tree>& S0)
             }
         }
     }
+    // a number is read as it is in both loops (cutCS), it needs no buffer
     std::vector<int> values;
     for (int u = 0; u < n; u++) {
-        if (!readers[u].empty()) {
+        if (!readers[u].empty() && !isNum(V[u])) {
             values.push_back(u);
         }
     }
@@ -5644,6 +5646,12 @@ void ScalarCompiler::planCut(Tree Lg, const std::vector<Tree>& S0)
         }
         return b;
     };
+    // under the settled regime, a node of the cone is computed once before the loops of a settled
+    // block : the second loop of that block reads it as it is (Klass::printCutLoops)
+    std::vector<char> cone(n, 0);
+    for (int v = 0; v < n; v++) {
+        cone[v] = fSettled && inCone(V[v]);
+    }
 
     // the streams of the whole loop, and of the two loops of a cut (each buffer is a stream of both)
     auto streamsOf = [&](const std::vector<char>* in1, int& s1, int& s2) {
@@ -5808,7 +5816,6 @@ void ScalarCompiler::planCut(Tree Lg, const std::vector<Tree>& S0)
         // the ancestors of the forced components may not be seeds of the second loop
         std::vector<std::vector<char>> cands;
         std::vector<long>              candW1;
-        std::vector<int>               candBuf;
         int                            nv  = int(values.size());
         long                           big = nv + 1;
         for (const std::vector<int>& ord : {byLevel(asap), byLevel(alap), dfs}) {
@@ -5878,25 +5885,28 @@ void ScalarCompiler::planCut(Tree Lg, const std::vector<Tree>& S0)
                     }
                     cands.push_back(in1);
                     candW1.push_back(w1);
-                    candBuf.push_back(buffers(in1));
                 }
             }
         }
         // the cuts that satisfy every constraint : the fewest buffers, then the fewest streams in
-        // the larger loop, then the best balance. A cut must reduce the memory streams or the
-        // register pressure : each loop keeps at most 4/5 of the streams of the whole loop, or at most
-        // 4/5 of its register pressure, both in breadth-first order ; and at most kStreams streams.
-        // Halving a loop of a hundred streams leaves two loops beyond what the prefetchers and the
-        // line fill buffers can follow, and then the cut only adds a loop. A cut admitted for its
-        // registers alone adds at most kRegBuffers buffers : each buffer is a store in the first loop
-        // and a load in the second for every sample, and beyond four of them that traffic costs as
-        // much as the spills it saves, sometimes more (up to x3.7 on a chorus of twelve buffers)
-        const int kStreams    = 48;
-        const int kRegBuffers = 4;
-        int       best = -1, bestS = 0, nbal = 0;
+        // the larger loop, then the best balance. A cut costs, at every sample, a store and a load
+        // per buffer ; what it saves (the spills of a loop too large for the registers, the streams
+        // a loop follows) grows with the work of the loop. A cut is admitted when its buffers are at
+        // most kDensity thousandths of the weight W of the loop, and each loop keeps at most
+        // kStreams streams : halving a loop of a hundred streams leaves two loops beyond what the
+        // prefetchers and the line fill buffers can follow, and then the cut only adds a loop.
+        // Calibrated on rizen (Zen 5, clang 21 and g++ 15) : a denser cut loses when the spills it
+        // saves are fewer than its buffers, when the loop runs at the latency of a recursion (the
+        // work the cut moves out was hidden in that latency), or when a slow selector leaves the
+        // work of a buffer dead. FAUST_CUT_DENS (an experiment) sets kDensity
+        const int  kStreams = 48;
+        const long kDensity = getenv("FAUST_CUT_DENS") != nullptr ? atol(getenv("FAUST_CUT_DENS")) : 20;
+        int        best = -1, bestS = 0, bestB = 0, nbal = 0;
+        long       bestMin = 0;
         for (size_t j = 0; j < cands.size(); j++) {
-            long   w1  = candW1[j];
-            double bal = double(std::min(w1, W - w1)) / double(W);
+            long   w1   = candW1[j];
+            long   wmin = std::min(w1, W - w1);
+            double bal  = double(wmin) / double(W);
             if (bal < 0.4) {
                 continue;
             }
@@ -5904,24 +5914,24 @@ void ScalarCompiler::planCut(Tree Lg, const std::vector<Tree>& S0)
             int s1, s2;
             streamsOf(&cands[j], s1, s2);
             int sm = std::max(s1, s2);
-            int r1, r2;
-            pressuresOf(cands[j], r1, r2);
-            int rm = std::max(r1, r2);
+            int nb = buffers(cands[j]);
             if (getenv("FAUST_CUT_RUM") != nullptr) {
+                int r1, r2;
+                pressuresOf(cands[j], r1, r2);
                 std::ostringstream c;
-                c << "// cut-cand " << (nbal - 1) << " bal " << int(100 * bal) << " buf " << candBuf[j] << " streams "
+                c << "// cut-cand " << (nbal - 1) << " bal " << int(100 * bal) << " buf " << nb << " streams "
                   << s1 << "/" << s2 << " of " << ML << " R " << r1 << "/" << r2 << " of " << RL;
                 fClass->addZone3(c.str());
             }
-            if ((5 * sm > 4 * ML && (5 * rm > 4 * RL || candBuf[j] > kRegBuffers)) || sm > kStreams) {
+            if (1000L * nb > kDensity * W || sm > kStreams) {
                 continue;
             }
-            bool better = best < 0 || candBuf[j] < candBuf[best] || (candBuf[j] == candBuf[best] && sm < bestS) ||
-                          (candBuf[j] == candBuf[best] && sm == bestS &&
-                           std::min(w1, W - w1) > std::min(candW1[best], W - candW1[best]));
+            bool better = best < 0 || nb < bestB || (nb == bestB && sm < bestS) || (nb == bestB && sm == bestS && wmin > bestMin);
             if (better) {
                 best     = int(j);
                 bestS    = sm;
+                bestB    = nb;
+                bestMin  = wmin;
                 chosenS1 = s1;
                 chosenS2 = s2;
             }
@@ -5947,8 +5957,8 @@ void ScalarCompiler::planCut(Tree Lg, const std::vector<Tree>& S0)
             if (nbal == 0) {
                 fClass->addZone3(subst("// cut: none, W = $0, no cut of balance 0.4 among $1", T(int(W)), T(int(cands.size()))));
             } else {
-                fClass->addZone3(subst("// cut: none, W = $0, $1 cuts of balance 0.4 among $2, none with at most 4/5 of the $3 streams or of the $5 registers (and $6 buffers), and $4 streams per loop",
-                                       T(int(W)), T(nbal), T(int(cands.size())), T(ML), T(kStreams), T(RL), T(kRegBuffers)));
+                fClass->addZone3(subst("// cut: none, W = $0, $1 cuts of balance 0.4 among $2, none with at most $3 buffers per 1000 of W and $4 streams per loop",
+                                       T(int(W)), T(nbal), T(int(cands.size())), T(int(kDensity)), T(kStreams)));
             }
             return;
         }
@@ -5998,7 +6008,11 @@ void ScalarCompiler::planCut(Tree Lg, const std::vector<Tree>& S0)
             nb++;
         }
     }
-    fClass->addZone3(subst("// cut: two loops, $0, $1 buffers", why.str(), T(nb)));
+    int nbCone = 0;
+    for (int u : values) {
+        nbCone += cone[u] && fCutBuf.count(V[u]);
+    }
+    fClass->addZone3(subst("// cut: two loops, $0, $1 buffers, $2 of the cone", why.str(), T(nb), T(nbCone)));
     if (getenv("FAUST_CUT_RUM") != nullptr) {
         cutRumReport(Lg, fCutOrder.empty() ? S : fCutOrder, V, preds, F);
     }
@@ -6011,7 +6025,21 @@ void ScalarCompiler::planCut(Tree Lg, const std::vector<Tree>& S0)
         auto        b = fCutBuf.find(V[u]);
         if (b != fCutBuf.end() && getCompiledExpression(V[u], code)) {
             fClass->addCutStore(Statement("", subst("$0[i] = $1;", b->second, code)));
+            cutConeRead(V[u], b->second, code);
         }
+    }
+}
+
+/**
+ * A buffered node of the cone of the settled regime : its value is a temporary computed once before
+ * the loops of a settled block, which the second loop of that block reads as it is, without the
+ * buffer (Klass::printCutLoops)
+ */
+void ScalarCompiler::cutConeRead(Tree sig, const std::string& buf, const std::string& code)
+{
+    static const std::regex name(R"(^[A-Za-z_][A-Za-z0-9_]*$)");
+    if (fSettled && inCone(sig) && std::regex_match(code, name)) {
+        fClass->addCutConeRead(buf, code);
     }
 }
 
@@ -6230,6 +6258,7 @@ string ScalarCompiler::cutCS(Tree sig)
         auto b = fCutBuf.find(sig);
         if (b != fCutBuf.end()) {
             fClass->addCutStore(Statement("", subst("$0[i] = $1;", b->second, code)));
+            cutConeRead(sig, b->second, code);
         }
         if (p != cur) {
             cutSelect(cur);

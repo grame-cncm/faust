@@ -190,6 +190,7 @@ class ScalarCompiler : public Compiler {
     // graph, the order on which its register pressure is evaluated (empty : the schedule's order)
     std::vector<Tree>                            fCutOrder;
     void                                         planCut(Tree Lg, const std::vector<Tree>& S);
+    void                                         cutConeRead(Tree sig, const std::string& buf, const std::string& code);
     void cutRumReport(Tree Lg, const std::vector<Tree>& S, const std::vector<Tree>& V,
                       const std::vector<std::vector<int>>& preds, const digraph<Tree>& F);
     void                                         cutSelect(int p);
