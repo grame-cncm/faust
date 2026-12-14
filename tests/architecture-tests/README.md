@@ -188,18 +188,23 @@ FAUSTFLOAT samples; an object that gives the DSP buffers of its own must be
 below it. `architecture-stacks.cpp` builds each stack as its architecture
 does, with the real classes: the `dsp_adapter` of `juce-dsp.h`,
 `portaudio-dsp.h`, `rtaudio-dsp.h` and `bela.cpp` (float only, as those
-drivers), `FaustHostAdapter` for hosts of float and double samples,
-the sample adapter and `createChannelAdapter<double>` of `max-msp64.cpp`, and
-the stack of faustgen~ (double only, a DSP of float samples in a sample
-adapter, a `dsp_adapter` above it). Each one decorates a DSP with a state, and
-the polyphonic instrument followed by an effect of the `-nvoices -effect`
-architectures, with fewer, as many and more host channels, in host blocks of
-1 to 10000 frames: every sample must equal the DSP computed directly, and no
-frame past the host buffers may be written. Run it under AddressSanitizer
-(`CXXFLAGS="-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all"`):
-the buffers read with the wrong sample type hold zeros, inputs the host does
-not have, so only their end is seen. The target runs in float and double,
-with and without the `<windows.h>` macros.
+drivers), `FaustHostAdapter` for hosts of float and double samples, the sample
+adapter and `createChannelAdapter<double>` of `max-msp64.cpp`, and the stack
+of faustgen~ (double only, a DSP of float samples in a sample adapter, a
+`dsp_adapter` above it). Each one decorates a DSP with a state, the polyphonic
+instrument followed by an effect of the `-nvoices -effect` architectures, and
+the instrument alone in a `decorator_dsp`, with a note released, as the
+`-nvoices` architectures without `-effect` and without MIDI timestamps. The
+stacks have fewer, as many and more host channels than the DSP, and compute
+host blocks of 1 to 10000 frames: every sample must equal the DSP computed
+directly, and no frame past the host buffers may be written. Each stack runs
+again with an empty block before each block, given as its architecture gives
+blocks: the samples must be the same, and the empty block must read no input
+and write no output. Run it under AddressSanitizer (`CXXFLAGS="-O1 -g
+-fsanitize=address,undefined -fno-sanitize-recover=all"`): the buffers read
+with the wrong sample type hold zeros, inputs the host does not have, so only
+their end is seen. The target runs in float and double, with and without the
+`<windows.h>` macros.
 
 An empty block of `mydsp_poly` runs with:
 
@@ -251,16 +256,19 @@ make -C tests/architecture-tests check-block-contract
 ```
 
 `block-contract.cpp` lists the combiners, `dsp_adapter`, `dsp_sample_adapter`,
-`createChannelAdapter`, the sample-rate adapters, `mydsp_poly` alone and
-followed by an effect, `timed_dsp` and `smoothing_dsp`, each around DSPs with
-a state. For blocks of 1, B - 1, B, B + 1, 2B + 1 and 10000 frames (B being
-the buffer of the object), two blocks in a row must leave the inputs unchanged
-and write no frame past the outputs, give exactly the samples of the same
-frames computed in short blocks, and never give a DSP more than B frames at
-once. A new object is checked by adding one line to the list; `./test <name>`
-checks only the objects whose name contains `<name>`. Float and double, with
-and without the `<windows.h>` macros; run it also under AddressSanitizer
-(`CXXFLAGS="-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all"`).
+`createChannelAdapter`, the sample-rate adapters, `mydsp_poly` alone, followed
+by an effect and with a note released, `timed_dsp` and `smoothing_dsp`, each
+around DSPs with a state. For blocks of 1, B - 1, B, B + 1, 2B + 1 and 10000
+frames (B being the buffer of the object), two blocks in a row must leave the
+inputs unchanged and write no frame past the outputs, give exactly the samples
+of the same frames computed in short blocks, and never give a DSP more than B
+frames at once. With an empty block, plain or dated, before each block, the
+samples must be the same, and the empty block must read no input and write no
+output. A new object is checked by adding one line to the list; `./test
+<name>` checks only the objects whose name contains `<name>`. Float and
+double, with and without the `<windows.h>` macros; run it also under
+AddressSanitizer (`CXXFLAGS="-O1 -g -fsanitize=address,undefined
+-fno-sanitize-recover=all"`).
 
 The openFrameworks driver runs with:
 

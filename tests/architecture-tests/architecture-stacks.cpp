@@ -21,9 +21,14 @@
 // - faustgen~: FAUSTFLOAT double, a DSP of float samples in a
 //   dsp_sample_adapter<float, double>, a dsp_adapter above it.
 //
-// Each stack decorates a plain DSP and the polyphonic one of the -nvoices
-// -effect architectures: timed_dsp(dsp_sequencer(mydsp_poly, effect)), its
-// voices always on.
+// Each stack decorates a plain DSP, the polyphonic one of the -nvoices -effect
+// architectures, timed_dsp(dsp_sequencer(mydsp_poly, effect)), its voices
+// always on, and the one of the -nvoices architectures without -effect and
+// without MIDI timestamps, mydsp_poly in a decorator_dsp, one note played then
+// released at its init. Each one
+// runs again with an empty block before each block, given as its architecture
+// gives blocks: the samples must be the same, and the empty block must read no
+// input and write no output.
 
 #include <algorithm>
 #include <cstdio>
@@ -102,22 +107,51 @@ struct Probe : dsp {
     }
 };
 
+// mydsp_poly with MIDI-controlled voices, a note played then released at its first init (the
+// external of max-msp64.cpp initializes its DSP, then the channel adapter initializes it again):
+// the voice in release is freed only when its level falls, which the probe never lets happen
+struct ReleasedNote : decorator_dsp {
+    mydsp_poly* fPoly;
+    bool        fPlayed = false;
+    explicit ReleasedNote(mydsp_poly* poly) : decorator_dsp(poly), fPoly(poly) {}
+    void init(int sample_rate) override
+    {
+        decorator_dsp::init(sample_rate);
+        if (!fPlayed) {
+            fPoly->keyOn(0, 60, 100);
+            fPoly->keyOff(0, 60);
+            fPlayed = true;
+        }
+    }
+};
+
 // The DSPs a stack decorates, 2 inputs and 2 outputs
-enum Inner { kPlain, kPoly };
+enum Inner { kPlain, kPoly, kReleased };
 
 ::dsp* makeInner(Inner inner)
 {
     if (inner == kPlain) {
         return new Probe<FAUSTFLOAT>(2, 2);
     }
-    return new timed_dsp(new dsp_sequencer(
-        new mydsp_poly(new Probe<FAUSTFLOAT>(2, 2), 2, false, true), new Probe<FAUSTFLOAT>(2, 2)));
+    if (inner == kPoly) {
+        return new timed_dsp(
+            new dsp_sequencer(new mydsp_poly(new Probe<FAUSTFLOAT>(2, 2), 2, false, true),
+                              new Probe<FAUSTFLOAT>(2, 2)));
+    }
+    // As the -nvoices architectures without -effect and without MIDI timestamps (juce-plugin.cpp
+    // keeps it in a decorator_dsp): neither a dsp_sequencer nor a timed_dsp, which give no slice
+    // of an empty block, stands between the host and mydsp_poly
+    return new decorator_dsp(
+        new ReleasedNote(new mydsp_poly(new Probe<FAUSTFLOAT>(2, 2), 2, true, true)));
 }
 
 const char* innerName(Inner inner)
 {
-    return inner == kPlain ? "DSP" : "poly + effect";
+    return inner == kPlain ? "DSP" : inner == kPoly ? "poly + effect" : "poly, a note released";
 }
+
+// An empty block before each block
+bool gEmpties = false;
 
 // The host input of channel 'chan' at frame 'frame': exact in float
 double input(int chan, int frame)
@@ -171,8 +205,9 @@ int totalFrames()
     return total;
 }
 
-void report(const std::string& name, long wrong, const std::string& first)
+void report(const std::string& stack, long wrong, const std::string& first)
 {
+    const std::string name = stack + (gEmpties ? ", after empty blocks" : "");
     ++gCases;
     if (wrong) {
         ++gFailures;
@@ -194,6 +229,40 @@ void checkSeparate(const std::string& name, ::dsp* stack, int hw_inputs, int hw_
     std::string first;
     int         start = 0;
     for (int count : kBlocks) {
+        if (gEmpties) {
+            // A computed frame would read these inputs and write these outputs
+            std::vector<std::vector<HOST>> in(hw_inputs, std::vector<HOST>(kGuard, HOST(0.75)));
+            std::vector<std::vector<HOST>> out(hw_outputs,
+                                               std::vector<HOST>(kGuard, HOST(kSentinel)));
+            std::vector<HOST*>             in_ptrs, out_ptrs;
+            for (int chan = 0; chan < hw_inputs; ++chan) {
+                in_ptrs.push_back(in[chan].data());
+            }
+            for (int chan = 0; chan < hw_outputs; ++chan) {
+                out_ptrs.push_back(out[chan].data());
+            }
+            FAUSTFLOAT** ins  = reinterpret_cast<FAUSTFLOAT**>(in_ptrs.data());
+            FAUSTFLOAT** outs = reinterpret_cast<FAUSTFLOAT**>(out_ptrs.data());
+            if (dated == kDatedInFrames) {
+                stack->compute(-1, 0, ins, outs);
+            } else if (dated == kDatedInUsec) {
+                stack->compute(start * 1000000. / kRate, 0, ins, outs);
+            } else {
+                stack->compute(0, ins, outs);
+            }
+            for (int chan = 0; chan < hw_inputs; ++chan) {
+                if (std::count(in[chan].begin(), in[chan].end(), HOST(0.75)) != kGuard &&
+                    wrong++ == 0) {
+                    first = "input " + std::to_string(chan) + " changed by an empty block";
+                }
+            }
+            for (int chan = 0; chan < hw_outputs; ++chan) {
+                if (std::count(out[chan].begin(), out[chan].end(), HOST(kSentinel)) != kGuard &&
+                    wrong++ == 0) {
+                    first = "output " + std::to_string(chan) + " written by an empty block";
+                }
+            }
+        }
         std::vector<std::vector<HOST>> in(hw_inputs,
                                           std::vector<HOST>(count + kGuard, HOST(kSentinel)));
         std::vector<std::vector<HOST>> out(hw_outputs,
@@ -330,6 +399,23 @@ void checkJuce(Inner inner)
         // The adapters of FaustHostAdapter read the DSP when they are deleted: it goes first
         std::unique_ptr<FaustHostAdapter> host(new FaustHostAdapter());
         for (int count : kBlocks) {
+            if (gEmpties) {
+                // An empty block in a buffer whose frames must not change
+                juce::AudioBuffer<HOST> empty(hw, kGuard);
+                for (int chan = 0; chan < hw; ++chan) {
+                    for (int i = 0; i < kGuard; ++i) {
+                        empty.getWritePointer(chan, 0)[i] = HOST(kSentinel);
+                    }
+                }
+                host->compute(dsp, empty, 0, 0, hw, hw);
+                for (int chan = 0; chan < hw; ++chan) {
+                    const HOST* frames = empty.getReadPointer(chan, 0);
+                    if (std::count(frames, frames + kGuard, HOST(kSentinel)) != kGuard &&
+                        wrong++ == 0) {
+                        first = "channel " + std::to_string(chan) + " written by an empty block";
+                    }
+                }
+            }
             juce::AudioBuffer<HOST> buffer(hw, count);
             for (int chan = 0; chan < hw; ++chan) {
                 for (int i = 0; i < count; ++i) {
@@ -363,13 +449,16 @@ void checkJuce(Inner inner)
 
 int main()
 {
-    for (Inner inner : {kPlain, kPoly}) {
-        checkDrivers(inner);
-        checkJuce<float>(inner);
-        checkJuce<double>(inner);
-        checkMax(inner);
+    for (bool empties : {false, true}) {
+        gEmpties = empties;
+        for (Inner inner : {kPlain, kPoly, kReleased}) {
+            checkDrivers(inner);
+            checkJuce<float>(inner);
+            checkJuce<double>(inner);
+            checkMax(inner);
+        }
+        checkFaustgen();
     }
-    checkFaustgen();
     std::printf("%d stacks, %d failures\n", gCases, gFailures);
     return gFailures ? 1 : 0;
 }

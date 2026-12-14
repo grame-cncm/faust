@@ -12,7 +12,10 @@
 // - give exactly the samples of the same frames computed in short blocks, for
 //   the objects whose output does not depend on how the block is cut (a
 //   down-sampler cuts in multiples of its factor);
-// - never give a probe more than B frames at once, when the object has buffers.
+// - never give a probe more than B frames at once, when the object has buffers;
+// - change nothing on an empty block: with an empty block before each block,
+//   plain or dated, the samples are the same, and the empty block reads no
+//   input and writes no output.
 //
 // A new object of the architecture is checked by adding one line to the list.
 // With an argument, only the objects whose name contains it are checked.
@@ -93,6 +96,19 @@ struct Probe : default_dsp {
 // The host samples of the sample adapter have the other precision
 typedef std::conditional<std::is_same<FAUSTFLOAT, float>::value, double, float>::type OTHER;
 
+// mydsp_poly with MIDI-controlled voices, a note played then released at its init: the voice in
+// release is freed only when its level falls, which the probe never lets happen
+struct ReleasedNote : decorator_dsp {
+    mydsp_poly* fPoly;
+    explicit ReleasedNote(mydsp_poly* poly) : decorator_dsp(poly), fPoly(poly) {}
+    void init(int sample_rate) override
+    {
+        decorator_dsp::init(sample_rate);
+        fPoly->keyOn(0, 60, 100);
+        fPoly->keyOff(0, 60);
+    }
+};
+
 struct Entry {
     const char*                     name;
     int                             buffer;       // frames of its buffers, 0 without
@@ -118,14 +134,50 @@ double input(int chan, int frame)
     return double((x >> 9) % 2001) / 1000. - 1.;
 }
 
-// 'frames' frames through 'object', in blocks of 'block' frames: the outputs, by channel
+// An empty block, plain or dated, given buffers of kGuard frames: a computed frame would read
+// their inputs, which would change the state of a probe, and write their outputs
 template <typename HOST>
-std::vector<std::vector<HOST>> render(::dsp* object, int frames, int block, const std::string& name)
+void emptyBlock(::dsp* object, bool dated, const std::string& name)
+{
+    int ins = object->getNumInputs(), outs = object->getNumOutputs();
+    std::vector<std::vector<HOST>> in(ins, std::vector<HOST>(kGuard, HOST(0.75)));
+    std::vector<std::vector<HOST>> out(outs, std::vector<HOST>(kGuard, HOST(kSentinel)));
+    std::vector<HOST*> in_ptrs, out_ptrs;
+    for (int chan = 0; chan < ins; ++chan) in_ptrs.push_back(in[chan].data());
+    for (int chan = 0; chan < outs; ++chan) out_ptrs.push_back(out[chan].data());
+    FAUSTFLOAT** inputs  = reinterpret_cast<FAUSTFLOAT**>(in_ptrs.data());
+    FAUSTFLOAT** outputs = reinterpret_cast<FAUSTFLOAT**>(out_ptrs.data());
+    if (dated) {
+        object->compute(-1, 0, inputs, outputs);
+    } else {
+        object->compute(0, inputs, outputs);
+    }
+    for (int chan = 0; chan < ins; ++chan) {
+        if (std::count(in[chan].begin(), in[chan].end(), HOST(0.75)) != kGuard) {
+            fail(name + ": an empty block changed input " + std::to_string(chan));
+            break;
+        }
+    }
+    for (int chan = 0; chan < outs; ++chan) {
+        if (std::count(out[chan].begin(), out[chan].end(), HOST(kSentinel)) != kGuard) {
+            fail(name + ": an empty block wrote output " + std::to_string(chan));
+            break;
+        }
+    }
+}
+
+// 'frames' frames through 'object', in blocks of 'block' frames, each one after an empty block
+// when 'empties' is true: the outputs, by channel
+template <typename HOST>
+std::vector<std::vector<HOST>> render(::dsp* object, int frames, int block, const std::string& name,
+                                      bool empties = false)
 {
     int ins = object->getNumInputs(), outs = object->getNumOutputs();
     std::vector<std::vector<HOST>> result(outs, std::vector<HOST>(frames));
     for (int offset = 0; offset < frames; offset += block) {
         int count = (std::min)(block, frames - offset);
+        // Plain and dated in turn
+        if (empties) emptyBlock<HOST>(object, (offset / block) % 2 == 1, name);
         std::vector<std::vector<HOST>> in(ins, std::vector<HOST>(count));
         std::vector<std::vector<HOST>> out(outs, std::vector<HOST>(count + kGuard, HOST(kSentinel)));
         std::vector<HOST*> in_ptrs, out_ptrs;
@@ -166,23 +218,31 @@ void check(const Entry& entry)
         length = (std::max)(entry.granularity, length - length % entry.granularity);
         std::string name = std::string(entry.name) + ", blocks of " + std::to_string(length);
 
-        Trace trace, ref_trace;
+        Trace trace, ref_trace, empty_trace;
         std::unique_ptr<::dsp> object(entry.make(&trace));
         std::unique_ptr<::dsp> reference(entry.make(&ref_trace));
+        std::unique_ptr<::dsp> with_empties(entry.make(&empty_trace));
         object->init(48000);
         reference->init(48000);
+        with_empties->init(48000);
 
         auto got      = render<HOST>(object.get(), 2 * length, length, name);
         auto expected = render<HOST>(reference.get(), 2 * length, entry.granularity, name + " (reference)");
+        auto empties  = render<HOST>(with_empties.get(), 2 * length, length, name + ", after empty blocks", true);
 
-        ++gCases;
-        for (size_t chan = 0; chan < got.size(); ++chan) {
-            auto diff = std::mismatch(got[chan].begin(), got[chan].end(), expected[chan].begin());
-            if (diff.first != got[chan].end()) {
-                size_t frame = size_t(diff.first - got[chan].begin());
-                fail(name + ": channel " + std::to_string(chan) + ", frame " + std::to_string(frame) + ": " +
-                     std::to_string(double(*diff.first)) + " instead of " + std::to_string(double(*diff.second)));
-                break;
+        for (const auto* outputs : {&got, &empties}) {
+            ++gCases;
+            const char* what = (outputs == &got) ? "" : ", after empty blocks";
+            for (size_t chan = 0; chan < outputs->size(); ++chan) {
+                const auto& out  = (*outputs)[chan];
+                auto        diff = std::mismatch(out.begin(), out.end(), expected[chan].begin());
+                if (diff.first != out.end()) {
+                    size_t frame = size_t(diff.first - out.begin());
+                    fail(name + what + ": channel " + std::to_string(chan) + ", frame " + std::to_string(frame) +
+                         ": " + std::to_string(double(*diff.first)) + " instead of " +
+                         std::to_string(double(*diff.second)));
+                    break;
+                }
             }
         }
         if (entry.buffer) {
@@ -231,6 +291,8 @@ int main(int argc, char* argv[])
          [](Trace* t) {
              return new dsp_sequencer(new mydsp_poly(new Probe(2, 2, t), 2, false, true), new Probe(2, 2, t));
          }},
+        {"mydsp_poly (a note released)", 4096, 1, false,
+         [](Trace* t) { return new ReleasedNote(new mydsp_poly(new Probe(2, 2, t), 2, true, true)); }},
         {"timed_dsp", 0, 1, false, [](Trace* t) { return new timed_dsp(new Probe(2, 2, t)); }},
         {"smoothing_dsp", 0, 1, false, [](Trace* t) { return new smoothing_dsp_linear(new Probe(2, 2, t), 0.01, 4); }},
     };
