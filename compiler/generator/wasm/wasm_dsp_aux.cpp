@@ -600,7 +600,11 @@ wasm_dsp* wasm_dsp_factory::createDSPInstance()
         }
         return nullptr;
     }
-    return new wasm_dsp(this, store, memory, exports);
+    // Registered so that deleting the factory deletes its remaining instances first, as with
+    // the interpreter and LLVM: an instance uses the engine and the module of its factory
+    wasm_dsp* dsp = new wasm_dsp(this, store, memory, exports);
+    gWasmFactoryTable.addDSP(this, dsp);
+    return dsp;
 }
 
 // ---------------------------------------------------------------------
@@ -616,6 +620,8 @@ wasm_dsp::wasm_dsp(wasm_dsp_factory* factory, wasmtime_store_t* store, char* mem
 
 wasm_dsp::~wasm_dsp()
 {
+    // Only wasm_dsp_factory::createDSPInstance creates a wasm_dsp
+    wasm_dsp_factory::gWasmFactoryTable.removeDSP(static_cast<wasm_dsp_factory*>(fFactory), this);
     wasmtime_store_delete(fStore);
 }
 
@@ -912,6 +918,15 @@ LIBFAUST_API wasm_dsp* wasm_dsp_factory::createDSPInstance()
 LIBFAUST_API void wasm_dsp_factory::deleteDSPInstance(wasm_dsp* dsp)
 {
     delete dsp;
+}
+
+// An instance deleted before its factory leaves the factory's list: deleting the factory
+// would otherwise delete it a second time
+wasm_dsp::~wasm_dsp()
+{
+    if (fFactory) {
+        wasm_dsp_factory::gWasmFactoryTable.removeDSP(fFactory, this);
+    }
 }
 
 #endif

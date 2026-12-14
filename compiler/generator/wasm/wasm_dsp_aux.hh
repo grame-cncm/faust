@@ -187,7 +187,7 @@ class LIBFAUST_API wasm_dsp : public dsp {
    public:
     wasm_dsp() : fFactory(nullptr) {}
     wasm_dsp(wasm_dsp_factory* factory) : fFactory(factory) {}
-    virtual ~wasm_dsp() {}
+    virtual ~wasm_dsp();
 
     virtual int getNumInputs() { return -1; }
 

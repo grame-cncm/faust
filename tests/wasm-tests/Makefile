@@ -56,6 +56,23 @@ check-wasmtime-runtime:
 	  if [ $$code -ne 0 ]; then echo "$$c: FAIL (exit $$code)"; status=1; fi; \
 	done; exit $$status
 
+# The instances of a wasm factory, with a libfaust built with or without wasmtime:
+#   make check-wasm-instances LIBFAUST=<libfaust.a> [WASMTIME_LIB=<libwasmtime.a>]
+# A libfaust that needs other libraries (LLVM...) gets them through EXTRA_LDLIBS.
+.PHONY: check-wasm-instances
+check-wasm-instances:
+	@set -u; \
+	if [ -z "$(LIBFAUST)" ]; then \
+	  echo "usage: make check-wasm-instances LIBFAUST=<libfaust.a> [WASMTIME_LIB=<libwasmtime.a>]"; \
+	  exit 2; \
+	fi; \
+	tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+	if [ -n "$(WASMTIME_LIB)" ]; then libs="$(WASMTIME_LIB) $(WASMTIME_LDLIBS)"; else libs=""; fi; \
+	$(CXX) $(CXXFLAGS) -std=c++11 -I"$(ARCH)" wasm-instances.cpp "$(LIBFAUST)" $$libs \
+	  $(EXTRA_LDLIBS) -o "$$tmp/test" || exit 1; \
+	"$$tmp/test"; code=$$?; \
+	if [ $$code -ne 0 ]; then echo "wasm-instances: FAIL (exit $$code)"; fi; exit $$code
+
 foo.wasm:
 	faust -lang wasm foo.dsp -o foo.wasm
 	
