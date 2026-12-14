@@ -68,6 +68,26 @@ class dsp_adapter : public decorator_dsp {
         // Whether the DSP has inputs or outputs in the buffers of the adapter
         bool hasBuffers() { return fDSPInputs > fHWInputs || fDSPOutputs > fHWOutputs; }
 
+        /*
+            A block longer than the buffers of the adapter, when the DSP has any, is computed in
+            slices of at most fBufferSize frames: 'compute_slice' receives the position of the
+            slice in the block and its length, the channels of the slice being in
+            fAdaptedInputs and fAdaptedOutputs.
+        */
+        template <typename ComputeSlice>
+        void computeSlices(int count, FAUSTFLOAT** inputs, FAUSTFLOAT** outputs, ComputeSlice compute_slice)
+        {
+            if (count <= fBufferSize || !hasBuffers()) {
+                adaptBuffers(inputs, outputs);
+                compute_slice(0, count);
+                return;
+            }
+            for (int offset = 0; offset < count; offset += fBufferSize) {
+                adaptBuffers(inputs, outputs, offset);
+                compute_slice(offset, (std::min)(fBufferSize, count - offset));
+            }
+        }
+
     public:
     
         dsp_adapter(::dsp* dsp, int hw_inputs, int hw_outputs, int buffer_size, bool to_delete = true):decorator_dsp(dsp)
@@ -119,30 +139,20 @@ class dsp_adapter : public decorator_dsp {
     
         virtual void compute(double date_usec, int count, FAUSTFLOAT** inputs, FAUSTFLOAT** outputs)
         {
-            if (count <= fBufferSize || !hasBuffers()) {
-                adaptBuffers(inputs, outputs);
-                fDSP->compute(date_usec, count, fAdaptedInputs, fAdaptedOutputs);
-                return;
-            }
-            for (int offset = 0; offset < count; offset += fBufferSize) {
-                adaptBuffers(inputs, outputs, offset);
+            computeSlices(count, inputs, outputs, [this, date_usec](int offset, int slice) {
                 // Each slice is dated with its first frame; -1 (timestamps in frames) is kept
                 double date = (date_usec == -1 || offset == 0) ? date_usec : date_usec + offset * 1000000. / getSampleRate();
-                fDSP->compute(date, (std::min)(fBufferSize, count - offset), fAdaptedInputs, fAdaptedOutputs);
-            }
+                fDSP->compute(date, slice, fAdaptedInputs, fAdaptedOutputs);
+            });
         }
     
+        // Without a date: the compute of the DSP without a date is called, which a timed_dsp
+        // dates itself with the clock
         virtual void compute(int count, FAUSTFLOAT** inputs, FAUSTFLOAT** outputs)
         {
-            if (count <= fBufferSize || !hasBuffers()) {
-                adaptBuffers(inputs, outputs);
-                fDSP->compute(count, fAdaptedInputs, fAdaptedOutputs);
-                return;
-            }
-            for (int offset = 0; offset < count; offset += fBufferSize) {
-                adaptBuffers(inputs, outputs, offset);
-                fDSP->compute((std::min)(fBufferSize, count - offset), fAdaptedInputs, fAdaptedOutputs);
-            }
+            computeSlices(count, inputs, outputs, [this](int, int slice) {
+                fDSP->compute(slice, fAdaptedInputs, fAdaptedOutputs);
+            });
         }
 };
 
@@ -175,6 +185,24 @@ class dsp_sample_adapter : public decorator_dsp {
                     reinterpret_cast<REAL_EXT**>(outputs)[chan][offset + frame] = REAL_EXT(fAdaptedOutputs[chan][frame]);
                 }
             }
+        }
+
+        /*
+            One slice for a block of at most SIZE frames, an empty one included, as many as
+            needed beyond: 'compute_slice' receives the position of the slice in the block and
+            its length, and computes the DSP on the converted buffers.
+        */
+        template <typename ComputeSlice>
+        void computeSlices(int count, FAUSTFLOAT** inputs, FAUSTFLOAT** outputs, ComputeSlice compute_slice)
+        {
+            int offset = 0;
+            do {
+                const int slice = (std::min)(SIZE, count - offset);
+                adaptInputBuffers(offset, slice, inputs);
+                compute_slice(offset, slice);
+                adaptOutputsBuffers(offset, slice, outputs);
+                offset += slice;
+            } while (offset < count);
         }
     
     public:
@@ -211,33 +239,24 @@ class dsp_sample_adapter : public decorator_dsp {
     
         virtual dsp_sample_adapter* clone() { return new dsp_sample_adapter(fDSP->clone()); }
     
+        // Without a date: the compute of the DSP without a date is called, which a timed_dsp
+        // dates itself with the clock
         virtual void compute(int count, FAUSTFLOAT** inputs, FAUSTFLOAT** outputs)
         {
-            // One slice for a block of at most SIZE frames, as many as needed beyond
-            int offset = 0;
-            do {
-                const int slice = (std::min)(SIZE, count - offset);
-                adaptInputBuffers(offset, slice, inputs);
+            computeSlices(count, inputs, outputs, [this](int, int slice) {
                 // DSP base class uses FAUSTFLOAT** type, so reinterpret_cast has to be used even if the real DSP uses REAL_INT
                 fDSP->compute(slice, reinterpret_cast<FAUSTFLOAT**>(fAdaptedInputs), reinterpret_cast<FAUSTFLOAT**>(fAdaptedOutputs));
-                adaptOutputsBuffers(offset, slice, outputs);
-                offset += slice;
-            } while (offset < count);
+            });
         }
     
         virtual void compute(double date_usec, int count, FAUSTFLOAT** inputs, FAUSTFLOAT** outputs)
         {
-            int offset = 0;
-            do {
-                const int slice = (std::min)(SIZE, count - offset);
-                adaptInputBuffers(offset, slice, inputs);
+            computeSlices(count, inputs, outputs, [this, date_usec](int offset, int slice) {
                 // Each slice is dated with its first frame; -1 (timestamps in frames) is kept
                 double date = (date_usec == -1 || offset == 0) ? date_usec : date_usec + offset * 1000000. / getSampleRate();
                 // DSP base class uses FAUSTFLOAT** type, so reinterpret_cast has to be used even if the real DSP uses REAL_INT
                 fDSP->compute(date, slice, reinterpret_cast<FAUSTFLOAT**>(fAdaptedInputs), reinterpret_cast<FAUSTFLOAT**>(fAdaptedOutputs));
-                adaptOutputsBuffers(offset, slice, outputs);
-                offset += slice;
-            } while (offset < count);
+            });
         }
 };
 

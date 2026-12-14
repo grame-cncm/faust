@@ -1,7 +1,7 @@
 // The adapters must compute blocks longer than their intermediate buffers: dsp_sample_adapter,
 // dsp_adapter when the DSP has more channels than the host, and mydsp_poly, alone or followed by
 // an effect. Each case checks every sample, and that the DSP never received more frames at once
-// than the buffers of the adapter hold.
+// than the buffers of the adapter hold; a block without a date must reach the DSP without one.
 #include <algorithm>
 #include <iostream>
 #include <memory>
@@ -107,6 +107,16 @@ static void checkDates(const char* name, const Trace& trace, double date, int si
     }
 }
 
+// A block computed without a date reaches the DSP without one: a timed_dsp dates such a call
+// with its clock
+static void checkUndated(const char* name, const Trace& trace)
+{
+    ++gCases;
+    if (!trace.fDates.empty()) {
+        fail(name, "a block without a date reached the DSP with one");
+    }
+}
+
 static void checkLongest(const char* name, const Trace& trace, int size)
 {
     ++gCases;
@@ -133,6 +143,7 @@ int main()
             checkDates(name, trace, 1000., 4096);
         } else {
             adapter->compute(kCount, reinterpret_cast<FAUSTFLOAT**>(inputs), reinterpret_cast<FAUSTFLOAT**>(outputs));
+            checkUndated(name, trace);
         }
         checkSamples(name, output, input, HOST(1));
         checkLongest(name, trace, 4096);
@@ -157,6 +168,7 @@ int main()
             checkDates(name, trace, date, 4096);
         } else {
             adapter->compute(kCount, inputs, outputs);
+            checkUndated(name, trace);
         }
         checkSamples(name, output, input, FAUSTFLOAT(1));
         checkLongest(name, trace, 4096);
@@ -171,6 +183,7 @@ int main()
         adapter->compute(kCount, inputs, outputs);
         checkSamples("channel adapter, buffer size 0", output, input, FAUSTFLOAT(1));
         checkLongest("channel adapter, buffer size 0", trace, 1);
+        checkUndated("channel adapter, buffer size 0", trace);
     }
 
     // Without channels in buffers of the adapter, the block is passed whole
@@ -188,6 +201,7 @@ int main()
         if (trace.fLongest != kCount) {
             fail("channel adapter without buffers", "the block was sliced");
         }
+        checkUndated("channel adapter without buffers", trace);
     }
 
     // Polyphony, every voice always on: 2 voices of a counter, alone then followed by a counter
