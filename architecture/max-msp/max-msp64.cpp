@@ -231,9 +231,11 @@ void faust_build_mc_dsp(t_faust* x)
     delete x->m_mc_dsp;
     x->m_mc_dsp = nullptr;
     if (x->m_dsp && x->m_mc_vector_size > 0) {
-        // x->m_mc_dsp will not delete the x->m_dsp object
-        x->m_mc_dsp = new dsp_adapter(x->m_dsp, x->m_mc_inputs, x->m_Outputs,
-                                      x->m_mc_vector_size, false);
+        // x->m_mc_dsp will not delete the x->m_dsp object. The samples of Max
+        // (double) are converted around the channel adapter, whose buffers for
+        // the inputs Max does not have hold FAUSTFLOAT samples.
+        x->m_mc_dsp = createChannelAdapter<double>(x->m_dsp, x->m_mc_inputs, x->m_Outputs,
+                                                   x->m_mc_vector_size, false);
     }
 }
 #endif
@@ -299,10 +301,13 @@ void faust_allocate(t_faust* x, int nvoices)
         x->m_dsp = createSRAdapter<FAUSTFLOAT>(new mydsp(), error, DOWN_SAMPLING, UP_SAMPLING, FILTER_TYPE);
     }
 
-    // Possible sample adaptation
+    // Possible sample adaptation, around the multichannel adapter in the
+    // multichannel version (see faust_build_mc_dsp)
+#ifndef MC_VERSION
     if (sizeof(FAUSTFLOAT) == 4) {
         x->m_dsp = new dsp_sample_adapter<FAUSTFLOAT, double>(x->m_dsp);
     }
+#endif
     
     // Cache current IO counts
     x->m_Inputs = x->m_dsp->getNumInputs();

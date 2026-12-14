@@ -155,6 +155,28 @@ and read, with float samples in the DSP and double in the host; and the sample
 adapter reads the channel adapter when it is deleted. The target runs in float
 and double, with and without the `<windows.h>` macros.
 
+The channel adapter of the multichannel Max external runs with:
+
+```sh
+make -C tests/architecture-tests check-channel-adapter-chain
+```
+
+`createChannelAdapter` (`dsp-adapter.h`) puts the channel adapter next to the
+DSP and converts the samples of the host around it; `max-msp64.cpp` calls it
+with double, the samples of Max, when compiled with `MC_VERSION`. A DSP of
+2 inputs and 3 outputs computes FAUSTFLOAT samples for hosts of float and
+double samples, with fewer, as many and more channels than it has, through
+buffers of 1, 64 and 4096 frames, in blocks of 1 to 10000 frames, dated or
+not: inputs the host does not have must be zero, outputs of the host the DSP
+does not have keep their content (zero when the samples are converted), and
+every other sample exact. The DSP is kept by the adapter, as in Max, or
+deleted with it, and the target counts the DSP objects left. Run it under
+AddressSanitizer as well: below the sample adapter, the channel adapter gives
+the DSP buffers of FAUSTFLOAT samples that the sample adapter reads and writes
+as samples of the host, past their end with float in the DSP and double in
+the host. The target runs in float and double, in C++11, with and without the
+`<windows.h>` macros.
+
 The OSC audio input and output run with:
 
 ```sh

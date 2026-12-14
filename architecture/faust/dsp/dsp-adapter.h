@@ -32,6 +32,7 @@
 #include <cmath>
 #include <algorithm>
 #include <vector>
+#include <type_traits>
 #include <assert.h>
 #include <stdio.h>
 
@@ -183,14 +184,15 @@ class dsp_sample_adapter : public decorator_dsp {
     
         dsp_sample_adapter(::dsp* dsp, bool to_delete = true):decorator_dsp(dsp), fDelete(to_delete)
         {
+            // Zeroed: an output the decorated DSP does not compute (see createChannelAdapter) is zero
             fAdaptedInputs = new REAL_INT*[dsp->getNumInputs()];
             for (int i = 0; i < dsp->getNumInputs(); i++) {
-                fAdaptedInputs[i] = new REAL_INT[SIZE];
+                fAdaptedInputs[i] = new REAL_INT[SIZE]();
             }
             
             fAdaptedOutputs = new REAL_INT*[dsp->getNumOutputs()];
             for (int i = 0; i < dsp->getNumOutputs(); i++) {
-                fAdaptedOutputs[i] = new REAL_INT[SIZE];
+                fAdaptedOutputs[i] = new REAL_INT[SIZE]();
             }
         }
     
@@ -241,6 +243,26 @@ class dsp_sample_adapter : public decorator_dsp {
             } while (offset < count);
         }
 };
+
+/*
+    Adapts a DSP computing FAUSTFLOAT samples to a host with 'hw_inputs' and 'hw_outputs' channels
+    of REAL_EXT samples, in blocks of any size. The channel adapter is next to the DSP: the buffers
+    it gives the DSP for the channels the host does not have hold FAUSTFLOAT samples, as the DSP
+    expects. When REAL_EXT is another type, the samples of the host are converted around it, so
+    that these buffers are never read or written as REAL_EXT. Outputs of the host beyond those of
+    the DSP are not computed: they keep their content, or are zero when the samples are converted.
+    The DSP is deleted with the returned object when 'to_delete' is true.
+*/
+template <typename REAL_EXT>
+::dsp* createChannelAdapter(::dsp* dsp, int hw_inputs, int hw_outputs, int buffer_size, bool to_delete = true)
+{
+    ::dsp* adapter = new dsp_adapter(dsp, hw_inputs, hw_outputs, buffer_size, to_delete);
+    if (!std::is_same<REAL_EXT, FAUSTFLOAT>::value) {
+        // The sample adapter deletes the channel adapter
+        adapter = new dsp_sample_adapter<FAUSTFLOAT, REAL_EXT>(adapter);
+    }
+    return adapter;
+}
 
 // Template used to specialize double parameters expressed as NUM/DENOM
 template <int NUM, int DENOM>

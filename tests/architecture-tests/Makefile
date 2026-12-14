@@ -110,6 +110,24 @@ check-host-adapter-chain:
 	  done; \
 	done; exit $$status
 
+# createChannelAdapter (the channel adapter of the multichannel Max external), hosts of both
+# sample types, also after the min and max macros of <windows.h>
+.PHONY: check-channel-adapter-chain
+check-channel-adapter-chain:
+	@set -eu; status=0; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+	for precision in float double; do \
+	  for macros in none windows; do \
+	    if [ $$macros = windows ]; then force="-include windows-minmax.h"; else force=""; fi; \
+	    echo "Channel adapter chain (FAUSTFLOAT $$precision, min/max macros: $$macros)"; \
+	    if $(CXX) $(CXXFLAGS) -std=c++11 -ffp-contract=off -DFAUSTFLOAT=$$precision $$force \
+	         -I"$(ARCH)" channel-adapter-chain.cpp -o "$$tmp/test"; then \
+	      "$$tmp/test" || status=1; \
+	    else \
+	      echo "FAIL does not compile"; status=1; \
+	    fi; \
+	  done; \
+	done; exit $$status
+
 # dsp_sample_adapter, dsp_adapter and mydsp_poly, also after the min and max macros of <windows.h>
 .PHONY: check-adapter-long-block
 check-adapter-long-block:
