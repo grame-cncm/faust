@@ -789,7 +789,7 @@ struct mydspModuleWidget : ModuleWidget {
             vector<int> items = { 2, int(bargraphs), int(buttons), int(nentries), module->fDSP[0].getNumInputs(), module->fDSP[0].getNumOutputs() };
             sort(items.begin(), items.end(), greater<int>());
             int needed_width = mm2px(items[0] * item_width);
-            addBackground(std::max(int(RACK_GRID_WIDTH), int(needed_width)), RACK_GRID_HEIGHT);
+            addBackground((std::max)(int(RACK_GRID_WIDTH), int(needed_width)), RACK_GRID_HEIGHT);
             
             /*
             // TODO

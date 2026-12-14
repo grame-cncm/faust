@@ -575,7 +575,7 @@ class smoothing_dsp : public decorator_dsp {
                 while (offset < count && (fRemaining > 0 || fStepRemaining > 0)) {
                     if (fStepRemaining == 0) {
                         // Keep the control value for the whole step, even across compute calls.
-                        fStepRemaining = std::min(fSmoothingStep, fRemaining);
+                        fStepRemaining = (std::min)(fSmoothingStep, fRemaining);
                         fSmoother.step(fControls, fStepRemaining);
                         fRemaining -= fStepRemaining;
                         if (fRemaining == 0) {
@@ -583,7 +583,7 @@ class smoothing_dsp : public decorator_dsp {
                             fSmoother.finish(fControls);
                         }
                     }
-                    int stepSize = std::min(fStepRemaining, count - offset);
+                    int stepSize = (std::min)(fStepRemaining, count - offset);
                     setIO(fInputPtrs, fOutputPtrs, inputs, outputs, offset);
                     decorator_dsp::compute(stepSize, fInputPtrs.data(), fOutputPtrs.data());
                     offset += stepSize;

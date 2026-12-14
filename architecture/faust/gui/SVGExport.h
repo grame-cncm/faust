@@ -234,7 +234,7 @@ inline void svgKnob(std::ostream& ss, const RenderNode& n, const std::string& cl
     }
     float cx = n.fX + n.fWidth * 0.5f;
     float cy = n.fY + n.fHeight * 0.5f;
-    float r = std::min(n.fWidth, n.fHeight) * 0.5f;
+    float r = (std::min)(n.fWidth, n.fHeight) * 0.5f;
     float needle_r = r * 0.65f;
 
     ss << "<g class=\"" << merged_cls << "\" data-path=\"";

@@ -3355,7 +3355,7 @@ float VSTQtGUI::positionToParameter(int vstParam, float position)
     // would be std::clamp(v, lo, hi), whose arguments come in another order
     double value = (converter.fConverter->ui2faust(position)-minimum)/
                    (maximum-minimum);
-    return std::max(0.0, std::min(1.0, value));
+    return (std::max)(0.0, (std::min)(1.0, value));
 }
 
 float VSTQtGUI::parameterToPosition(int vstParam, float value)
@@ -3366,7 +3366,7 @@ float VSTQtGUI::parameterToPosition(int vstParam, float value)
     float maximum = effect->getMaximum(vstParam);
     uiConverter converter(scale, 0, 1, minimum, maximum);
     double position = converter.fConverter->faust2ui(minimum+value*(maximum-minimum));
-    return std::max(0.0, std::min(1.0, position));
+    return (std::max)(0.0, (std::min)(1.0, position));
 }
 
 /**

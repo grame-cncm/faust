@@ -116,7 +116,7 @@ class dsp_optimizer_real {
         {
             if (fScalOptionsTable.empty()) {
                 // Reserve rough counts to avoid reallocations
-                fScalOptionsTable.reserve(static_cast<size_t>(std::log2(std::max(2, fBufferSize))) + 2);
+                fScalOptionsTable.reserve(static_cast<size_t>(std::log2((std::max)(2, fBufferSize))) + 2);
                 // Scalar mode with exp10
                 std::vector <std::string> t0_exp10;
                 t0_exp10.push_back("-scal");
@@ -166,7 +166,7 @@ class dsp_optimizer_real {
             }
             
             if (fVecOptionsTable.empty()) {
-                fVecOptionsTable.reserve(static_cast<size_t>(std::log2(std::max(4, fBufferSize))) * 4);
+                fVecOptionsTable.reserve(static_cast<size_t>(std::log2((std::max)(4, fBufferSize))) * 4);
                 
                 // vec -lv 0
                 for (int size = 4; size <= fBufferSize; size *= 2) {

@@ -133,11 +133,11 @@ inline fixpoint_t tanfx(fixpoint_t x)
 // min/max
 inline fixpoint_t fminfx(fixpoint_t x, fixpoint_t y)
 {
-    return fixpoint_t(std::min(float(x), float(y)));
+    return fixpoint_t((std::min)(float(x), float(y)));
 }
 inline fixpoint_t fmaxfx(fixpoint_t x, fixpoint_t y)
 {
-    return fixpoint_t(std::max(float(x), float(y)));
+    return fixpoint_t((std::max)(float(x), float(y)));
 }
 */
 

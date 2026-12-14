@@ -301,7 +301,7 @@ class RemoteUI : public APIUI, public RemoteTarget {
                     }
                 }
                 std::string text;
-                int timeout = int(std::max(0.0, std::min(nextTick - now(), 50.0)));
+                int timeout = int((std::max)(0.0, (std::min)(nextTick - now(), 50.0)));
                 RemoteSocket::Result res = socket.receive(text, timeout);
                 if (res == RemoteSocket::kMessage) {
                     host.receive(text);

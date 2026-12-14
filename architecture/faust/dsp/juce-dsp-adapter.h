@@ -156,7 +156,7 @@ class FaustHostAdapter {
             prepare<FloatType>(base, hw_inputs, hw_outputs);
 
             for (int offset = 0; offset < count; offset += kMaxSlice) {
-                const int slice = std::min(kMaxSlice, count - offset);
+                const int slice = (std::min)(kMaxSlice, count - offset);
                 for (size_t chan = 0; chan < fInputs.size(); chan++) {
                     fInputs[chan] = const_cast<FloatType*>(buffer.getReadPointer(int(chan), start + offset));
                 }
@@ -167,7 +167,7 @@ class FaustHostAdapter {
                 fCompute->compute(-1, slice, (FAUSTFLOAT**)fInputs.data(), (FAUSTFLOAT**)fOutputs.data());
                 // Silence the host outputs the DSP has not written, after the DSP has read its
                 // inputs, which can share these channels
-                const int last_output = std::min(hw_outputs, buffer.getNumChannels());
+                const int last_output = (std::min)(hw_outputs, buffer.getNumChannels());
                 for (int chan = int(fOutputs.size()); chan < last_output; chan++) {
                     juce::FloatVectorOperations::clear(buffer.getWritePointer(chan, start + offset), slice);
                 }

@@ -434,7 +434,7 @@ void cmajorpatch_dsp::compute(int count, FAUSTFLOAT** inputs, FAUSTFLOAT** outpu
         if (fRenderContext.numMIDIMessagesOut > fRenderContext.maximumMIDIMessagesOut) {
         std::cerr << "MIDI output overflow\n";
      }
-        int numMessagesOut = std::min(fRenderContext.numMIDIMessagesOut, fRenderContext.maximumMIDIMessagesOut);
+        int numMessagesOut = (std::min)(fRenderContext.numMIDIMessagesOut, fRenderContext.maximumMIDIMessagesOut);
         fMIDIHander->sendMessages(reinterpret_cast<std::vector<MIDIMessage>*>(&fMIDIOutputMessages), numMessagesOut);
      }
      */

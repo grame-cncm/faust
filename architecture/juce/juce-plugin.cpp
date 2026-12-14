@@ -220,9 +220,9 @@ class FaustVoice : public juce::SynthesiserVoice, public dsp_voice {
                 return;
             }
             
-            const int outputs = std::min(fDSP->getNumOutputs(), outputBuffer.getNumChannels());
+            const int outputs = (std::min)(fDSP->getNumOutputs(), outputBuffer.getNumChannels());
             for (int offset = 0; offset < numSamples; offset += kMaxSlice) {
-                const int slice = std::min(kMaxSlice, numSamples - offset);
+                const int slice = (std::min)(kMaxSlice, numSamples - offset);
                 
                 // Play the voice
                 compute(slice, nullptr, (FAUSTFLOAT**)fBuffer->getArrayOfWritePointers());

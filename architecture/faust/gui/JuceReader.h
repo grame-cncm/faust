@@ -68,7 +68,7 @@ struct JuceReader : public SoundfileReader {
         
         // Reads the file as float samples (the reader converts from the file format), then copies
         // them in the soundfile buffers, which are double when the DSP is compiled with -double
-        const int channels = std::min(int(formatReader->numChannels), soundfile->fChannels);
+        const int channels = (std::min)(int(formatReader->numChannels), soundfile->fChannels);
         const int length = soundfile->fLength[part];
         juce::AudioBuffer<float> samples(int(formatReader->numChannels), length);
         if (formatReader->read(&samples, 0, length, 0, true, true)) {

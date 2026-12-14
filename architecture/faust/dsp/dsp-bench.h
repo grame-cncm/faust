@@ -228,7 +228,7 @@ class time_bench_real {
             sort(V.begin(), V.end());
 
             // Mean and standard deviation of 50 best values (gives relatively stable results)
-            int best = std::min(50, fCount);
+            int best = (std::min)(50, fCount);
             uint64_t meavalx = meanValue(V.begin(), V.begin() + best);
             double sd = standardDeviation(V.begin(), V.begin() + best);
             return std::make_pair(megaframespersec(bsize, meavalx), sd);

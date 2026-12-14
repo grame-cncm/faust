@@ -233,7 +233,7 @@ struct LayoutUI : public GenericUI, public PathBuilder, public MetaDataUI
         {
             float res = 0.f;
             for (const auto& it : fItems) {
-                res = std::max(res, it->getHeight());
+                res = (std::max)(res, it->getHeight());
             }
             return res;
         }
@@ -282,7 +282,7 @@ struct LayoutUI : public GenericUI, public PathBuilder, public MetaDataUI
         {
             float res = 0.f;
             for (const auto& it : fItems) {
-                res = std::max(res, it->getWidth());
+                res = (std::max)(res, it->getWidth());
             }
             return res;
         }
@@ -339,7 +339,7 @@ struct LayoutUI : public GenericUI, public PathBuilder, public MetaDataUI
         {
             float res = 0.f;
             for (const auto& it : fItems) {
-                res = std::max(res, it->getWidth());
+                res = (std::max)(res, it->getWidth());
             }
             return res;
         }
@@ -348,7 +348,7 @@ struct LayoutUI : public GenericUI, public PathBuilder, public MetaDataUI
         {
             float res = 0.f;
             for (const auto& it : fItems) {
-                res = std::max(res, it->getHeight());
+                res = (std::max)(res, it->getHeight());
             }
             return res;
         }

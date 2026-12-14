@@ -190,14 +190,14 @@ static vector<ParamEvent> createAutomation(const RangeMapUI& ui, size_t totalFra
     }
     
     size_t quarter = totalFrames / 4;
-    const size_t automateCount = std::min(paramCount, static_cast<size_t>(4));
+    const size_t automateCount = (std::min)(paramCount, static_cast<size_t>(4));
     
     for (size_t i = 0; i < automateCount; ++i) {
         RangeMapUI::Range range = ui.getRange(i);
         string path = !range.path.empty() ? range.path : ui.getParamAddress(static_cast<int>(i));
         
         auto toReal = [&](float normalized) -> FAUSTFLOAT {
-            float clamped = std::min(std::max(normalized, 0.0f), 1.0f);
+            float clamped = (std::min)((std::max)(normalized, 0.0f), 1.0f);
             if (!range.hasRange) {
                 return clamped;
             }
@@ -343,7 +343,7 @@ int main(int argc, char* argv[])
     
     cout << "Parameters discovered: " << probeUI.getParamsCount() << endl;
     if (!automation.empty()) {
-        cout << "Automating up to " << std::min(probeUI.getParamsCount(), 4) << " controls." << endl;
+        cout << "Automating up to " << (std::min)(probeUI.getParamsCount(), 4) << " controls." << endl;
     } else {
         cout << "No parameters found; running with default state." << endl;
     }

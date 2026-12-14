@@ -396,7 +396,7 @@ class FaustDynamicPlugin final : public Base {
                 std::memset(target, 0, frames * sizeof(float));
                 continue;
             }
-            const FAUSTFLOAT* source = outputs[std::min(int(c), numOutputs - 1)];
+            const FAUSTFLOAT* source = outputs[(std::min)(int(c), numOutputs - 1)];
             for (uint32_t i = 0; i < frames; ++i) {
                 target[i] = float(source[i]);
             }

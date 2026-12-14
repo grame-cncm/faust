@@ -107,7 +107,7 @@ class Interleaver
         Interleaver(int numFrames, int numInputs, int numOutputs)
         {
             fNumFrames = numFrames;
-            fNumInputs 	= std::max(numInputs, numOutputs);
+            fNumInputs 	= (std::max)(numInputs, numOutputs);
             assert(fNumInputs <= 256);
             fNumOutputs = numOutputs;
             

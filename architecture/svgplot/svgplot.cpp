@@ -242,8 +242,8 @@ class SVGPlot {
                     line.add(frame, sub_outputs[frame]);
                 
                     // check for max and min in order to create proportional axes
-                    max = std::max(max, sub_outputs[frame]);
-                    min = std::min(min, sub_outputs[frame]);
+                    max = (std::max)(max, sub_outputs[frame]);
+                    min = (std::min)(min, sub_outputs[frame]);
                      
                     sline.add(frame, sub_outputs[frame]);
                     if (fSplit) {
@@ -315,8 +315,8 @@ class SVGPlot {
                         probe_counter.displayProbe(fPlot, probe, curpos, num_probes, valuepro);
                         if (fSplit) {
                             probe_counter.displayProbe(fSplot, sprobe, curpos, num_probes, valuepro);
-                            minpro = std::min(minpro, valuepro);
-                            maxpro = std::max(maxpro, valuepro);
+                            minpro = (std::min)(minpro, valuepro);
+                            maxpro = (std::max)(maxpro, valuepro);
                         }
                     } while (nbsamples > 0);
                     

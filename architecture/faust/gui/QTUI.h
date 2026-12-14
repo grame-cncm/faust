@@ -868,7 +868,7 @@ protected:
         if (fStep > 0) {
             v = fMin + std::round((v - fMin) / fStep) * fStep;
         }
-        return FAUSTFLOAT(std::max<double>(std::min(fMin, fMax), std::min<double>(std::max(fMin, fMax), v)));
+        return FAUSTFLOAT(std::max<double>((std::min)(fMin, fMax), std::min<double>((std::max)(fMin, fMax), v)));
     }
 
 public:
@@ -882,7 +882,7 @@ public:
         if (scale == MetaDataUI::kLin && fStep > 0 && fMax > fMin) {
             fSlider->setSingleStep(std::max<int>(1, int(0.5+10000*fStep/(fMax-fMin))));
             // Qt bounds a wheel move by the page step, and a page step must reach the next step too
-            fSlider->setPageStep(std::max(fSlider->pageStep(), fSlider->singleStep()));
+            fSlider->setPageStep((std::max)(fSlider->pageStep(), fSlider->singleStep()));
         }
         fSlider->setValue(int(0.5+fConverter->faust2ui(fCur)));
         *fZone = fCur;
@@ -1246,8 +1246,8 @@ private:
     {
         // an infinite bound (FAUSTFLOAT(INFINITY) for a bound beyond FAUSTFLOAT, -INFINITY for
         // log(0)) has finite values: the conversion of log10(inf) to int is undefined
-        mlo = qMin(mlo, double(std::numeric_limits<FAUSTFLOAT>::max()));
-        mhi = qMin(mhi, double(std::numeric_limits<FAUSTFLOAT>::max()));
+        mlo = qMin(mlo, double((std::numeric_limits<FAUSTFLOAT>::max)()));
+        mhi = qMin(mhi, double((std::numeric_limits<FAUSTFLOAT>::max)()));
         if (mlo == 0) mlo = std::numeric_limits<FAUSTFLOAT>::denorm_min();
         const int digits = std::numeric_limits<FAUSTFLOAT>::digits10;
         const int elo = int(std::floor(std::log10(mlo)));

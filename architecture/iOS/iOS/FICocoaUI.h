@@ -407,7 +407,7 @@ public:
 
         if (fBoxType == kColorLayout) {
             // Hack to force full screen layout even in 'portrait' only mode
-            w = h = std::max(w, h);
+            w = h = (std::max)(w, h);
         } else {
             uiCocoaItem::setFrame(x, y, w, h);
         }

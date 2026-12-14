@@ -779,9 +779,9 @@ class RemoteHost {
             size_t size = std::max<size_t>(1, (kRelayMessageSize - 128) / 6);
             std::vector<std::string> parts;
             for (size_t start = 0; start < text.size();) {
-                size_t stop = std::min(text.size(), start + size);
+                size_t stop = (std::min)(text.size(), start + size);
                 while (stop < text.size() && (uint8_t(text[stop]) & 0xC0) == 0x80) stop--;
-                if (stop <= start) stop = std::min(text.size(), start + size);
+                if (stop <= start) stop = (std::min)(text.size(), start + size);
                 parts.push_back(text.substr(start, stop - start));
                 start = stop;
             }
@@ -991,7 +991,7 @@ class RemoteHost {
                         return;
                     }
                     if (!fresh(c, "p" + std::to_string(i), m)) return;
-                    double value = std::min(item.fMax, std::max(item.fMin, m.fValue));
+                    double value = (std::min)(item.fMax, (std::max)(item.fMin, m.fValue));
                     // The value asked for, not the one applied: if the two differ,
                     // the echo is not filtered and corrects the writer's control
                     c->fWritten[i] = std::make_pair(m.fValue, t);

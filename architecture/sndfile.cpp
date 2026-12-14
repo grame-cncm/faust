@@ -284,7 +284,7 @@ int main(int argc_aux, char* argv_aux[])
         // Process all samples
         uint64_t cur_frame = 0;
         do {
-            int nbf = std::min(int(num_samples - cur_frame), int(buffer_size));
+            int nbf = (std::min)(int(num_samples - cur_frame), int(buffer_size));
             // Update controllers
             sequenceUI.process(cur_frame, cur_frame + nbf);
             // Compute DSP

@@ -203,7 +203,7 @@ class timed_dsp : public decorator_dsp {
                 }
                      
                 // Compute audio slice, keeping it in the [0, count - offset] range (the control date may be outside the buffer)
-                slice = std::min(std::max(int(next_control.fDate), offset), count) - offset;
+                slice = (std::min)((std::max)(int(next_control.fDate), offset), count) - offset;
                 computeSlice(offset, slice, inputs, outputs);
                 offset += slice;
                
