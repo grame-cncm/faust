@@ -219,6 +219,8 @@ int main(int argc, char* argv[])
          [](Trace* t) { return new dsp_adapter(new Probe(2, 2, t), 3, 3, 4096); }},
         {"dsp_sample_adapter (host of the other precision)", 4096, 1, true,
          [](Trace* t) { return new dsp_sample_adapter<FAUSTFLOAT, OTHER>(new Probe(2, 2, t)); }},
+        {"createChannelAdapter (host 1 x 1 of the other precision, DSP 2 x 2)", 64, 1, true,
+         [](Trace* t) { return createChannelAdapter<OTHER>(new Probe(2, 2, t), 1, 1, 64); }},
         {"dsp_down_sampler x2", 4096, 2, false,
          [](Trace* t) { std::string e; return createSRAdapter<FAUSTFLOAT>(new Probe(2, 2, t), e, 2, 0, 1); }},
         {"dsp_up_sampler x4", 4096, 1, false,

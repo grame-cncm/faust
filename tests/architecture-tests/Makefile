@@ -128,6 +128,24 @@ check-channel-adapter-chain:
 	  done; \
 	done; exit $$status
 
+# The stacks the architectures build around the DSP (drivers, JUCE, Max, faustgen~), with
+# the JUCE stand-in of juce-stub, in C++17, also after the min and max macros of <windows.h>
+.PHONY: check-architecture-stacks
+check-architecture-stacks:
+	@set -eu; status=0; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+	for precision in float double; do \
+	  for macros in none windows; do \
+	    if [ $$macros = windows ]; then force="-include windows-minmax.h"; else force=""; fi; \
+	    echo "Architecture stacks (FAUSTFLOAT $$precision, min/max macros: $$macros)"; \
+	    if $(CXX) $(CXXFLAGS) -std=c++17 -ffp-contract=off -DFAUSTFLOAT=$$precision $$force \
+	         -I"$(ARCH)" -Ijuce-stub/JuceLibraryCode architecture-stacks.cpp $(TIMED_LDLIBS) -o "$$tmp/test"; then \
+	      "$$tmp/test" || status=1; \
+	    else \
+	      echo "FAIL does not compile"; status=1; \
+	    fi; \
+	  done; \
+	done; exit $$status
+
 # dsp_sample_adapter, dsp_adapter and mydsp_poly, also after the min and max macros of <windows.h>
 .PHONY: check-adapter-long-block
 check-adapter-long-block:
