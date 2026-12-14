@@ -44,6 +44,13 @@ class CPPCodeContainer : public virtual CodeContainer {
     std::ostream*   fOut;
     std::string     fSuperKlassName;
 
+    // A complete two-bus switch has no computation other than routing its inputs.
+    int fBusSelector = -1;
+    int fBusA        = 0;
+    int fBusB        = 0;
+
+    void detectBusSelect(Tree signals);
+    void generateBusSelect(int n);
     void produceMetadata(int tabs);
     void produceInit(int tabs);
 
@@ -187,14 +194,16 @@ class CPPCodeContainer : public virtual CodeContainer {
         *fOut << "#endif" << std::endl;
     }
 
-    CodeContainer*        createScalarContainer(const std::string& name, int sub_container_type);
-    static CodeContainer* createScalarContainer(const std::string& name, const std::string& super,
-                                                int numInputs, int numOutputs, std::ostream* dst,
-                                                int sub_container_type);
+    CodeContainer*           createScalarContainer(const std::string& name, int sub_container_type);
+    static CPPCodeContainer* createScalarContainer(const std::string& name,
+                                                   const std::string& super, int numInputs,
+                                                   int numOutputs, std::ostream* dst,
+                                                   int sub_container_type);
 
     static CodeContainer* createContainer(const std::string& name, const std::string& super,
                                           int numInputs, int numOutputs,
-                                          std::ostream* dst = new std::stringstream());
+                                          std::ostream* dst     = new std::stringstream(),
+                                          Tree          signals = nullptr);
 };
 
 /**

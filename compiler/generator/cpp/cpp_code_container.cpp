@@ -29,6 +29,7 @@
 #include "fir_to_fir.hh"
 #include "floats.hh"
 #include "global.hh"
+#include "signals.hh"
 
 using namespace std;
 
@@ -54,10 +55,10 @@ dsp_factory_base* CPPCodeContainer::produceFactory()
         "");
 }
 
-CodeContainer* CPPCodeContainer::createScalarContainer(const std::string& name,
-                                                       const std::string& super, int numInputs,
-                                                       int numOutputs, ostream* dst,
-                                                       int sub_container_type)
+CPPCodeContainer* CPPCodeContainer::createScalarContainer(const std::string& name,
+                                                          const std::string& super, int numInputs,
+                                                          int numOutputs, ostream* dst,
+                                                          int sub_container_type)
 {
     return new CPPScalarCodeContainer(name, super, numInputs, numOutputs, dst, sub_container_type);
 }
@@ -68,9 +69,10 @@ CodeContainer* CPPCodeContainer::createScalarContainer(const string& name, int s
 }
 
 CodeContainer* CPPCodeContainer::createContainer(const string& name, const string& super,
-                                                 int numInputs, int numOutputs, ostream* dst)
+                                                 int numInputs, int numOutputs, ostream* dst,
+                                                 Tree signals)
 {
-    CodeContainer* container;
+    CPPCodeContainer* container;
 
     if (gGlobal->gOpenCLSwitch) {
         if (gGlobal->gFunTaskSwitch) {
@@ -100,7 +102,88 @@ CodeContainer* CPPCodeContainer::createContainer(const string& name, const strin
         container = createScalarContainer(name, super, numInputs, numOutputs, dst, kInt);
     }
 
+    if (!gGlobal->gOpenCLSwitch && !gGlobal->gCUDASwitch && !gGlobal->gOpenMPSwitch &&
+        !gGlobal->gSchedulerSwitch && !gGlobal->gFunTaskSwitch && !gGlobal->gOneSample &&
+        !gGlobal->gInPlace && !gGlobal->gComputeMix && gGlobal->gFloatSize <= 2) {
+        container->detectBusSelect(signals);
+    }
     return container;
+}
+
+// ba.selectbus(N, 2, id) expands to N select2s with the same comparison. Only
+// reorder a complete bank of direct input reads. In particular, an expression
+// on either branch could have state or require the normal evaluation order.
+void CPPCodeContainer::detectBusSelect(Tree signals)
+{
+    // On narrow buses, the channel loop can cost more than unrolled code
+    // when processing just a few frames. Specialize only wide switches.
+    if (outputs() < 32 || !signals || !isList(signals)) {
+        return;
+    }
+    Tree   cond, a, b, id, limit;
+    int    op, selector, integer;
+    double real;
+    if (!isSigSelect2(hd(signals), cond, a, b) || !isSigBinOp(cond, &op, id, limit) || op != kGE ||
+        !isSigInput(id, &selector) ||
+        !((isSigInt(limit, &integer) && integer == 1) ||
+          (isSigReal(limit, &real) && real == 1.0)) ||
+        !isSigInput(a, &fBusA) || !isSigInput(b, &fBusB) || selector < 0 || selector >= inputs() ||
+        fBusA < 0 || fBusB < 0 || fBusA > inputs() - outputs() || fBusB > inputs() - outputs()) {
+        return;
+    }
+
+    for (int c = 0; c < outputs(); ++c, signals = tl(signals)) {
+        Tree test;
+        int  x, y;
+        if (!isList(signals) || !isSigSelect2(hd(signals), test, a, b) || test != cond ||
+            !isSigInput(a, &x) || !isSigInput(b, &y) || x != fBusA + c || y != fBusB + c) {
+            return;
+        }
+    }
+    fBusSelector = selector;
+}
+
+// Traverse contiguous samples and load both inputs before the conditional.
+// This gives the C++ vectorizer a value select instead of a choice of load
+// addresses. Pair channels to share the mask without keeping a wide bus live.
+void CPPCodeContainer::generateBusSelect(int n)
+{
+    const int lanes = (outputs() % 2 == 0) ? 2 : 1;
+    tab(n + 1, *fOut);
+    *fOut << genVirtual()
+          << subst("void compute(int $0, $1** RESTRICT inputs, $1** RESTRICT outputs) {",
+                   fFullCount, xfloat());
+    tab(n + 2, *fOut);
+    *fOut << "const " << xfloat() << "* selector = inputs[" << fBusSelector << "];";
+    tab(n + 2, *fOut);
+    *fOut << "for (int c = 0; c < " << outputs() << "; c += " << lanes << ") {";
+    for (int k = 0; k < lanes; ++k) {
+        tab(n + 3, *fOut);
+        *fOut << "const " << xfloat() << "* a" << k << " = inputs[c + " << fBusA + k << "];";
+        tab(n + 3, *fOut);
+        *fOut << "const " << xfloat() << "* b" << k << " = inputs[c + " << fBusB + k << "];";
+        tab(n + 3, *fOut);
+        *fOut << xfloat() << "* RESTRICT out" << k << " = outputs[c + " << k << "];";
+    }
+    tab(n + 3, *fOut);
+    *fOut << "for (int i = 0; i < " << fFullCount << "; ++i) {";
+    tab(n + 4, *fOut);
+    *fOut << "const bool takeB = static_cast<" << ifloat() << ">(selector[i]) >= 1;";
+    for (int k = 0; k < lanes; ++k) {
+        tab(n + 4, *fOut);
+        *fOut << subst("const $0 x$1 = a$1[i];", xfloat(), T(k));
+        tab(n + 4, *fOut);
+        *fOut << subst("const $0 y$1 = b$1[i];", xfloat(), T(k));
+        tab(n + 4, *fOut);
+        *fOut << subst("out$0[i] = static_cast<$1>(static_cast<$2>(takeB ? y$0 : x$0));", T(k),
+                       xfloat(), ifloat());
+    }
+    tab(n + 3, *fOut);
+    *fOut << "}";
+    tab(n + 2, *fOut);
+    *fOut << "}";
+    tab(n + 1, *fOut);
+    *fOut << "}";
 }
 
 string CPPCodeContainer::genVirtual()
@@ -802,6 +885,8 @@ void CPPCodeContainer::produceClass()
                   << subst("void compute(int $0, $1** RESTRICT inputs, $1** RESTRICT outputs) {}",
                            fFullCount, xfloat());
         }
+    } else if (fBusSelector >= 0) {
+        generateBusSelect(n);
     } else {
         // Compute
         generateCompute(n);
