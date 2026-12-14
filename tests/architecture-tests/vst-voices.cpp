@@ -167,6 +167,10 @@ int main()
         // Short blocks after a long one: the buffers stay large enough
         {"short blocks after a long one", {12000, 64, 64, 1, 511, 1025, 3000},
          {{100, 12100, 60, 127}}},
+        // Empty slices while a voice is released: a note on the first frame of a block,
+        // then a chord, two events on the same frame; the released voice keeps its tail
+        {"empty slices during a release", {4096, 4096, 8192},
+         {{0, 1000, 60, 100}, {4096, 6000, 62, 90}, {7000, 9000, 64, 80}, {7000, 9000, 67, 80}}},
     };
 
     int failed = 0;

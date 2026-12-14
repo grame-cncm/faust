@@ -775,6 +775,13 @@ void Faust::synthProcessReplacing(FAUSTFLOAT** inputs, FAUSTFLOAT** outputs,
 void Faust::compute(FAUSTFLOAT** inputs, FAUSTFLOAT** outputs,
                       VstInt32 sampleFrames)
 {
+    // Two MIDI events on the same frame, or one on the first frame, give an empty slice:
+    // it computes nothing, since measuring its silence would free every released voice
+    // and cut its tail
+    if (sampleFrames <= 0) {
+        return;
+    }
+
     // Clear the buffers
     for (int i = 0; i < m_dsp->getNumOutputs(); ++i) {
         for (int frame = 0; frame < sampleFrames; ++frame) {

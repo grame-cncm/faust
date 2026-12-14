@@ -240,7 +240,9 @@ the generated class, and with `vst-stub/audioeffectx.h` in place of the VST
 SDK. The test sends MIDI notes and host blocks of 1 to 40000 frames, longer
 than the 1024 frames of the voice buffers; every output frame must equal the
 sum of one independent voice per note, and no frame past the host buffers may
-be written. It also runs after the `<windows.h>` macros.
+be written. A note on the first frame of a block and a chord, during the
+release of another note, give empty slices between the events: the released
+voice must keep its tail. It also runs after the `<windows.h>` macros.
 
 The contract of every object that computes in blocks runs with:
 
