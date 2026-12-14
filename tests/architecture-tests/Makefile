@@ -124,6 +124,23 @@ check-osc-dsp-receive:
 	  fi; \
 	done; exit $$status
 
+# The contract of every object that computes in blocks (block-contract.cpp)
+.PHONY: check-block-contract
+check-block-contract:
+	@set -eu; status=0; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+	for precision in float double; do \
+	  for macros in none windows; do \
+	    if [ $$macros = windows ]; then force="-include windows-minmax.h"; else force=""; fi; \
+	    echo "Block contract (FAUSTFLOAT $$precision, min/max macros: $$macros)"; \
+	    if $(CXX) $(CXXFLAGS) -std=c++11 -ffp-contract=off -DFAUSTFLOAT=$$precision $$force \
+	         -I"$(ARCH)" block-contract.cpp $(TIMED_LDLIBS) -o "$$tmp/test"; then \
+	      "$$tmp/test" || status=1; \
+	    else \
+	      echo "FAIL does not compile"; status=1; \
+	    fi; \
+	  done; \
+	done; exit $$status
+
 # vst.cpp with the instrument of vst-voices-dsp.h in place of the generated class, the test
 # appended, and the VST SDK replaced by vst-stub/audioeffectx.h. VST 2 computes in float.
 .PHONY: check-vst-voices

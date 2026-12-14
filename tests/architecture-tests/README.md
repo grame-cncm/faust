@@ -158,3 +158,21 @@ SDK. The test sends MIDI notes and host blocks of 1 to 40000 frames, longer
 than the 1024 frames of the voice buffers; every output frame must equal the
 sum of one independent voice per note, and no frame past the host buffers may
 be written. It also runs after the `<windows.h>` macros.
+
+The contract of every object that computes in blocks runs with:
+
+```sh
+make -C tests/architecture-tests check-block-contract
+```
+
+`block-contract.cpp` lists the combiners, `dsp_adapter`, `dsp_sample_adapter`,
+the sample-rate adapters, `mydsp_poly` alone and followed by an effect,
+`timed_dsp` and `smoothing_dsp`, each around DSPs with a state. For blocks of
+1, B - 1, B, B + 1, 2B + 1 and 10000 frames (B being the buffer of the
+object), two blocks in a row must leave the inputs unchanged and write no
+frame past the outputs, give exactly the samples of the same frames computed
+in short blocks, and never give a DSP more than B frames at once. A new object
+is checked by adding one line to the list; `./test <name>` checks only the
+objects whose name contains `<name>`. Float and double, with and without the
+`<windows.h>` macros; run it also under AddressSanitizer
+(`CXXFLAGS="-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all"`).
