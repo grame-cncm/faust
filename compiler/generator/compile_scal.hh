@@ -186,6 +186,9 @@ class ScalarCompiler : public Compiler {
     std::unordered_map<Tree, int>                fCutPart;
     std::unordered_map<Tree, std::string>        fCutBuf;
     std::unordered_map<Tree, int>                fCutCompiledIn;  ///< an input : the loop of its first read
+    // the nodes of the loop in the order of emission : each loop in breadth-first order on its own
+    // graph, the order on which its register pressure is evaluated (empty : the schedule's order)
+    std::vector<Tree>                            fCutOrder;
     void                                         planCut(Tree Lg, const std::vector<Tree>& S);
     void cutRumReport(Tree Lg, const std::vector<Tree>& S, const std::vector<Tree>& V,
                       const std::vector<std::vector<int>>& preds, const digraph<Tree>& F);
