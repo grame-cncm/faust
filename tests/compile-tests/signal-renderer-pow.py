@@ -9,8 +9,8 @@ is real (power-nature.py) : the wrapped product converted, or its inverse.
 
 The interpreter is part of libfaust (createSignalDSPFactoryFromString) : the runner is
 linked with the static library of the same build as faust, build/lib/libfaust.a by default
-(--libfaust), and with the LLVM libraries of llvm-config (--llvm-config) when that build has
-the LLVM backend. Compared, for 15 bases and the exponents of [0, 70] (an integer power) and
+(--libfaust), and with the LLVM libraries of llvm-config (--llvm-config) when it does not
+link without them (a libfaust with the LLVM backend). Compared, for 15 bases and the exponents of [0, 70] (an integer power) and
 [-40, 70] (a real power), with the same model computed here.
 """
 
@@ -94,20 +94,31 @@ def run(command, work):
     return result
 
 
-def llvm_link_flags(faust, llvm_config):
-    """The LLVM libraries a program linked with the static libfaust needs: none when faust, and so
-    the libfaust of its build, has no LLVM backend; the shared library of llvm-config otherwise,
-    found at run time through an rpath (the static ones need system libraries that llvm-config
-    does not locate)."""
-    version = subprocess.run([str(faust), "--version"], capture_output=True, text=True).stdout
-    if "DSP to LLVM IR" not in version:
-        return []
+def link_runner(build, work, llvm_config):
+    """Links a runner with the static libfaust ('build', a command that ends with -o <runner>).
+    A libfaust built with the LLVM backend also needs the LLVM libraries, whether or not the
+    faust of the same build has that backend (LLVM_BACKEND without COMPILER): when the link
+    fails, it is done again with the shared library of llvm-config, found at run time through
+    an rpath (the static ones need system libraries that llvm-config does not locate)."""
+    first = subprocess.run([str(c) for c in build], cwd=work, capture_output=True, text=True)
+    if first.returncode == 0:
+        return True
     flags = subprocess.run([llvm_config, "--ldflags", "--libs", "--system-libs"], capture_output=True, text=True)
     libdir = subprocess.run([llvm_config, "--libdir"], capture_output=True, text=True)
-    if flags.returncode != 0 or libdir.returncode != 0:
-        print(f"{llvm_config} failed : the libfaust of {faust} has the LLVM backend and needs its libraries")
-        return None
-    return flags.stdout.split() + ["-Wl,-rpath," + libdir.stdout.strip()]
+    if flags.returncode == 0 and libdir.returncode == 0:
+        o = build.index("-o")
+        llvm = flags.stdout.split() + ["-Wl,-rpath," + libdir.stdout.strip()]
+        second = subprocess.run([str(c) for c in build[:o] + llvm + build[o:]], cwd=work,
+                                capture_output=True, text=True)
+        if second.returncode == 0:
+            return True
+        print("+", " ".join(map(str, build[:o] + llvm + build[o:])))
+        print((second.stdout + second.stderr).strip()[:2000])
+    else:
+        print(f"{llvm_config} failed : no LLVM libraries to link with")
+    print("+", " ".join(map(str, build)))
+    print((first.stdout + first.stderr).strip()[:2000])
+    return False
 
 
 def main():
@@ -117,23 +128,18 @@ def main():
     parser.add_argument("--libfaust", type=Path, default=repo / "build/lib/libfaust.a")
     parser.add_argument("--cxx", default="g++")
     parser.add_argument("--llvm-config", default="llvm-config",
-                        help="for the LLVM libraries, when the libfaust of the build has the LLVM backend")
+                        help="for the LLVM libraries, when libfaust does not link without them")
     args = parser.parse_args()
     if not args.libfaust.is_file():
         print(f"NOT A VERDICT : no {args.libfaust} (build the static library, or pass --libfaust)")
         sys.exit(2)
 
-    llvm = llvm_link_flags(args.faust.resolve(), args.llvm_config)
-    if llvm is None:
-        print("FAILED")
-        sys.exit(1)
-
     with tempfile.TemporaryDirectory(prefix="faust-signal-renderer-pow-") as temp:
         work = Path(temp)
         (work / "runner.cpp").write_text(RUNNER)
         build = [args.cxx, "-std=c++17", "-O1", "-DFAUSTFLOAT=double", "-I", repo / "architecture",
-                 "runner.cpp", args.libfaust.resolve(), *llvm, "-lpthread", "-ldl", "-o", "runner"]
-        if run(build, work).returncode:
+                 "runner.cpp", args.libfaust.resolve(), "-lpthread", "-ldl", "-o", "runner"]
+        if not link_runner(build, work, args.llvm_config):
             print("FAILED")
             sys.exit(1)
         result = run([work / "runner", DSP], work)
