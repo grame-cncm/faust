@@ -21,7 +21,8 @@ arm64, every form is fmax and fmin (fmaxnm and fminnm, this value for any operan
 3. The constant folding, done once in the normal form : max and min of -0 and +0 in both
    orders fold to +0 and -0 (read in the cpp code, which writes every output).
 4. The interpreter of the signals, when the static libfaust of the build exists (--libfaust) :
-   the same values in double precision. It evaluates the signals without the constant
+   the same values in double precision. A libfaust with the LLVM backend is linked with the
+   LLVM libraries of llvm-config (--llvm-config). It evaluates the signals without the constant
    propagation of the generators : min(a, 0) and min(0, a) keep their IEEE value, -0 for
    a = -0.
 """
@@ -285,13 +286,32 @@ def check_folding(args, work):
     return fails
 
 
+def llvm_link_flags(faust, llvm_config):
+    """The LLVM libraries a program linked with the static libfaust needs: none when faust, and so
+    the libfaust of its build, has no LLVM backend; the shared library of llvm-config otherwise,
+    found at run time through an rpath (the static ones need system libraries that llvm-config
+    does not locate)."""
+    version = subprocess.run([str(faust), "--version"], capture_output=True, text=True).stdout
+    if "DSP to LLVM IR" not in version:
+        return []
+    flags = subprocess.run([llvm_config, "--ldflags", "--libs", "--system-libs"], capture_output=True, text=True)
+    libdir = subprocess.run([llvm_config, "--libdir"], capture_output=True, text=True)
+    if flags.returncode != 0 or libdir.returncode != 0:
+        print(f"{llvm_config} failed : the libfaust of {faust} has the LLVM backend and needs its libraries")
+        return None
+    return flags.stdout.split() + ["-Wl,-rpath," + libdir.stdout.strip()]
+
+
 def check_interpreter(args, work):
     if not args.libfaust.is_file():
         print(f"skip interpreter : no {args.libfaust} (build the static library, or pass --libfaust)")
         return []
+    llvm = llvm_link_flags(args.faust, args.llvm_config)
+    if llvm is None:
+        return ["interpreter build"]
     (work / "interp.cpp").write_text(INTERP_RUNNER)
     build = [args.cxx, "-std=c++17", "-O1", "-DFAUSTFLOAT=double", "-I", args.arch, "interp.cpp",
-             args.libfaust.resolve(), "-lpthread", "-ldl", "-o", "interp"]
+             args.libfaust.resolve(), *llvm, "-lpthread", "-ldl", "-o", "interp"]
     if run(build, work).returncode:
         return ["interpreter build"]
     out = run([work / "interp", VALUES_DSP], work).stdout
@@ -310,6 +330,8 @@ def main():
     parser.add_argument("--clang", default="clang++", help="also compiled by clang, when installed")
     parser.add_argument("--clang-c", default="clang", help="the C compiler of clang, when installed")
     parser.add_argument("--arch", type=Path, default=repo / "architecture")
+    parser.add_argument("--llvm-config", default="llvm-config",
+                        help="for the LLVM libraries, when the libfaust of the build has the LLVM backend")
     args, _ = parser.parse_known_args()
     args.faust = args.faust.resolve()
     print(subprocess.run([args.faust, "--version"], capture_output=True, text=True).stdout.splitlines()[1])

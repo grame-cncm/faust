@@ -9,7 +9,8 @@ is real (power-nature.py) : the wrapped product converted, or its inverse.
 
 The interpreter is part of libfaust (createSignalDSPFactoryFromString) : the runner is
 linked with the static library of the same build as faust, build/lib/libfaust.a by default
-(--libfaust). Compared, for 15 bases and the exponents of [0, 70] (an integer power) and
+(--libfaust), and with the LLVM libraries of llvm-config (--llvm-config) when that build has
+the LLVM backend. Compared, for 15 bases and the exponents of [0, 70] (an integer power) and
 [-40, 70] (a real power), with the same model computed here.
 """
 
@@ -93,22 +94,45 @@ def run(command, work):
     return result
 
 
+def llvm_link_flags(faust, llvm_config):
+    """The LLVM libraries a program linked with the static libfaust needs: none when faust, and so
+    the libfaust of its build, has no LLVM backend; the shared library of llvm-config otherwise,
+    found at run time through an rpath (the static ones need system libraries that llvm-config
+    does not locate)."""
+    version = subprocess.run([str(faust), "--version"], capture_output=True, text=True).stdout
+    if "DSP to LLVM IR" not in version:
+        return []
+    flags = subprocess.run([llvm_config, "--ldflags", "--libs", "--system-libs"], capture_output=True, text=True)
+    libdir = subprocess.run([llvm_config, "--libdir"], capture_output=True, text=True)
+    if flags.returncode != 0 or libdir.returncode != 0:
+        print(f"{llvm_config} failed : the libfaust of {faust} has the LLVM backend and needs its libraries")
+        return None
+    return flags.stdout.split() + ["-Wl,-rpath," + libdir.stdout.strip()]
+
+
 def main():
     repo = Path(__file__).resolve().parents[2]
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--faust", type=Path, default=repo / "build/bin/faust")
     parser.add_argument("--libfaust", type=Path, default=repo / "build/lib/libfaust.a")
     parser.add_argument("--cxx", default="g++")
+    parser.add_argument("--llvm-config", default="llvm-config",
+                        help="for the LLVM libraries, when the libfaust of the build has the LLVM backend")
     args = parser.parse_args()
     if not args.libfaust.is_file():
         print(f"NOT A VERDICT : no {args.libfaust} (build the static library, or pass --libfaust)")
         sys.exit(2)
 
+    llvm = llvm_link_flags(args.faust.resolve(), args.llvm_config)
+    if llvm is None:
+        print("FAILED")
+        sys.exit(1)
+
     with tempfile.TemporaryDirectory(prefix="faust-signal-renderer-pow-") as temp:
         work = Path(temp)
         (work / "runner.cpp").write_text(RUNNER)
         build = [args.cxx, "-std=c++17", "-O1", "-DFAUSTFLOAT=double", "-I", repo / "architecture",
-                 "runner.cpp", args.libfaust.resolve(), "-lpthread", "-ldl", "-o", "runner"]
+                 "runner.cpp", args.libfaust.resolve(), *llvm, "-lpthread", "-ldl", "-o", "runner"]
         if run(build, work).returncode:
             print("FAILED")
             sys.exit(1)
