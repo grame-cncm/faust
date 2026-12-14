@@ -5117,6 +5117,77 @@ bool ScalarCompiler::cutAnywhere(Tree sig)
     return getCertifiedSigType(sig)->variability() < kSamp || isSigInput(sig, &k);
 }
 
+/**
+ * The breadth-first order of loop k of a cut (k < 0 : the whole loop) on the graph of its statements.
+ * A statement is a node the loop stores (stmt) ; any other node is an expression compiled inside the
+ * statement that reads it. A statement depends on the statements its expression reads ; a value of
+ * the other loop is read in its buffer inside the expression, and is no statement of the loop. The
+ * register pressure of the loop is the largest number of statement values live at once in that
+ * order. Returns the nodes of the loop : each statement after the nodes of its expression
+ */
+static std::vector<int> cutBreadthFirst(int n, const std::vector<std::vector<int>>& preds, const std::vector<int>& part,
+                                        const std::vector<char>& stmt, int k, int& pressure)
+{
+    auto         inLoop = [&](int v) { return k < 0 || part[v] == k; };
+    digraph<int> H;
+    // the statements a statement reads, through the nodes of its expression
+    std::vector<char> seen(n, 0);
+    for (int s = 0; s < n; s++) {
+        if (!inLoop(s) || !stmt[s]) {
+            continue;
+        }
+        H.add(s);
+        std::vector<int> work(preds[s].begin(), preds[s].end());
+        std::fill(seen.begin(), seen.end(), 0);
+        while (!work.empty()) {
+            int p = work.back();
+            work.pop_back();
+            if (!inLoop(p) || seen[p]) {
+                continue;
+            }
+            seen[p] = 1;
+            if (stmt[p]) {
+                H.add(s, p);
+            } else {
+                work.insert(work.end(), preds[p].begin(), preds[p].end());
+            }
+        }
+    }
+    schedule<int> B = bfschedule(H);
+    pressure        = squality(H, B.elements(), 8, 4).peak;
+    // each statement after the nodes of its expression, in post-order
+    std::vector<int>  order;
+    std::vector<char> done(n, 0);
+    auto              emit = [&](int s) {
+        std::vector<std::pair<int, size_t>> stack{{s, 0}};
+        done[s] = 1;
+        while (!stack.empty()) {
+            int    v = stack.back().first;
+            size_t i = stack.back().second;
+            if (i < preds[v].size()) {
+                stack.back().second++;
+                int p = preds[v][i];
+                if (inLoop(p) && !stmt[p] && !done[p]) {
+                    done[p] = 1;
+                    stack.push_back({p, 0});
+                }
+            } else {
+                order.push_back(v);
+                stack.pop_back();
+            }
+        }
+    };
+    for (int s : B.elements()) {
+        emit(s);
+    }
+    for (int v = 0; v < n; v++) {
+        if (inLoop(v) && !done[v]) {
+            emit(v);
+        }
+    }
+    return order;
+}
+
 void ScalarCompiler::cutSelect(int p)
 {
     fCutCur = p;
@@ -5185,6 +5256,8 @@ void ScalarCompiler::planCut(Tree Lg, const std::vector<Tree>& S0)
             return;
         }
     }
+    // FAUST_CUT_KEEP (an experiment) : the loops keep the order of the schedule
+    const bool keepOrder = getenv("FAUST_CUT_KEEP") != nullptr;
 
     // the classes of the nodes that share a loop
     std::vector<int> uf(n);
@@ -5314,6 +5387,33 @@ void ScalarCompiler::planCut(Tree Lg, const std::vector<Tree>& S0)
                     unite(famRep[k], famRep[j]);
                 }
             }
+        }
+    }
+    // the statements of the loop : what generateCacheCode stores (a node shared or read with a
+    // delay), a projection, an output, a node read by no other node of the loop or by several
+    std::vector<char> stmt(n, 0);
+    {
+        std::vector<int> nread(n, 0);
+        for (int v = 0; v < n; v++) {
+            std::vector<int> ps = preds[v];
+            std::sort(ps.begin(), ps.end());
+            ps.erase(std::unique(ps.begin(), ps.end()), ps.end());
+            for (int p : ps) {
+                nread[p]++;
+            }
+        }
+        for (Tree o = Lg; !isNil(o); o = tl(o)) {
+            auto j = ix.find(hd(o));
+            if (j != ix.end()) {
+                stmt[j->second] = 1;
+            }
+        }
+        for (int v = 0; v < n; v++) {
+            Tree         w;
+            int          i;
+            Occurrences* o = fOccMarkup->retrieve(V[v]);
+            stmt[v] = stmt[v] || nread[v] != 1 || isProj(V[v], &i, w) || getSharingCount(V[v], fSharingKey) > 1 ||
+                      (o != nullptr && (o->getMaxDelay() > 0 || o->hasMultiOccurrences()));
         }
     }
     // what a node reads inline, through the nodes of the sample compiled in their reader : the calls
@@ -5558,6 +5658,29 @@ void ScalarCompiler::planCut(Tree Lg, const std::vector<Tree>& S0)
     };
     int ML, ML2;
     streamsOf(nullptr, ML, ML2);
+    // the register pressure of the whole loop in breadth-first order. A loop that is not cut keeps
+    // the order of the schedule : the whole loop in breadth-first order is slower under g++ on the
+    // banks of resonators (bells, harpe). FAUST_CUT_BF_WHOLE (an experiment) emits it in
+    // breadth-first order
+    int RL = 0;
+    {
+        std::vector<int> whole = cutBreadthFirst(n, preds, std::vector<int>(n, 0), stmt, -1, RL);
+        if (!keepOrder && getenv("FAUST_CUT_BF_WHOLE") != nullptr) {
+            fCutOrder.clear();
+            for (int v : whole) {
+                fCutOrder.push_back(V[v]);
+            }
+        }
+    }
+    // the register pressures of the two loops of a cut
+    auto pressuresOf = [&](const std::vector<char>& in1, int& r1, int& r2) {
+        std::vector<int> part(n);
+        for (int v = 0; v < n; v++) {
+            part[v] = in1[comp[v]] ? 0 : 1;
+        }
+        cutBreadthFirst(n, preds, part, stmt, 0, r1);
+        cutBreadthFirst(n, preds, part, stmt, 1, r2);
+    };
     int                chosenS1 = 0, chosenS2 = 0;
     std::vector<char> chosen;  // per component, 1 : the first loop
     std::ostringstream why;
@@ -5760,10 +5883,11 @@ void ScalarCompiler::planCut(Tree Lg, const std::vector<Tree>& S0)
             }
         }
         // the cuts that satisfy every constraint : the fewest buffers, then the fewest streams in
-        // the larger loop, then the best balance. A cut must reduce the memory streams : each loop
-        // keeps at most 4/5 of the streams of the whole loop, and at most kStreams of them. Halving
-        // a loop of a hundred streams leaves two loops beyond what the prefetchers and the line fill
-        // buffers can follow, and then the cut only adds a loop
+        // the larger loop, then the best balance. A cut must reduce the memory streams or the
+        // register pressure : each loop keeps at most 4/5 of the streams of the whole loop, or at most
+        // 4/5 of its register pressure, both in breadth-first order ; and at most kStreams streams.
+        // Halving a loop of a hundred streams leaves two loops beyond what the prefetchers and the
+        // line fill buffers can follow, and then the cut only adds a loop
         const int kStreams = 48;
         int       best = -1, bestS = 0, nbal = 0;
         for (size_t j = 0; j < cands.size(); j++) {
@@ -5776,7 +5900,16 @@ void ScalarCompiler::planCut(Tree Lg, const std::vector<Tree>& S0)
             int s1, s2;
             streamsOf(&cands[j], s1, s2);
             int sm = std::max(s1, s2);
-            if (5 * sm > 4 * ML || sm > kStreams) {
+            int r1, r2;
+            pressuresOf(cands[j], r1, r2);
+            int rm = std::max(r1, r2);
+            if (getenv("FAUST_CUT_RUM") != nullptr) {
+                std::ostringstream c;
+                c << "// cut-cand " << (nbal - 1) << " bal " << int(100 * bal) << " buf " << candBuf[j] << " streams "
+                  << s1 << "/" << s2 << " of " << ML << " R " << r1 << "/" << r2 << " of " << RL;
+                fClass->addZone3(c.str());
+            }
+            if ((5 * sm > 4 * ML && 5 * rm > 4 * RL) || sm > kStreams) {
                 continue;
             }
             bool better = best < 0 || candBuf[j] < candBuf[best] || (candBuf[j] == candBuf[best] && sm < bestS) ||
@@ -5810,8 +5943,8 @@ void ScalarCompiler::planCut(Tree Lg, const std::vector<Tree>& S0)
             if (nbal == 0) {
                 fClass->addZone3(subst("// cut: none, W = $0, no cut of balance 0.4 among $1", T(int(W)), T(int(cands.size()))));
             } else {
-                fClass->addZone3(subst("// cut: none, W = $0, $1 cuts of balance 0.4 among $2, none with at most 4/5 of the $3 streams and $4 per loop",
-                                       T(int(W)), T(nbal), T(int(cands.size())), T(ML), T(kStreams)));
+                fClass->addZone3(subst("// cut: none, W = $0, $1 cuts of balance 0.4 among $2, none with at most 4/5 of the $3 streams or of the $5 registers, and $4 streams per loop",
+                                       T(int(W)), T(nbal), T(int(cands.size())), T(ML), T(kStreams), T(RL)));
             }
             return;
         }
@@ -5824,6 +5957,26 @@ void ScalarCompiler::planCut(Tree Lg, const std::vector<Tree>& S0)
     for (int v = 0; v < n; v++) {
         fCutPart[V[v]] = chosen[comp[v]] ? 0 : 1;
     }
+    // each loop in breadth-first order on its own graph
+    int R1 = 0, R2 = 0;
+    {
+        std::vector<int> part(n);
+        for (int v = 0; v < n; v++) {
+            part[v] = chosen[comp[v]] ? 0 : 1;
+        }
+        std::vector<int> o1 = cutBreadthFirst(n, preds, part, stmt, 0, R1);
+        std::vector<int> o2 = cutBreadthFirst(n, preds, part, stmt, 1, R2);
+        if (!keepOrder) {
+            fCutOrder.clear();
+            for (int v : o1) {
+                fCutOrder.push_back(V[v]);
+            }
+            for (int v : o2) {
+                fCutOrder.push_back(V[v]);
+            }
+        }
+    }
+    why << ", registers " << RL << " -> " << R1 << "/" << R2;
     int nb = 0;
     for (int u : values) {
         if (!chosen[comp[u]]) {
@@ -5843,7 +5996,7 @@ void ScalarCompiler::planCut(Tree Lg, const std::vector<Tree>& S0)
     }
     fClass->addZone3(subst("// cut: two loops, $0, $1 buffers", why.str(), T(nb)));
     if (getenv("FAUST_CUT_RUM") != nullptr) {
-        cutRumReport(Lg, S, V, preds, F);
+        cutRumReport(Lg, fCutOrder.empty() ? S : fCutOrder, V, preds, F);
     }
     fCutOn = true;
     fClass->openCutLoops();
@@ -6502,8 +6655,27 @@ void ScalarCompiler::compileMultiSignalAux(Tree L)
     }
 
     if (!loopSplitDone) {
+        // -cut : the nodes of the loop in the order of the cut, then the nodes outside the loop, in the
+        // order of the schedule (what a node of the loop reads is compiled with it)
+        std::vector<Tree> order = S.elements();
+        if (!fCutOrder.empty()) {
+            std::unordered_set<Tree> inS(S.elements().begin(), S.elements().end());
+            std::unordered_set<Tree> inLoop;
+            order.clear();
+            for (Tree s : fCutOrder) {
+                if (inS.count(s)) {
+                    order.push_back(s);
+                    inLoop.insert(s);
+                }
+            }
+            for (Tree s : S.elements()) {
+                if (!inLoop.count(s)) {
+                    order.push_back(s);
+                }
+            }
+        }
         // gGlobal->gSTEP = 0;
-        for (auto& s : S.elements()) {
+        for (auto& s : order) {
             if (isNil(s)) {
                 std::cerr << "NOT SUPPOSED TO HAPPEN: We have a Nil in the schedule !"
                           << std::endl;
