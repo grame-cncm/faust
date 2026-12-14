@@ -1,4 +1,4 @@
-% man(1) Version 2.96.1 (07-December-2026) | Faust man page
+% man(1) Version 2.97.0 (14-December-2026) | Faust man page
 
 NAME
 ====
@@ -203,6 +203,8 @@ Code generation options:
   **-noshs**      **--no-share-sums**             keep the dense sums of the normal form (by default they are factored by coefficient and their common sub-sums shared).
 
   **-noxw**       **--no-exact-weights**          keep the products (1 + w) * y of the normal form (by default, a small w is written w * y + y, read exactly).
+
+  **-nosip**      **--no-scale-in-power**         keep the products 2^(j*k) * pow(t, k) of the normal form (by default, at the sample rate, written pow(2^j * t, k), exactly).
 
   **-noin**       **--no-integer-narrowing**      keep the conversions to int of the reals computed from integers (by default, int(min(x, float(n))) is written min(int(x), n), exactly).
 
