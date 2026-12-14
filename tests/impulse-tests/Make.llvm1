@@ -68,6 +68,11 @@ ir/$(outdir):
 filesCompare:
 	$(MAKE) filesCompare
 
+# dynamic-faust, linked with the libfaust of the build tree (LLVM backend), and rebuilt when it changes.
+# LIB and INC are given: the Makefile of tools/benchmark would otherwise take the installed faust on Linux
+../../tools/benchmark/dynamic-faust: ../../tools/benchmark/dynamic-faust.cpp $(LIB)
+	$(MAKE) -C ../../tools/benchmark dynamic-faust LIB=$(abspath $(dir $(LIB))) INC=$(abspath ../../architecture)
+
 #########################################################################
 # precision issues 
 
@@ -85,5 +90,5 @@ ir/$(outdir)/% : ir/$(outdir)/%.$(ext)
 ir/$(outdir)/control.cpp : dsp/control.dsp | ir/$(outdir)
 	$(FAUST) -lang ocpp -double -i -A ../../architecture -a archs/$(arch) $< -o $@
 
-ir/$(outdir)/%.$(ext) : dsp/%.dsp | ir/$(outdir)
+ir/$(outdir)/%.$(ext) : dsp/%.dsp | ir/$(outdir) $(DYNFAUST)
 	$(DYNFAUST) $(FAUSTOPTIONS) $< -o $@
