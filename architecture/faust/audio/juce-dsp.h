@@ -25,6 +25,10 @@
 #ifndef __juce_dsp__
 #define __juce_dsp__
 
+#ifndef _WIN32
+#include <alloca.h>
+#endif
+
 #include "../JuceLibraryCode/JuceHeader.h"
 
 #include "faust/audio/audio.h"

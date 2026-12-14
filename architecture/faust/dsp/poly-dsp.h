@@ -25,6 +25,9 @@ architecture section is not modified.
 #ifndef __poly_dsp__
 #define __poly_dsp__
 
+#ifndef _WIN32
+#include <alloca.h>
+#endif
 #include <stdio.h>
 #include <string>
 #include <cmath>
