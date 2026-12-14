@@ -34,7 +34,7 @@ wasm-test2: wasm-test.cpp
 # The headers come from this checkout (ARCH). Each case runs in its own process, so that an abort
 # in one does not hide the others.
 ARCH ?= ../../architecture
-WASMTIME_CASES := long-block external-memory double not-wasm no-compute trap
+WASMTIME_CASES := long-block external-memory double not-wasm no-compute trap math-imports
 ifeq ($(shell uname -s),Darwin)
 WASMTIME_LDLIBS ?= -framework CoreFoundation -framework Security
 else

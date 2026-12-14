@@ -187,6 +187,14 @@ static wasm_functype_t* fn_2_1(wasm_valkind_t p0, wasm_valkind_t p1, wasm_valkin
         return nullptr;                                                                        \
     }
 
+#define PREDICATE_CB(NAME, FN, VKIND)                                                          \
+    static wasm_trap_t* NAME##_cb(void*, wasmtime_caller_t*, wasmtime_val_raw_t* vals, size_t) \
+    {                                                                                          \
+        int32_t res = (VKIND == WASM_F32) ? FN(vals[0].f32) : FN(vals[0].f64);                 \
+        vals[0].i32 = res;                                                                     \
+        return nullptr;                                                                        \
+    }
+
 #else
 
 #define UNARY_CB(NAME, FN, VKIND)                                                                \
@@ -210,6 +218,15 @@ static wasm_functype_t* fn_2_1(wasm_valkind_t p0, wasm_valkind_t p1, wasm_valkin
             res[0].of.f32 = FN(args[0].of.f32, args[1].of.f32);                                  \
         else                                                                                     \
             res[0].of.f64 = FN(args[0].of.f64, args[1].of.f64);                                  \
+        return nullptr;                                                                          \
+    }
+
+#define PREDICATE_CB(NAME, FN, VKIND)                                                            \
+    static wasm_trap_t* NAME##_cb(void*, wasmtime_caller_t*, const wasmtime_val_t* args, size_t, \
+                                  wasmtime_val_t* res, size_t)                                   \
+    {                                                                                            \
+        res[0].kind   = WASM_I32;                                                                \
+        res[0].of.i32 = (VKIND == WASM_F32) ? FN(args[0].of.f32) : FN(args[0].of.f64);           \
         return nullptr;                                                                          \
     }
 
@@ -258,6 +275,25 @@ BINARY_CB(_atan2, std::atan2, WASM_F64)
 BINARY_CB(_fmod, std::fmod, WASM_F64)
 BINARY_CB(_pow, std::pow, WASM_F64)
 BINARY_CB(_remainder, std::remainder, WASM_F64)
+
+// copysign, isnan and isinf, as imported by the modules of the maths.lib functions
+BINARY_CB(_copysignf, ::copysignf, WASM_F32)
+BINARY_CB(_copysign, std::copysign, WASM_F64)
+
+static int32_t isNaN(double x)
+{
+    return std::isnan(x) ? 1 : 0;
+}
+
+static int32_t isInf(double x)
+{
+    return std::isinf(x) ? 1 : 0;
+}
+
+PREDICATE_CB(_isnanf, isNaN, WASM_F32)
+PREDICATE_CB(_isinff, isInf, WASM_F32)
+PREDICATE_CB(_isnan, isNaN, WASM_F64)
+PREDICATE_CB(_isinf, isInf, WASM_F64)
 
 // abs(int)
 #if FAUST_WASMTIME_RAW_MATH
@@ -459,6 +495,8 @@ string wasm_dsp_factory::registerMathFuns(wasmtime_linker_t* linker)
 #define REG_BIN(name, kind) \
     error =                 \
         (error.empty()) ? define_func(linker, #name, fn_2_1(kind, kind, kind), name##_cb) : error
+#define REG_PRED(name, kind) \
+    error = (error.empty()) ? define_func(linker, #name, fn_1_1(kind, WASM_I32), name##_cb) : error
 
     // Float
     REG_UN(_sinf, WASM_F32);
@@ -482,6 +520,10 @@ string wasm_dsp_factory::registerMathFuns(wasmtime_linker_t* linker)
     REG_BIN(_fmodf, WASM_F32);
     REG_BIN(_powf, WASM_F32);
     REG_BIN(_remainderf, WASM_F32);
+    REG_BIN(_copysignf, WASM_F32);
+
+    REG_PRED(_isnanf, WASM_F32);
+    REG_PRED(_isinff, WASM_F32);
 
     // Double
     REG_UN(_sin, WASM_F64);
@@ -505,9 +547,14 @@ string wasm_dsp_factory::registerMathFuns(wasmtime_linker_t* linker)
     REG_BIN(_fmod, WASM_F64);
     REG_BIN(_pow, WASM_F64);
     REG_BIN(_remainder, WASM_F64);
+    REG_BIN(_copysign, WASM_F64);
+
+    REG_PRED(_isnan, WASM_F64);
+    REG_PRED(_isinf, WASM_F64);
 
 #undef REG_UN
 #undef REG_BIN
+#undef REG_PRED
 
     return error;
 }

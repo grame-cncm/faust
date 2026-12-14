@@ -23,8 +23,10 @@
 // an abort in one does not hide the others.
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -300,6 +302,50 @@ static void doublePrecision()
     check(contains(error, "double precision"), "message: " + error);
 }
 
+// copysign, isnan and isinf, as maths.lib declares them: the module imports them from the host
+static const char* kMathCode =
+    "copysign = ffunction(float copysignf|copysign|copysignl (float, float), <math.h>, \"\");\n"
+    "isnan = ffunction(int isnanf|isnan|isnanl (float), <math.h>, \"\");\n"
+    "isinf = ffunction(int isinff|isinf|isinfl (float), <math.h>, \"\");\n"
+    "process = _ <: copysign(_, -1.0), isnan, isinf;";
+
+static void mathImports()
+{
+    std::string       error;
+    wasm_dsp_factory* factory =
+        createWasmDSPFactoryFromString("math", kMathCode, 0, nullptr, error, true);
+    check(factory != nullptr, "a factory: " + error);
+    if (factory) {
+        dsp* instance = factory->createDSPInstance();
+        instance->init(48000);
+        const float inf     = std::numeric_limits<float>::infinity();
+        const float nan     = std::numeric_limits<float>::quiet_NaN();
+        float       in[6]   = {1.5f, -2.f, 0.f, nan, inf, -inf};
+        float       out[3][6];
+        float*      inputs[]  = {in};
+        float*      outputs[] = {out[0], out[1], out[2]};
+        instance->compute(6, inputs, outputs);
+        for (int i = 0; i < 6; i++) {
+            bool sign  = std::signbit(out[0][i]) && (std::isnan(in[i]) ? std::isnan(out[0][i])
+                                                                       : out[0][i] == -std::fabs(in[i]));
+            bool isnan = out[1][i] == (std::isnan(in[i]) ? 1.f : 0.f);
+            bool isinf = out[2][i] == (std::isinf(in[i]) ? 1.f : 0.f);
+            check(sign && isnan && isinf, "frame " + std::to_string(i) + ": copysign " +
+                                              std::to_string(out[0][i]) + ", isnan " +
+                                              std::to_string(out[1][i]) + ", isinf " +
+                                              std::to_string(out[2][i]));
+        }
+        delete instance;
+        deleteWasmDSPFactory(factory);
+    }
+
+    // The double versions are linked too: the module is then refused only for its precision
+    const char* argv[] = {"-double"};
+    factory = createWasmDSPFactoryFromString("math-double", kMathCode, 1, argv, error, true);
+    check(factory == nullptr && contains(error, "double precision"),
+          "-double refused for its precision only: " + error);
+}
+
 // No factory, and a message: the bytes are not a wasm module
 static void notWasm()
 {
@@ -380,7 +426,8 @@ int main(int argc, const char* argv[])
         void (*run)();
     } cases[]        = {{"long-block", longBlock},   {"external-memory", externalMemory},
                         {"double", doublePrecision}, {"not-wasm", notWasm},
-                        {"no-compute", noCompute},   {"trap", trap}};
+                        {"no-compute", noCompute},   {"trap", trap},
+                        {"math-imports", mathImports}};
     std::string name = (argc > 1) ? argv[1] : "";
     for (const auto& c : cases) {
         if (name == c.name) {
