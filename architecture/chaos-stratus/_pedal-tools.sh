@@ -16,6 +16,9 @@ setEnv() {
     STRATUS_USER=${STRATUS_USER:-root}
     STRATUS_UPDATE_USER=${STRATUS_UPDATE_USER:-1000}
     STRATUS_UPDATE_GROUP=${STRATUS_UPDATE_GROUP:-1000}
+    # The Stratus (Cortex-A8, armv7) keeps -ffast-math, unlike faustoptflags:
+    # without it, GCC does not vectorize floating-point loops with NEON, whose
+    # arithmetic flushes denormals.
     STRATUS_GCC_FLAGS="-fPIC -shared -O3 -march=armv7-a -mtune=cortex-a8 -mfloat-abi=hard -mfpu=neon -ftree-vectorize -ffast-math"
 
     #-------------------------------------------------------------------
