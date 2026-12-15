@@ -98,9 +98,10 @@ class Klass {
     std::list<std::string> fZone4Code;   ///< code after all loops
 
     Loop*           fTopLoop;       ///< active loops currently open
-    // -cut (LA-COUPE-DANS-LE-SCALAIRE) : the two per-sample loops of a chunk ; fTopLoop is the
-    // one being written. The second replays IOTA from its value before the first (fCutIota)
-    Loop* fCutLoops[2] = {nullptr, nullptr};
+    // -cut (LA-COUPE-DANS-LE-SCALAIRE) : the per-sample loops of a chunk, two or more ; fTopLoop
+    // is the one being written. Each loop after the first replays IOTA from its value before the
+    // first (fCutIota)
+    std::vector<Loop*> fCutLoops;
     bool  fCutIota     = false;
     std::vector<std::pair<std::string, std::string>> fCutConeReads;
     property<Loop*> fLoopProperty;  ///< loops used to compute some signals
@@ -159,19 +160,31 @@ class Klass {
     }  ///< Returns the name of the class
 
     Loop* topLoop() { return fTopLoop; }
-    // -cut : open the second loop, then select the loop the statements go to
-    void openCutLoops()
+    // -cut : open the loops after the first, then select the loop the statements go to
+    void openCutLoops(int nloops = 2)
     {
-        fCutLoops[0] = fTopLoop;
-        fCutLoops[1] = new Loop(0, "count");
-        fBlockBound  = true;  // the loops exchange values through buffers of one chunk
+        fCutLoops.assign(1, fTopLoop);
+        for (int k = 1; k < nloops; k++) {
+            fCutLoops.push_back(new Loop(0, "count"));
+        }
+        fBlockBound = true;  // the loops exchange values through buffers of one chunk
     }
-    bool hasCutLoops() const { return fCutLoops[1] != nullptr; }
+    bool hasCutLoops() const { return fCutLoops.size() >= 2; }
+    int  cutLoopCount() const { return int(fCutLoops.size()); }
     void selectCutLoop(int p) { fTopLoop = fCutLoops[p]; }
-    int  selectedCutLoop() const { return fTopLoop == fCutLoops[1] ? 1 : 0; }
+    int  selectedCutLoop() const
+    {
+        for (size_t k = 0; k < fCutLoops.size(); k++) {
+            if (fTopLoop == fCutLoops[k]) {
+                return int(k);
+            }
+        }
+        return 0;
+    }
     void setCutIota() { fCutIota = true; }
-    // -cut : a value of the first loop stored for the second, in the loop even in the cone mode
-    void addCutStore(const Statement& stmt) { fCutLoops[0]->addExecCode(stmt); }
+    // -cut : a value stored for a later loop, in the selected loop (where the value is computed)
+    // even in the cone mode
+    void addCutStore(const Statement& stmt) { fTopLoop->addExecCode(stmt); }
     // the buffers of the cone of the settled regime, with the temporary each one copies
     void addCutConeRead(const std::string& buf, const std::string& temp) { fCutConeReads.push_back({buf, temp}); }
 
