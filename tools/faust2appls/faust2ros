@@ -177,7 +177,7 @@ else
         echo -e "cmake_minimum_required(VERSION 2.8.3)
 project($name)
 
-SET(CMAKE_CXX_FLAGS \"${CMAKE_CXX_FLAGS} -O3 -mfpmath=sse -msse -msse2 -msse3 -ffast-math\")
+SET(CMAKE_CXX_FLAGS \"${CMAKE_CXX_FLAGS} -O3 -mfpmath=sse -msse -msse2 -msse3 -fno-math-errno -fno-trapping-math -ffp-contract=fast\")
 
 include_directories(\${catkin_INCLUDE_DIRS})
 

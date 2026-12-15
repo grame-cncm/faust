@@ -84,10 +84,11 @@ def faustoptflags():
     machine = platform.machine()
     envDict = {}
 
-    # Compilation flags for gcc and icc
+    # Compilation flags for gcc and icc, as in faustoptflags: no -ffast-math,
+    # whose rewritings may invalidate the checks of the Faust compiler
     if machine == 'arm6vl':
         # Raspberry Pi
-        envDict["MYGCCFLAGS"] = "-std=c++17 -O3 -march=armv6zk -mcpu=arm1176jzf-s -mtune=arm1176jzf-s -mfpu=vfp -mfloat-abi=hard -ffast-math -ftree-vectorize"
+        envDict["MYGCCFLAGS"] = "-std=c++17 -O3 -march=armv6zk -mcpu=arm1176jzf-s -mtune=arm1176jzf-s -mfpu=vfp -mfloat-abi=hard -fno-math-errno -fno-trapping-math -ffp-contract=fast -ftree-vectorize"
 
     # MacOS
     elif systemType == 'Darwin':
@@ -98,14 +99,14 @@ def faustoptflags():
 
         if machine == 'arm64':
             # Silicon MX
-            envDict["MYGCCFLAGS"] = "-std=c++17 -O3 -ffast-math"
+            envDict["MYGCCFLAGS"] = "-std=c++17 -O3 -fno-math-errno -fno-trapping-math -ffp-contract=fast"
         else:
-            envDict["MYGCCFLAGS"] = "-std=c++17 -O3 -ffast-math -march=native"
+            envDict["MYGCCFLAGS"] = "-std=c++17 -O3 -fno-math-errno -fno-trapping-math -ffp-contract=fast -march=native"
 
-        envDict["MYGCCFLAGSGENERIC"]="-std=c++17 -O3 -ffast-math"
+        envDict["MYGCCFLAGSGENERIC"]="-std=c++17 -O3 -fno-math-errno -fno-trapping-math -ffp-contract=fast"
     else:
-        envDict["MYGCCFLAGS"] = "-std=c++17 -O3 -ffast-math -march=native"
-        envDict["MYGCCFLAGSGENERIC"] = "-std=c++17 -O3 -ffast-math"
+        envDict["MYGCCFLAGS"] = "-std=c++17 -O3 -fno-math-errno -fno-trapping-math -ffp-contract=fast -march=native"
+        envDict["MYGCCFLAGSGENERIC"] = "-std=c++17 -O3 -fno-math-errno -fno-trapping-math -ffp-contract=fast"
 
     envDict["MYICCFLAGS"]="-std=c++17 -O3 -xHost -ftz -fno-alias -fp-model fast=2"
 

@@ -13,20 +13,28 @@
 #-------------------------------------------------------------------
 # Default compilation flags for gcc and icc :
 #
+# The generated code is compiled without -ffast-math. The checks of the
+# Faust compiler on delays and table indices are proven under IEEE 754
+# arithmetic, and -ffast-math may reassociate a computation or remove a
+# test they rely on. The flags below keep these proofs valid: no errno
+# for the math functions, no floating-point traps, fused multiply-add.
+# Denormals are flushed to zero by the architectures (AVOIDDENORMALS in
+# the audio callback).
+#
 if [ "$(uname -m)" = armv6l ]; then        # for Raspberry PI
-    MYGCCFLAGS="-std=c++14 -O3 -march=armv6zk -mcpu=arm1176jzf-s -mtune=arm1176jzf-s -mfpu=vfp -mfloat-abi=hard -ffast-math -ftree-vectorize"
+    MYGCCFLAGS="-std=c++14 -O3 -march=armv6zk -mcpu=arm1176jzf-s -mtune=arm1176jzf-s -mfpu=vfp -mfloat-abi=hard -fno-math-errno -fno-trapping-math -ffp-contract=fast -ftree-vectorize"
 elif [ "$(uname -s)" = Darwin ]; then      # for macOS
     if [[ $(sysctl -n machdep.cpu.brand_string) =~ "Apple" ]]; then
         # Silicon MX
-        MYGCCFLAGS="-std=c++14 -O3 -ffast-math"
+        MYGCCFLAGS="-std=c++14 -O3 -fno-math-errno -fno-trapping-math -ffp-contract=fast"
     else
         # Intel
-        MYGCCFLAGS="-std=c++14 -O3 -ffast-math -march=native"
+        MYGCCFLAGS="-std=c++14 -O3 -fno-math-errno -fno-trapping-math -ffp-contract=fast -march=native"
     fi
-    MYGCCFLAGSGENERIC="-std=c++14 -O3 -ffast-math"
+    MYGCCFLAGSGENERIC="-std=c++14 -O3 -fno-math-errno -fno-trapping-math -ffp-contract=fast"
 else                                        # for Linux (Intel)
-    MYGCCFLAGS="-std=c++14 -O3 -ffast-math -march=native"
-    MYGCCFLAGSGENERIC="-std=c++14 -O3 -ffast-math"
+    MYGCCFLAGS="-std=c++14 -O3 -fno-math-errno -fno-trapping-math -ffp-contract=fast -march=native"
+    MYGCCFLAGSGENERIC="-std=c++14 -O3 -fno-math-errno -fno-trapping-math -ffp-contract=fast"
 fi
 
 # For Linux (intel) with icc

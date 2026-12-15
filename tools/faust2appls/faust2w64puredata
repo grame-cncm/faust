@@ -28,7 +28,7 @@ fi
 #-------------------------------------------------------------------
 # Compiler settings
 
-CXXFLAGS="-std=c++11 -O3 -mfpmath=sse -msse -ffast-math -Wl,--enable-auto-import"
+CXXFLAGS="-std=c++11 -O3 -mfpmath=sse -msse -fno-math-errno -fno-trapping-math -ffp-contract=fast -Wl,--enable-auto-import"
 
 LIB="-I${PDW64INCLUDEDIR} -shared ${PDW64BINDIR}/pd.dll"
 EXT="~.dll"
