@@ -553,6 +553,7 @@ void global::reset()
     gReassoc        = false;
     gCut            = false;
     gCutMin         = 200;
+    gCutLoops       = 4;
     gCutExport      = "";
     gCutFile        = "";
     gRingPreload    = false;
@@ -1227,6 +1228,7 @@ void global::printCompilationOptions(stringstream& dst, bool backend)
     scoped(SO::kReassoc);
     if (scoped(SO::kCut)) {
         dst << "-cut-min " << gCutMin << " ";
+        dst << "-cut-loops " << gCutLoops << " ";
         if (gVecSizeSet && !gVectorSwitch) {
             dst << "-vs " << gVecSize << " ";
         }
@@ -2393,6 +2395,13 @@ bool global::processCmdline(int argc, const char* argv[])
             gCutMin = std::atoi(argv[i + 1]);
             i += 2;
 
+        } else if (isCmd(argv[i], "-cut-loops", "--scalar-cut-loops") && (i + 1 < argc)) {
+            gCutLoops = std::atoi(argv[i + 1]);
+            if (gCutLoops < 2) {
+                throw faustexception("ERROR : -cut-loops needs at least 2 loops\n");
+            }
+            i += 2;
+
         } else if (isCmd(argv[i], "-cut-export", "--scalar-cut-export") && (i + 1 < argc)) {
             gCutExport = argv[i + 1];
             i += 2;
@@ -3213,12 +3222,16 @@ string global::printHelp()
             "nested deeper than n into named temporaries."
          << endl;
     sstr << tab
-         << "-cut        --scalar-cut                (ocpp) the scalar loop cut in two loops per chunk, "
+         << "-cut        --scalar-cut                (ocpp) the scalar loop cut in several loops per chunk, "
             "where a minimum cut finds a balanced cut that stores few values."
          << endl;
     sstr << tab
          << "-cut-min <W> --scalar-cut-min <W>       (ocpp) no cut below W operations per sample "
-            "(default 200)."
+            "(default 200), and no loop of a cut is cut again below W."
+         << endl;
+    sstr << tab
+         << "-cut-loops <N> --scalar-cut-loops <N>   (ocpp) at most N loops per chunk, a loop of the cut "
+            "cut again by the same search (default 4 ; 2 : a single cut)."
          << endl;
     sstr << tab
          << "-cut-export <prefix> --scalar-cut-export <prefix> (ocpp) the graph of the cut in "

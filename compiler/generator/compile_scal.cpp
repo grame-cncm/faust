@@ -5692,6 +5692,363 @@ void ScalarCompiler::planCut(Tree Lg, const std::vector<Tree>& S0)
     int                chosenS1 = 0, chosenS2 = 0;
     std::vector<char> chosen;  // per component, 1 : the first loop
     std::ostringstream why;
+    // the search of the cut of one loop, the components inS : the same search for the whole loop
+    // and for a loop of a cut (-cut-loops). A value of the loop read by a later loop has its buffer
+    // already, the cut does not count it ; the buffers the loop already reads or writes count among
+    // its streams. Returns false and the reason when no cut is admitted
+    auto bisect = [&](const std::vector<char>& inS, const std::vector<char>& forced, const std::vector<int>& loopOfC,
+                      int loopIdx, bool top, std::vector<char>& result, long& resW1, int& resS1, int& resS2,
+                      int& resML, std::string& msg) -> bool {
+        long WS = 0;
+        int  mS = 0;
+        for (int c = 0; c < m; c++) {
+            if (inS[c]) {
+                WS += cw[c];
+                mS++;
+            }
+        }
+        if (mS < 2) {
+            msg = subst("// cut: none, W = $0 in one component", T(int(WS)));
+            return false;
+        }
+        // the values of the loop, with their readers in the loop
+        std::vector<int>              valS;
+        std::vector<std::vector<int>> readS;
+        for (int u : values) {
+            if (!inS[comp[u]]) {
+                continue;
+            }
+            bool             outside = false;
+            std::vector<int> rs;
+            for (int d : readers[u]) {
+                if (inS[d]) {
+                    rs.push_back(d);
+                } else {
+                    outside = true;
+                }
+            }
+            if (!outside && !rs.empty()) {
+                valS.push_back(u);
+                readS.push_back(rs);
+            }
+        }
+        // the buffers the loop already writes or reads, one stream each
+        std::vector<std::vector<std::pair<long, long>>> oldKeys(n);
+        if (!top) {
+            for (int v = 0; v < n; v++) {
+                if (!inS[comp[v]]) {
+                    continue;
+                }
+                if (!isNum(V[v])) {
+                    for (int d : readers[v]) {
+                        if (!inS[d]) {
+                            oldKeys[v].push_back({-5000L - v, 0});
+                            break;
+                        }
+                    }
+                }
+                for (int p : preds[v]) {
+                    if (!isNum(V[p]) && loopOfC[comp[p]] < loopIdx) {
+                        oldKeys[v].push_back({-5000L - p, 0});
+                    }
+                }
+            }
+        }
+        auto buffersS = [&](const std::vector<char>& in1) {
+            int b = 0;
+            for (size_t j = 0; j < valS.size(); j++) {
+                if (in1[comp[valS[j]]]) {
+                    for (int d : readS[j]) {
+                        if (!in1[d]) {
+                            b++;
+                            break;
+                        }
+                    }
+                }
+            }
+            return b;
+        };
+        auto streamsS = [&](const std::vector<char>* in1, int& s1, int& s2) {
+            std::set<std::pair<long, long>> a, b;
+            for (int v = 0; v < n; v++) {
+                if (!inS[comp[v]]) {
+                    continue;
+                }
+                auto& d = (in1 == nullptr || (*in1)[comp[v]]) ? a : b;
+                d.insert(skeys[v].begin(), skeys[v].end());
+                d.insert(oldKeys[v].begin(), oldKeys[v].end());
+            }
+            int nbuf = (in1 == nullptr) ? 0 : buffersS(*in1);
+            s1       = int(a.size()) + nbuf;
+            s2       = int(b.size()) + nbuf;
+        };
+        int MLS, MLS2;
+        streamsS(nullptr, MLS, MLS2);
+        resML = MLS;
+        // the weighted topological orders of the components
+        std::vector<int> order, indeg(m, 0);
+        for (int c = 0; c < m; c++) {
+            if (inS[c]) {
+                for (int p : cpred[c]) {
+                    indeg[c] += inS[p] ? 1 : 0;
+                }
+            }
+        }
+        std::vector<int> ready;
+        for (int c = 0; c < m; c++) {
+            if (inS[c] && indeg[c] == 0) {
+                ready.push_back(c);
+            }
+        }
+        while (!ready.empty()) {
+            int c = ready.back();
+            ready.pop_back();
+            order.push_back(c);
+            for (int s : csucc[c]) {
+                if (inS[s] && --indeg[s] == 0) {
+                    ready.push_back(s);
+                }
+            }
+        }
+        faustassert(int(order.size()) == mS);
+        std::vector<int> asap(m, 0), alap(m, 0);
+        for (int c : order) {
+            for (int p : cpred[c]) {
+                if (inS[p]) {
+                    asap[c] = std::max(asap[c], asap[p] + 1);
+                }
+            }
+        }
+        int top0 = 0;
+        for (int c = 0; c < m; c++) {
+            if (inS[c]) {
+                top0 = std::max(top0, asap[c]);
+            }
+        }
+        for (int c = 0; c < m; c++) {
+            alap[c] = top0;
+        }
+        for (auto it = order.rbegin(); it != order.rend(); ++it) {
+            for (int s : csucc[*it]) {
+                if (inS[s]) {
+                    alap[*it] = std::min(alap[*it], alap[s] - 1);
+                }
+            }
+        }
+        auto byLevel = [&](const std::vector<int>& lev) {
+            std::vector<int> o;
+            for (int c = 0; c < m; c++) {
+                if (inS[c]) {
+                    o.push_back(c);
+                }
+            }
+            std::stable_sort(o.begin(), o.end(), [&lev](int a, int b) { return lev[a] != lev[b] ? lev[a] < lev[b] : a < b; });
+            return o;
+        };
+        std::vector<int> dfs;
+        {
+            // depth first from the sinks in turn : a chain finishes before the next one starts
+            std::vector<char> seen(m, 0);
+            for (int r = 0; r < m; r++) {
+                if (!inS[r] || seen[r]) {
+                    continue;
+                }
+                bool sink = true;
+                for (int s : csucc[r]) {
+                    sink = sink && !inS[s];
+                }
+                if (!sink) {
+                    continue;
+                }
+                seen[r] = 1;
+                std::vector<std::pair<int, std::set<int>::const_iterator>> stack{{r, cpred[r].begin()}};
+                while (!stack.empty()) {
+                    int   c      = stack.back().first;
+                    auto& it     = stack.back().second;
+                    bool  pushed = false;
+                    while (it != cpred[c].end()) {
+                        int p = *it;
+                        ++it;
+                        if (inS[p] && !seen[p]) {
+                            seen[p] = 1;
+                            stack.push_back({p, cpred[p].begin()});
+                            pushed = true;
+                            break;
+                        }
+                    }
+                    if (!pushed) {
+                        dfs.push_back(c);
+                        stack.pop_back();
+                    }
+                }
+            }
+            faustassert(int(dfs.size()) == mS);
+        }
+        // the ancestors of the forced components may not be seeds of the second loop
+        std::vector<std::vector<char>> cands;
+        std::vector<long>              candW1;
+        int                            nv  = int(valS.size());
+        long                           big = nv + 1;
+        for (const std::vector<int>& ord : {byLevel(asap), byLevel(alap), dfs}) {
+            std::vector<double> ps(m), pe(m);
+            long                acc = 0;
+            for (int c : ord) {
+                ps[c] = double(acc) / double(WS);
+                acc += cw[c];
+                pe[c] = double(acc) / double(WS);
+            }
+            for (int b = 1; b < 20; b++) {
+                for (double dl : {0.0, 0.05, 0.1, 0.2, 0.3}) {
+                    double            beta = b / 20.0;
+                    std::vector<int>  ss, ts;
+                    std::vector<char> inss(m, 0);
+                    for (int c : ord) {
+                        if (pe[c] <= beta - dl) {
+                            ss.push_back(c);
+                            inss[c] = 1;
+                        }
+                    }
+                    for (int c : ord) {
+                        if (forced[c]) {
+                            continue;
+                        }
+                        if (dl == 0.0 ? !inss[c] : ps[c] >= beta + dl) {
+                            ts.push_back(c);
+                        }
+                    }
+                    if (ss.empty() || ts.empty()) {
+                        continue;
+                    }
+                    const int s = m + nv, t = m + nv + 1;
+                    CutFlow   G(m + nv + 2);
+                    for (int c = 0; c < m; c++) {
+                        if (!inS[c]) {
+                            continue;
+                        }
+                        for (int p : cpred[c]) {
+                            if (inS[p]) {
+                                G.add(c, p, big);  // c in the first loop => p too
+                            }
+                        }
+                        if (forced[c]) {
+                            G.add(s, c, big);
+                        }
+                    }
+                    for (int j = 0; j < nv; j++) {
+                        int u = valS[j];
+                        G.add(comp[u], t, 1);
+                        G.add(s, m + j, 1);
+                        for (int d : readS[j]) {
+                            G.add(m + j, d, big);
+                        }
+                    }
+                    for (int c : ss) {
+                        G.add(s, c, big);
+                    }
+                    for (int c : ts) {
+                        G.add(c, t, big);
+                    }
+                    std::vector<char> side = G.sourceSide(s, t);
+                    std::vector<char> in1(m, 0);
+                    long              w1 = 0;
+                    for (int c = 0; c < m; c++) {
+                        in1[c] = side[c] && inS[c];
+                        if (in1[c]) {
+                            w1 += cw[c];
+                        }
+                    }
+                    if (w1 <= 0 || w1 >= WS || std::find(cands.begin(), cands.end(), in1) != cands.end()) {
+                        continue;
+                    }
+                    cands.push_back(in1);
+                    candW1.push_back(w1);
+                }
+            }
+        }
+        // the cuts that satisfy every constraint : the fewest buffers, then the fewest streams in
+        // the larger loop, then the best balance. A cut costs, at every sample, a store and a load
+        // per buffer ; what it saves (the spills of a loop too large for the registers, the streams
+        // a loop follows) grows with the work of the loop. A cut is admitted when its buffers are at
+        // most kDensity thousandths of the weight W of the loop, and each loop keeps at most
+        // kStreams streams : halving a loop of a hundred streams leaves two loops beyond what the
+        // prefetchers and the line fill buffers can follow, and then the cut only adds a loop.
+        // Calibrated on rizen (Zen 5, clang 21 and g++ 15) : a denser cut loses when the spills it
+        // saves are fewer than its buffers, when the loop runs at the latency of a recursion (the
+        // work the cut moves out was hidden in that latency), or when a slow selector leaves the
+        // work of a buffer dead. FAUST_CUT_DENS (an experiment) sets kDensity
+        const int  kStreams = 48;
+        const long kDensity = getenv("FAUST_CUT_DENS") != nullptr ? atol(getenv("FAUST_CUT_DENS")) : 20;
+        int        best = -1, bestS = 0, bestB = 0, nbal = 0;
+        long       bestMin = 0;
+        for (size_t j = 0; j < cands.size(); j++) {
+            long   w1   = candW1[j];
+            long   wmin = std::min(w1, WS - w1);
+            double bal  = double(wmin) / double(WS);
+            if (bal < 0.4) {
+                continue;
+            }
+            nbal++;
+            int s1, s2;
+            streamsS(&cands[j], s1, s2);
+            int sm = std::max(s1, s2);
+            int nb = buffersS(cands[j]);
+            if (top && getenv("FAUST_CUT_RUM") != nullptr) {
+                int r1, r2;
+                pressuresOf(cands[j], r1, r2);
+                std::ostringstream c;
+                c << "// cut-cand " << (nbal - 1) << " bal " << int(100 * bal) << " buf " << nb << " streams "
+                  << s1 << "/" << s2 << " of " << ML << " R " << r1 << "/" << r2 << " of " << RL;
+                fClass->addZone3(c.str());
+            }
+            if (1000L * nb > kDensity * WS || sm > kStreams) {
+                continue;
+            }
+            // a loop of a cut is cut again only when neither of its two loops follows more streams
+            // than it
+            if (!top && sm > MLS) {
+                continue;
+            }
+            bool better = best < 0 || nb < bestB || (nb == bestB && sm < bestS) || (nb == bestB && sm == bestS && wmin > bestMin);
+            if (better) {
+                best    = int(j);
+                bestS   = sm;
+                bestB   = nb;
+                bestMin = wmin;
+                resS1   = s1;
+                resS2   = s2;
+            }
+        }
+        if (const char* pk = getenv("FAUST_CUT_PICK"); pk != nullptr && top) {
+            // an experiment : the pick-th cut of balance 0.4, whatever the other constraints
+            int want = atoi(pk), seen = 0;
+            best     = -1;
+            for (size_t j = 0; j < cands.size() && best < 0; j++) {
+                long w1 = candW1[j];
+                if (double(std::min(w1, WS - w1)) / double(WS) >= 0.4 && seen++ == want) {
+                    best = int(j);
+                    streamsS(&cands[j], resS1, resS2);
+                }
+            }
+            if (best < 0) {
+                msg = subst("// cut: none, pick $0 of $1", T(want), T(nbal));
+                return false;
+            }
+            why << "pick " << want << " of " << nbal << ", ";
+        }
+        if (best < 0) {
+            if (nbal == 0) {
+                msg = subst("// cut: none, W = $0, no cut of balance 0.4 among $1", T(int(WS)), T(int(cands.size())));
+            } else {
+                msg = subst("// cut: none, W = $0, $1 cuts of balance 0.4 among $2, none with at most $3 buffers per 1000 of W and $4 streams per loop",
+                            T(int(WS)), T(nbal), T(int(cands.size())), T(int(kDensity)), T(kStreams));
+            }
+            return false;
+        }
+        result = cands[best];
+        resW1  = candW1[best];
+        msg    = subst("$0 candidates", T(int(cands.size())));
+        return true;
+    };
     if (!gGlobal->gCutFile.empty()) {
         std::ifstream in(gGlobal->gCutFile);
         if (!in) {
@@ -5733,274 +6090,112 @@ void ScalarCompiler::planCut(Tree Lg, const std::vector<Tree>& S0)
         fClass->addZone3(subst("// cut: none, W = $0 in one component", T(int(W))));
         return;
     } else {
-        // the weighted topological orders of the components
-        std::vector<int> order, indeg(m);
-        for (int c = 0; c < m; c++) {
-            indeg[c] = int(cpred[c].size());
-        }
-        std::vector<int> ready;
-        for (int c = 0; c < m; c++) {
-            if (indeg[c] == 0) {
-                ready.push_back(c);
-            }
-        }
-        while (!ready.empty()) {
-            int c = ready.back();
-            ready.pop_back();
-            order.push_back(c);
-            for (int s : csucc[c]) {
-                if (--indeg[s] == 0) {
-                    ready.push_back(s);
-                }
-            }
-        }
-        faustassert(int(order.size()) == m);
-        std::vector<int> asap(m, 0), alap(m, 0);
-        for (int c : order) {
-            for (int p : cpred[c]) {
-                asap[c] = std::max(asap[c], asap[p] + 1);
-            }
-        }
-        int top = 0;
-        for (int c = 0; c < m; c++) {
-            top = std::max(top, asap[c]);
-        }
-        for (int c = 0; c < m; c++) {
-            alap[c] = top;
-        }
-        for (auto it = order.rbegin(); it != order.rend(); ++it) {
-            for (int s : csucc[*it]) {
-                alap[*it] = std::min(alap[*it], alap[s] - 1);
-            }
-        }
-        auto byLevel = [m](const std::vector<int>& lev) {
-            std::vector<int> o(m);
-            for (int c = 0; c < m; c++) {
-                o[c] = c;
-            }
-            std::stable_sort(o.begin(), o.end(), [&lev](int a, int b) { return lev[a] != lev[b] ? lev[a] < lev[b] : a < b; });
-            return o;
-        };
-        std::vector<int> dfs;
-        {
-            // depth first from the sinks in turn : a chain finishes before the next one starts
-            std::vector<char> seen(m, 0);
-            for (int r = 0; r < m; r++) {
-                if (!csucc[r].empty() || seen[r]) {
-                    continue;
-                }
-                seen[r] = 1;
-                std::vector<std::pair<int, std::set<int>::const_iterator>> stack{{r, cpred[r].begin()}};
-                while (!stack.empty()) {
-                    int  c  = stack.back().first;
-                    auto& it = stack.back().second;
-                    bool pushed = false;
-                    while (it != cpred[c].end()) {
-                        int p = *it;
-                        ++it;
-                        if (!seen[p]) {
-                            seen[p] = 1;
-                            stack.push_back({p, cpred[p].begin()});
-                            pushed = true;
-                            break;
-                        }
-                    }
-                    if (!pushed) {
-                        dfs.push_back(c);
-                        stack.pop_back();
-                    }
-                }
-            }
-            faustassert(int(dfs.size()) == m);
-        }
-        // the ancestors of the forced components may not be seeds of the second loop
-        std::vector<std::vector<char>> cands;
-        std::vector<long>              candW1;
-        int                            nv  = int(values.size());
-        long                           big = nv + 1;
-        for (const std::vector<int>& ord : {byLevel(asap), byLevel(alap), dfs}) {
-            std::vector<double> ps(m), pe(m);
-            long                acc = 0;
-            for (int c : ord) {
-                ps[c] = double(acc) / double(W);
-                acc += cw[c];
-                pe[c] = double(acc) / double(W);
-            }
-            for (int b = 1; b < 20; b++) {
-                for (double dl : {0.0, 0.05, 0.1, 0.2, 0.3}) {
-                    double           beta = b / 20.0;
-                    std::vector<int> ss, ts;
-                    std::vector<char> inss(m, 0);
-                    for (int c : ord) {
-                        if (pe[c] <= beta - dl) {
-                            ss.push_back(c);
-                            inss[c] = 1;
-                        }
-                    }
-                    for (int c : ord) {
-                        if (first[c]) {
-                            continue;
-                        }
-                        if (dl == 0.0 ? !inss[c] : ps[c] >= beta + dl) {
-                            ts.push_back(c);
-                        }
-                    }
-                    if (ss.empty() || ts.empty()) {
-                        continue;
-                    }
-                    const int s = m + nv, t = m + nv + 1;
-                    CutFlow   G(m + nv + 2);
-                    for (int c = 0; c < m; c++) {
-                        for (int p : cpred[c]) {
-                            G.add(c, p, big);  // c in the first loop => p too
-                        }
-                        if (first[c]) {
-                            G.add(s, c, big);
-                        }
-                    }
-                    for (int j = 0; j < nv; j++) {
-                        int u = values[j];
-                        G.add(comp[u], t, 1);
-                        G.add(s, m + j, 1);
-                        for (int d : readers[u]) {
-                            G.add(m + j, d, big);
-                        }
-                    }
-                    for (int c : ss) {
-                        G.add(s, c, big);
-                    }
-                    for (int c : ts) {
-                        G.add(c, t, big);
-                    }
-                    std::vector<char> side = G.sourceSide(s, t);
-                    std::vector<char> in1(side.begin(), side.begin() + m);
-                    long              w1 = 0;
-                    for (int c = 0; c < m; c++) {
-                        if (in1[c]) {
-                            w1 += cw[c];
-                        }
-                    }
-                    if (w1 <= 0 || w1 >= W || std::find(cands.begin(), cands.end(), in1) != cands.end()) {
-                        continue;
-                    }
-                    cands.push_back(in1);
-                    candW1.push_back(w1);
-                }
-            }
-        }
-        // the cuts that satisfy every constraint : the fewest buffers, then the fewest streams in
-        // the larger loop, then the best balance. A cut costs, at every sample, a store and a load
-        // per buffer ; what it saves (the spills of a loop too large for the registers, the streams
-        // a loop follows) grows with the work of the loop. A cut is admitted when its buffers are at
-        // most kDensity thousandths of the weight W of the loop, and each loop keeps at most
-        // kStreams streams : halving a loop of a hundred streams leaves two loops beyond what the
-        // prefetchers and the line fill buffers can follow, and then the cut only adds a loop.
-        // Calibrated on rizen (Zen 5, clang 21 and g++ 15) : a denser cut loses when the spills it
-        // saves are fewer than its buffers, when the loop runs at the latency of a recursion (the
-        // work the cut moves out was hidden in that latency), or when a slow selector leaves the
-        // work of a buffer dead. FAUST_CUT_DENS (an experiment) sets kDensity
-        const int  kStreams = 48;
-        const long kDensity = getenv("FAUST_CUT_DENS") != nullptr ? atol(getenv("FAUST_CUT_DENS")) : 20;
-        int        best = -1, bestS = 0, bestB = 0, nbal = 0;
-        long       bestMin = 0;
-        for (size_t j = 0; j < cands.size(); j++) {
-            long   w1   = candW1[j];
-            long   wmin = std::min(w1, W - w1);
-            double bal  = double(wmin) / double(W);
-            if (bal < 0.4) {
-                continue;
-            }
-            nbal++;
-            int s1, s2;
-            streamsOf(&cands[j], s1, s2);
-            int sm = std::max(s1, s2);
-            int nb = buffers(cands[j]);
-            if (getenv("FAUST_CUT_RUM") != nullptr) {
-                int r1, r2;
-                pressuresOf(cands[j], r1, r2);
-                std::ostringstream c;
-                c << "// cut-cand " << (nbal - 1) << " bal " << int(100 * bal) << " buf " << nb << " streams "
-                  << s1 << "/" << s2 << " of " << ML << " R " << r1 << "/" << r2 << " of " << RL;
-                fClass->addZone3(c.str());
-            }
-            if (1000L * nb > kDensity * W || sm > kStreams) {
-                continue;
-            }
-            bool better = best < 0 || nb < bestB || (nb == bestB && sm < bestS) || (nb == bestB && sm == bestS && wmin > bestMin);
-            if (better) {
-                best     = int(j);
-                bestS    = sm;
-                bestB    = nb;
-                bestMin  = wmin;
-                chosenS1 = s1;
-                chosenS2 = s2;
-            }
-        }
-        if (const char* pk = getenv("FAUST_CUT_PICK")) {
-            // an experiment : the pick-th cut of balance 0.4, whatever the other constraints
-            int want = atoi(pk), seen = 0;
-            best     = -1;
-            for (size_t j = 0; j < cands.size() && best < 0; j++) {
-                long w1 = candW1[j];
-                if (double(std::min(w1, W - w1)) / double(W) >= 0.4 && seen++ == want) {
-                    best = int(j);
-                    streamsOf(&cands[j], chosenS1, chosenS2);
-                }
-            }
-            if (best < 0) {
-                fClass->addZone3(subst("// cut: none, pick $0 of $1", T(want), T(nbal)));
-                return;
-            }
-            why << "pick " << want << " of " << nbal << ", ";
-        }
-        if (best < 0) {
-            if (nbal == 0) {
-                fClass->addZone3(subst("// cut: none, W = $0, no cut of balance 0.4 among $1", T(int(W)), T(int(cands.size()))));
-            } else {
-                fClass->addZone3(subst("// cut: none, W = $0, $1 cuts of balance 0.4 among $2, none with at most $3 buffers per 1000 of W and $4 streams per loop",
-                                       T(int(W)), T(nbal), T(int(cands.size())), T(int(kDensity)), T(kStreams)));
-            }
+        std::vector<char> all(m, 1), in1;
+        std::vector<int>  loop0(m, 0);
+        long              w1 = 0;
+        int               s1 = 0, s2 = 0, ml = 0;
+        std::string       msg;
+        if (!bisect(all, first, loop0, 0, true, in1, w1, s1, s2, ml, msg)) {
+            fClass->addZone3(msg);
             return;
         }
-        chosen = cands[best];
-        why << "W = " << W << ", first loop " << candW1[best] << ", " << cands.size() << " candidates, streams " << ML
-            << " -> " << chosenS1 << "/" << chosenS2;
+        chosen   = in1;
+        chosenS1 = s1;
+        chosenS2 = s2;
+        why << "W = " << W << ", first loop " << w1 << ", " << msg << ", streams " << ML << " -> " << chosenS1 << "/"
+            << chosenS2;
     }
 
-    // the loops of the nodes, the buffers of the values read by the second loop
+    // the loop of each component : up to -cut-loops loops, the heaviest loop not yet tried that
+    // weighs at least -cut-min is cut in turn by the same search. A loop shorter between its
+    // buffers lets more iterations overlap ; the guard on the streams keeps each half within what
+    // the loop it comes from already follows
+    std::vector<int> loopOfC(m);
+    for (int c = 0; c < m; c++) {
+        loopOfC[c] = chosen[c] ? 0 : 1;
+    }
+    int nloops = 2;
+    if (gGlobal->gCutFile.empty()) {
+        const int         maxLoops = std::max(2, gGlobal->gCutLoops);
+        const long        subMin   = gGlobal->gCutMin;
+        std::vector<char> tried(nloops, 0);
+        while (nloops < maxLoops) {
+            std::vector<long> lw(nloops, 0);
+            for (int c = 0; c < m; c++) {
+                lw[loopOfC[c]] += cw[c];
+            }
+            int k = -1;
+            for (int j = 0; j < nloops; j++) {
+                if (!tried[j] && lw[j] >= subMin && (k < 0 || lw[j] > lw[k])) {
+                    k = j;
+                }
+            }
+            if (k < 0) {
+                break;
+            }
+            std::vector<char> inS(m, 0), forced(m, 0), sub;
+            for (int c = 0; c < m; c++) {
+                inS[c]    = loopOfC[c] == k;
+                forced[c] = inS[c] && k == 0 && first[c];
+            }
+            long        sw1 = 0;
+            int         ss1 = 0, ss2 = 0, sml = 0;
+            std::string smsg;
+            if (!bisect(inS, forced, loopOfC, k, false, sub, sw1, ss1, ss2, sml, smsg)) {
+                tried[k] = 1;
+                why << "; loop " << k << " not cut (" << smsg.substr(std::min<size_t>(smsg.size(), 14)) << ")";
+                continue;
+            }
+            for (int c = 0; c < m; c++) {
+                if (loopOfC[c] > k) {
+                    loopOfC[c]++;
+                } else if (inS[c] && !sub[c]) {
+                    loopOfC[c] = k + 1;
+                }
+            }
+            tried.insert(tried.begin() + k + 1, 0);
+            tried[k] = 0;
+            nloops++;
+            why << "; loop " << k << " cut, W = " << lw[k] << ", first " << sw1 << ", " << smsg << ", streams " << sml
+                << " -> " << ss1 << "/" << ss2;
+        }
+    }
+
+    // the loops of the nodes, the buffers of the values read by a later loop
     for (int v = 0; v < n; v++) {
-        fCutPart[V[v]] = chosen[comp[v]] ? 0 : 1;
+        fCutPart[V[v]] = loopOfC[comp[v]];
     }
     // each loop in breadth-first order on its own graph
-    int R1 = 0, R2 = 0;
+    std::vector<int> Rk(nloops, 0);
     {
         std::vector<int> part(n);
         for (int v = 0; v < n; v++) {
-            part[v] = chosen[comp[v]] ? 0 : 1;
+            part[v] = loopOfC[comp[v]];
         }
-        std::vector<int> o1 = cutBreadthFirst(n, preds, part, stmt, 0, R1);
-        std::vector<int> o2 = cutBreadthFirst(n, preds, part, stmt, 1, R2);
+        std::vector<std::vector<int>> ok(nloops);
+        for (int k2 = 0; k2 < nloops; k2++) {
+            ok[k2] = cutBreadthFirst(n, preds, part, stmt, k2, Rk[k2]);
+        }
         if (!keepOrder) {
             fCutOrder.clear();
-            for (int v : o1) {
-                fCutOrder.push_back(V[v]);
-            }
-            for (int v : o2) {
-                fCutOrder.push_back(V[v]);
+            for (int k2 = 0; k2 < nloops; k2++) {
+                for (int v : ok[k2]) {
+                    fCutOrder.push_back(V[v]);
+                }
             }
         }
     }
-    why << ", registers " << RL << " -> " << R1 << "/" << R2;
+    why << ", registers " << RL << " -> ";
+    for (int k2 = 0; k2 < nloops; k2++) {
+        why << (k2 ? "/" : "") << Rk[k2];
+    }
     int nb = 0;
     for (int u : values) {
-        if (!chosen[comp[u]]) {
-            continue;
-        }
-        bool read2 = false;
+        bool later = false;
         for (int d : readers[u]) {
-            read2 = read2 || !chosen[d];
+            later = later || loopOfC[d] > loopOfC[comp[u]];
         }
-        if (read2) {
+        if (later) {
             std::string ctype, vname;
             getTypedNames(getCertifiedSigType(V[u]), "Cut", ctype, vname);
             fClass->addZone1(subst("$0 \t$1[$2];", ctype, vname, T(gGlobal->gVecSize)));
@@ -6012,12 +6207,16 @@ void ScalarCompiler::planCut(Tree Lg, const std::vector<Tree>& S0)
     for (int u : values) {
         nbCone += cone[u] && fCutBuf.count(V[u]);
     }
-    fClass->addZone3(subst("// cut: two loops, $0, $1 buffers, $2 of the cone", why.str(), T(nb), T(nbCone)));
+    if (nloops == 2) {
+        fClass->addZone3(subst("// cut: two loops, $0, $1 buffers, $2 of the cone", why.str(), T(nb), T(nbCone)));
+    } else {
+        fClass->addZone3(subst("// cut: $3 loops, $0, $1 buffers, $2 of the cone", why.str(), T(nb), T(nbCone), T(nloops)));
+    }
     if (getenv("FAUST_CUT_RUM") != nullptr) {
         cutRumReport(Lg, fCutOrder.empty() ? S : fCutOrder, V, preds, F);
     }
     fCutOn = true;
-    fClass->openCutLoops();
+    fClass->openCutLoops(nloops);
     cutSelect(0);
     // a value compiled before the cut (in the first loop) is stored after what is already written
     for (int u : values) {
@@ -6274,7 +6473,7 @@ string ScalarCompiler::cutCS(Tree sig)
     if (getCertifiedSigType(sig)->variability() < kSamp && std::regex_match(code, named) && !std::regex_match(code, temp)) {
         return code;
     }
-    if (p == 0) {
+    if (p < cur) {
         auto b = fCutBuf.find(sig);
         if (b != fCutBuf.end()) {
             return subst("$0[i]", b->second);
@@ -6759,7 +6958,7 @@ void ScalarCompiler::compileMultiSignalAux(Tree L)
             firstChan[s] = i;
             if (fCutOn) {
                 auto p = fCutPart.find(s);
-                cutSelect(p != fCutPart.end() ? p->second : 1);
+                cutSelect(p != fCutPart.end() ? p->second : fClass->cutLoopCount() - 1);
             }
             std::string out;
             if (int k; fCutOn && isSigInput(s, &k) && fCutCompiledIn.count(s) && fCutCompiledIn[s] != fCutCur) {
@@ -6784,11 +6983,12 @@ void ScalarCompiler::compileMultiSignalAux(Tree L)
         // self-recursions only) cannot serve.
         for (const auto& v : fSingleDelayScalarCandidates) {
             if (fCutOn) {
-                // the vector lives in one of the two loops
-                cutSelect(0);
-                if (!fClass->scalarizeSingleDelay(v)) {
-                    cutSelect(1);
-                    fClass->scalarizeSingleDelay(v);
+                // the vector lives in one of the loops
+                for (int k = 0; k < fClass->cutLoopCount(); k++) {
+                    cutSelect(k);
+                    if (fClass->scalarizeSingleDelay(v)) {
+                        break;
+                    }
                 }
             } else {
                 fClass->scalarizeSingleDelay(v);
@@ -8195,7 +8395,7 @@ void ScalarCompiler::emitDisplayList()
             // the loop of the captured value, or of its first compilation
             auto pp = fCutPart.find(p);
             auto pc = fCutCompiledIn.find(p);
-            cutSelect(pp != fCutPart.end() ? pp->second : pc != fCutCompiledIn.end() ? pc->second : 1);
+            cutSelect(pp != fCutPart.end() ? pp->second : pc != fCutCompiledIn.end() ? pc->second : fClass->cutLoopCount() - 1);
         }
         fClass->addExecCode(Statement("", subst("$0 = $1;", name, CS(p))));
         fDisplayCaptures[p] = name;
@@ -10107,10 +10307,10 @@ void ScalarCompiler::ensureIotaCode()
         if (fCutOn) {
             // -cut : each loop advances IOTA over the chunk, the second from the same start
             fClass->addZone3("int \tiCutIota = IOTA;");
-            cutSelect(0);
-            fClass->addPostCode(Statement("", "IOTA = faust_wrap_add(IOTA, 1);"));
-            cutSelect(1);
-            fClass->addPostCode(Statement("", "IOTA = faust_wrap_add(IOTA, 1);"));
+            for (int k = 0; k < fClass->cutLoopCount(); k++) {
+                cutSelect(k);
+                fClass->addPostCode(Statement("", "IOTA = faust_wrap_add(IOTA, 1);"));
+            }
             cutSelect(0);
             fClass->setCutIota();
         } else {
