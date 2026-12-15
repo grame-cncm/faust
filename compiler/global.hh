@@ -271,6 +271,7 @@ struct global {
     bool gVectorSwitch;       // -vec option
     bool gDeepFirstSwitch;    // -dfs option
     int  gVecSize;            // -vs option
+    bool gVecSizeSet;         // -vs given on the command line
     int  gVectorLoopVariant;  // -lv [0|1] option
     bool gOpenMPSwitch;       // -omp option
     bool gOpenMPLoop;         // -pl option

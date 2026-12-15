@@ -6267,6 +6267,13 @@ string ScalarCompiler::cutCS(Tree sig)
     if (p == cur || isNum(sig)) {
         return code;  // a number is read as it is, only its line is written in its loop
     }
+    // a value slower than the sample named by a field or by a variable declared before the loops (a
+    // constant whose operand is read with a delay, say) is read as it is : its reader may itself be
+    // compiled outside the loops, in instanceConstants, where no buffer exists
+    static const std::regex named(R"(^[A-Za-z_][A-Za-z0-9_]*$)"), temp(R"(^[fi]Temp[0-9]+$)");
+    if (getCertifiedSigType(sig)->variability() < kSamp && std::regex_match(code, named) && !std::regex_match(code, temp)) {
+        return code;
+    }
     if (p == 0) {
         auto b = fCutBuf.find(sig);
         if (b != fCutBuf.end()) {
