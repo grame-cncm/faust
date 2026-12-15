@@ -551,7 +551,7 @@ static void compileCPP(Tree signals, int numInputs, int numOutputs, ostream* out
 {
 #ifdef CPP_BUILD
     gContainer = CPPCodeContainer::createContainer(gGlobal->gClassName, gGlobal->gSuperClassName,
-                                                   numInputs, numOutputs, out);
+                                                   numInputs, numOutputs, out, signals);
 
     if (gGlobal->gVectorSwitch) {
         gNewComp = new DAGInstructionsCompiler(gContainer);
