@@ -3143,7 +3143,9 @@ ValueInst* InstructionsCompiler::generateIIR(Tree sig, const tvec& iir)
  * - In single precision, the same smoothers written by their error e = y - x (C, C++) :
  *   the jump of x added to the error once per block, e = p * e' and y = x + e per sample,
  *   one product and one sum as well ; the output reaches x, where the weighted sum stops
- *   up to ulp(x) / (2 (1 - p)) short of it (irmErrorForm.hh).
+ *   up to ulp(x) / (2 (1 - p)) short of it (irmErrorForm.hh). The other generators of the FIR,
+ *   and C and C++ under -ec, -os or -sch, compute the same recursion at every sample,
+ *   e = p * (e' + (x' - x)), as si.smooth writes it.
  * - The interpolation from the state, y' + w * (x - y'), w exact (the state of a TPT
  *   filter, s + 2g (x - s)) : for a pole written 1 - w at the sample rate, or when the
  *   node reaches a decision (decisionCone.hh, with the discontinuities) : its fixed point is
@@ -3230,7 +3232,9 @@ ValueInst* InstructionsCompiler::generateIRM(Tree sig, Tree x, Tree p, IrmForm f
  * e = p * e in a local copy of the field, loaded before the loop and stored after it (the
  * stores of the loop to the lines of the program would otherwise reload the field at every
  * sample), and y = x + e, bounded on a side the certificate does not cover for this form. The
- * node does not read its own past : it has a line only when a delay reads it.
+ * node does not read its own past : it has a line only when a delay reads it. Where the code of
+ * the block does not run before the samples, the recursion at every sample
+ * (generateIRMErrorPerSample).
  */
 ValueInst* InstructionsCompiler::generateIRMError(Tree sig, Tree x, Tree p)
 {
@@ -3245,11 +3249,14 @@ ValueInst* InstructionsCompiler::generateIRMError(Tree sig, Tree x, Tree p)
         pushDeclare(IB::genDecStructVar(n, rtype));
         pushClearMethod(IB::genStoreStructVar(n, real(0.0)));
     }
-    ValueInst* vx   = compoundOperand(x);
+    ValueInst*   vx   = compoundOperand(x);
+    const double tiny = std::numeric_limits<float>::min();
+    if (!irmErrorFormByBlock()) {
+        return generateIRMErrorPerSample(sig, x, p, b, ename, xname, vx);
+    }
     ValueInst* jump = IB::genBinopInst(kSub, IB::genLoadStructVar(xname), vx);
     pushComputeBlockMethod(IB::genStoreStructVar(ename, IB::genBinopInst(kAdd, IB::genLoadStructVar(ename), jump)));
     pushComputeBlockMethod(IB::genStoreStructVar(xname, vx));
-    const double tiny    = std::numeric_limits<float>::min();
     ValueInst*   settled = IB::genBinopInst(kEQ, IB::genBinopInst(kAdd, vx, IB::genLoadStructVar(ename)), vx);
     ValueInst*   above   = IB::genBinopInst(kGT, IB::genLoadStructVar(ename), real(-tiny));
     ValueInst*   below   = IB::genBinopInst(kLT, IB::genLoadStructVar(ename), real(tiny));
@@ -3279,7 +3286,85 @@ ValueInst* InstructionsCompiler::generateIRMError(Tree sig, Tree x, Tree p)
         pushComputeDSPMethod(IB::genControlInst(
             ccs, IB::genStoreStackVar(lname, IB::genBinopInst(kMul, vp, IB::genLoadStackVar(lname)))));
     }
-    ValueInst* code = IB::genBinopInst(kAdd, vx, IB::genLoadStackVar(lname));
+    return writeIRMErrorOutput(sig, IB::genBinopInst(kAdd, vx, IB::genLoadStackVar(lname)), b);
+}
+
+/**
+ * IRM(x; p) written by its error at every sample, where the code of the block does not run before
+ * the samples (irmErrorFormByBlock) : the generators other than C and C++ (LLVM, interpreter,
+ * wasm, Rust, Cmajor...), and C and C++ under -ec, -os or -sch. The definition itself, as
+ * si.smooth writes it : e = p * (e + (x' - x)), x' = x and y = x + e, the error and the previous
+ * x in their fields, the jump written x' = x ? 0 : x' - x against the reassociation of fast-math ;
+ * a subnormal error set to 0 after each update (irmErrorForm.hh). The values are those of the form
+ * of the block. The output is read from a temporary after the update. In the cone of the settled
+ * regime (C and C++ under -ec), the updates run in the loop only, as those of the form of the block.
+ */
+ValueInst* InstructionsCompiler::generateIRMErrorPerSample(Tree sig, Tree x, Tree p, const IrmErrorBounds& b,
+                                                           const string& ename, const string& xname, ValueInst* vx)
+{
+    BasicCloneVisitor cloner;
+    BasicTyped*       rtype = IB::genBasicTyped(itfloat());
+    auto              real  = [](double v) { return IB::genRealNumInst(itfloat(), v); };
+    auto              load  = [](const string& n) { return IB::genLoadStructVar(n); };
+    const double      tiny  = std::numeric_limits<float>::min();
+    ValueInst*        vp    = compoundOperand(p);
+    ValueInst*        ccs   = getConditionCode(sig);
+    // e = p * (e + (x' - x)). The jump x' - x, 0 when x' = x, is a select : under fast-math flags
+    // (the LLVM backend by default), e + (x' - x) would otherwise be reassociated into
+    // (e - x) + x', rounded at the scale of x, the stall of the weighted sum again (the min(MAX)
+    // of si.smooth does not stop it)
+    auto update = [&]() {
+        ValueInst* jump = IB::genSelect2Inst(IB::genBinopInst(kEQ, load(xname), vx->clone(&cloner)), real(0.0),
+                                             IB::genBinopInst(kSub, load(xname), vx->clone(&cloner)));
+        return IB::genBinopInst(kMul, vp->clone(&cloner), IB::genBinopInst(kAdd, load(ename), jump));
+    };
+    // an error below the smallest normal float set to 0 ; in the cone of the settled regime, an
+    // error that x + e no longer moves as well, as the form of the block does, so that the
+    // smoother settles as soon (no output changes, irmErrorForm.hh)
+    auto flush = [&](ValueInst* v) {
+        ValueInst* above = IB::genBinopInst(kGT, v, real(-tiny));
+        ValueInst* below = IB::genBinopInst(kLT, v->clone(&cloner), real(tiny));
+        ValueInst* cond  = IB::genBinopInst(kAND, above, below);
+        if (fInCone) {
+            ValueInst* still = IB::genBinopInst(
+                kEQ, IB::genBinopInst(kAdd, vx->clone(&cloner), v->clone(&cloner)), vx->clone(&cloner));
+            cond = IB::genBinopInst(kOR, still, cond);
+        }
+        return IB::genSelect2Inst(cond, real(0.0), v->clone(&cloner));
+    };
+    StatementInst* storeE = IB::genStoreStructVar(ename, update());
+    StatementInst* flushE = IB::genStoreStructVar(ename, flush(load(ename)));
+    StatementInst* storeX = IB::genStoreStructVar(xname, vx->clone(&cloner));
+    if (fInCone) {
+        // the settled regime : the updates run in the loop only, before the cone, and the
+        // smoother is settled when its update leaves its error as it is (x' = x then)
+        fConeUpdates->pushBackInst(storeE);
+        fConeUpdates->pushBackInst(flushE);
+        fConeUpdates->pushBackInst(storeX);
+        addConeTest(flush(update()), load(ename), rtype->getType());
+    } else {
+        pushComputeDSPMethod(IB::genControlInst(ccs, storeE));
+        pushComputeDSPMethod(IB::genControlInst(ccs->clone(&cloner), flushE));
+        pushComputeDSPMethod(IB::genControlInst(ccs->clone(&cloner), storeX));
+    }
+    ValueInst* code = IB::genBinopInst(kAdd, vx->clone(&cloner), load(ename));
+    if (!(b.clampLo || b.clampHi)) {
+        // a bounded output is stored in a temporary by writeIRMErrorOutput
+        const string t = subst("f$0", gGlobal->getFreshID("Temp"));
+        pushComputeDSPMethod(IB::genDecStackVar(t, rtype, code));
+        code = IB::genLoadStackVar(t);
+    }
+    return writeIRMErrorOutput(sig, code, b);
+}
+
+/**
+ * The output y = x + e of IRM(x; p) written by its error : bounded on a side the certificate does
+ * not cover for this form, then cached, or written in a line when a delay reads it
+ */
+ValueInst* InstructionsCompiler::writeIRMErrorOutput(Tree sig, ValueInst* code, const IrmErrorBounds& b)
+{
+    BasicTyped* rtype = IB::genBasicTyped(itfloat());
+    auto        real  = [](double v) { return IB::genRealNumInst(itfloat(), v); };
     if (b.clampLo || b.clampHi) {
         const string t = subst("f$0", gGlobal->getFreshID("Temp"));
         pushComputeDSPMethod(IB::genDecStackVar(t, rtype, code));

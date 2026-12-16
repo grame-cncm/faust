@@ -271,6 +271,9 @@ class InstructionsCompiler : public virtual Garbageable {
     void               flushPendingDelayWrites();
     ValueInst*         generateIRM(Tree sig, Tree x, Tree p, IrmForm form);
     ValueInst*         generateIRMError(Tree sig, Tree x, Tree p);
+    ValueInst*         generateIRMErrorPerSample(Tree sig, Tree x, Tree p, const struct IrmErrorBounds& b,
+                                                 const std::string& ename, const std::string& xname, ValueInst* vx);
+    ValueInst*         writeIRMErrorOutput(Tree sig, ValueInst* code, const struct IrmErrorBounds& b);
     ValueInst*         generateMemoCall(Tree sig, xtendedCodegen* p, Values& args, std::vector<::Type>& types);
 
     ValueInst*         generateBpf(Tree sig);
