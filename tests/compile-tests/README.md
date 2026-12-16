@@ -17,7 +17,7 @@ Each script below checks one defect once fixed. `make check-scripts
 FAUST=<binary>` runs those that need only faust and a C/C++ compiler
 (`dead-recursion-members`, `directed-rounding`, `display-contexts`, `display-tail-sharing`, `division-by-zero`, `exe-path`,
 `family-writable`, `filter-gain`, `hoist-negation`, `llvm-foreign-functions`,
-`mapp-remainders`, `multiplicative-algebra`, `phase-decisions`,
+`mapp-remainders`, `multiplicative-algebra`, `nullary-foreign-functions`, `phase-decisions`,
 `infinite-coefficients`, `integer-pow`, `defined-integer-operations`, `power-nature`,
 `svg-inner-process`, `svg-root-name`, `trig-special-angles`) ;
 `make check-scripts-all` runs every one, the others needing Java, Julia,
@@ -584,6 +584,24 @@ function, constant and variable. With a faust built without the LLVM backend
 
 ```sh
 python3 tests/compile-tests/llvm-foreign-functions.py --faust build/bin/faust
+```
+
+### Nullary foreign functions and the settled regime
+
+`nullary-foreign-functions.py` checks that a foreign function without arguments,
+treated as `rand()`, is called once per sample and in order, in cpp, ocpp and c,
+single and double. `ffunc()` counts its calls; it is compiled alone, next to a
+pure `ffunc1(0)`, next to `si.smoo` of a slider, and multiplied by it, then run
+4 s at 48 kHz in blocks of 64, 1, 37, 128 and 16 samples. Without a smoother,
+compute() must have no settled regime; the n-th sample of `ffunc()` must be n,
+with exactly one call per sample; with a smoother, at least one block must be
+settled (`FAUST_SETTLED_COUNT`), so that the settled loop is checked too. The
+cone of the regime used to take `ffunc()`, a function of no operand, for a slow
+value: it was called once more per block, and only once per block once the
+smoother had settled.
+
+```sh
+python3 tests/compile-tests/nullary-foreign-functions.py --faust build/bin/faust
 ```
 
 ### The diagram of a program that calls an inner process
