@@ -2326,6 +2326,12 @@ class LoopSplitEmitter {
             return;
         }
         if (Tree p; isIrmNode(t, x, p)) {
+            // a slow smoother written by its error (irmErrorForm.hh) keeps its error and the
+            // previous x in fields of their own, and its jump in the code of the block : the
+            // classic emission writes it, this one only knows the node's own past
+            if (IrmForm f; isCfIrm(t, x, p, f) && f == IrmForm::kError) {
+                throw LoopSplitUnsupported("smoother written by its error", true);
+            }
             // the node reads itself at delay 1 : the occurrences give it a history
             prescan(x, seen);
             prescan(p, seen);
@@ -3094,8 +3100,7 @@ class LoopSplitEmitter {
             } else if (irmf == IrmForm::kWeighted || irmf == IrmForm::kError) {
                 // 1 - p from p, as generateIRM, even when the pole is written 1 - w : for p
                 // in [1/2, 1], 1 - p is exact and the static gain exactly 1. The error form
-                // needs the code of the block (irmErrorForm.hh), which this emission does not
-                // give a node : its weighted sum
+                // does not reach here : prescan routes it to the classic emission
                 wslow      = slowLeaf(ip, sp);
                 Operand sw = wslow ? leafOperand(subst("($0 - $1)", realLiteral(1.0), sp.code))
                                    : bodyOp("($0 - $1)", {leafOperand(realLiteral(1.0)), sp}, false);

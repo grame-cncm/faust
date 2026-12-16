@@ -1015,8 +1015,7 @@ struct ScopedOptionRow {
 //     -selectn, -iirt, -lazyselect, -stage, -temp, -reassoc, -rp, -gatequiv, -mindelay, -lsum,
 //     -mxr  ScalarCompiler ;
 //     -fpga-mem-th  the code container, which reads the threshold under -mem1 to -mem3 ;
-//     -ls   ScalarCompiler and Klass (the loop-split emission), and irmErrorFormApplies
-//           (irmErrorForm.hh), shared, for the error form of the smoothers.
+//     -ls   ScalarCompiler and Klass (the loop-split emission).
 //   The thresholds of -stage, -temp, -mindelay, -fam-split and -fpga-mem-th are read for their
 //   value, once optionApplies said yes. Two reads remain, which decide nothing : the markings
 //   of the shared compute form (markSettlingCalls, markPairedCalls) follow the flags and only

@@ -121,14 +121,14 @@ inline bool irmErrorBounds(Tree sig, Tree x, Tree p, IrmErrorBounds& b)
 /**
  * The error form written once per block : in the C and C++ generators (cpp, c) and in ocpp, whose
  * compute function runs the block code before its samples (not under -ec or -os, nor under -sch,
- * whose tasks do not see the block's variables) ; not under the -ls of ocpp, whose emission reads
- * the smoother's own past (C and C++ ignore -ls). Elsewhere the FIR generator writes it at every
- * sample (InstructionsCompiler::generateIRMError), with the same values.
+ * whose tasks do not see the block's variables). Under the -ls of ocpp (and its -vec), the
+ * loop-split emission refuses the node and the program goes to the classic emission, which writes
+ * this form. Elsewhere the FIR generator writes it at every sample
+ * (InstructionsCompiler::generateIRMError), with the same values.
  */
 inline bool irmErrorFormByBlock()
 {
-    if (gGlobal->gExtControl || gGlobal->gOneSample || gGlobal->gSchedulerSwitch ||
-        gGlobal->optionApplies(global::ScopedOption::kLoopSplit)) {
+    if (gGlobal->gExtControl || gGlobal->gOneSample || gGlobal->gSchedulerSwitch) {
         return false;
     }
     return gGlobal->gOutputLang == "cpp" || gGlobal->gOutputLang == "c" || gGlobal->gOutputLang == "ocpp";
@@ -136,8 +136,8 @@ inline bool irmErrorFormByBlock()
 
 /**
  * The error form applies : a real slow smoother in single precision, in every generator of the
- * FIR (once per block or at every sample, irmErrorFormByBlock) ; in ocpp, whose emission has
- * only the form of the block, where that form applies
+ * FIR (once per block or at every sample, irmErrorFormByBlock) and in ocpp, whose emission has
+ * only the form of the block (ocpp refuses -ec, -os and -sch)
  */
 inline bool irmErrorFormApplies(Tree sig, Tree x, Tree p)
 {

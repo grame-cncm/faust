@@ -16,11 +16,12 @@ The slider goes from 0 to 4000, then to 4001, then to 1000 ; each value is held 
 1. The code : in single precision, compute() holds the error and the previous target, fields
    of their own, and adds the jump before its loop (at every sample under -ec) ; in double
    precision it does not.
-2. The values, in cpp, cpp -vec, cpp -ec and ocpp : in single precision, the output equals the target
-   exactly over the last second of each value, and is never below 0, the lower bound of its
-   certified interval (the form may cross 0 by a rounding, its output is bounded there) ; in
-   double precision, it is within 1e-8 of the target (the weighted sum stops up to 1e-9 short
-   of it). ocpp -vec emits through -ls, which keeps the weighted sum : it is not tested here.
+2. The values, in cpp, cpp -vec, cpp -ec, ocpp, ocpp -ls and ocpp -vec (the loop-split
+   emission of -ls refuses the node and leaves the program to the classic emission) : in single
+   precision, the output equals the target exactly over the last second of each value, and is
+   never below 0, the lower bound of its certified interval (the form may cross 0 by a rounding,
+   its output is bounded there) ; in double precision, it is within 1e-8 of the target (the
+   weighted sum stops up to 1e-9 short of it).
 """
 
 import argparse
@@ -147,7 +148,8 @@ def main():
         for name, src in DSP.items():
             dsp = work / f"{name}.dsp"
             dsp.write_text(src)
-            for lang, extra in (("cpp", []), ("cpp", ["-vec"]), ("cpp", ["-ec"]), ("ocpp", [])):
+            for lang, extra in (("cpp", []), ("cpp", ["-vec"]), ("cpp", ["-ec"]), ("ocpp", []), ("ocpp", ["-ls"]),
+                                ("ocpp", ["-vec"])):
                 for prec in ("single", "double"):
                     case = f"{name:8s} {lang:4s} {' '.join(extra):4s} {prec}"
                     code = compute_part(faust(args, dsp, lang, prec, extra, work / "gen.cpp"))
