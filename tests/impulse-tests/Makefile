@@ -79,6 +79,7 @@ help:
 	@echo " 'ocpp'   : check double outputs with the ocpp backend in scalar and vec modes"
 	@echo " 'ocpp-float': check float outputs with the ocpp backend in scalar and vec modes"
 	@echo " 'ocpp-lazy': check double outputs with the ocpp backend under -lazyselect, -gatequiv and -selectn"
+	@echo " 'ocpp-cut': check double and float outputs with the ocpp backend under -cut"
 	@echo " 'c'      : check float and double outputs with the c backend in scalar, vec, openmp and sched modes"
 	@echo " 'c1'     : check double outputs with the cpp backend in scalar and -ec, -os and -mem0/-mem1"
 	@echo " 'c2'     : check double outputs with the cpp backend in -ec, -os/-vec -fpga-mem and -mem2"
@@ -441,6 +442,17 @@ $(eval $(call LEG, ocpp/float/ftz2, ocpp, impulsearch.cpp, -I dsp -single -ftz 2
 ocpp-float: leg/ocpp/float leg/ocpp/float/mcd0 \
 	leg/ocpp/float/vec/lv0 leg/ocpp/float/vec/lv1 \
 	leg/ocpp/float/ftz2
+
+# the scalar loop of ocpp cut in several loops per chunk (-cut) : the default threshold, and a
+# threshold of 20 operations per sample, which cuts every program the search can cut
+$(eval $(call LEG, ocpp/double/cut, ocpp, impulsearch.cpp, -I dsp -double -cut))
+$(eval $(call LEG, ocpp/double/cut/min20, ocpp, impulsearch.cpp, -I dsp -double -cut -cut-min 20))
+$(eval $(call LEG, ocpp/float/cut, ocpp, impulsearch.cpp, -I dsp -single -cut))
+$(eval $(call LEG, ocpp/float/cut/min20, ocpp, impulsearch.cpp, -I dsp -single -cut -cut-min 20))
+
+.PHONY: ocpp-cut
+ocpp-cut: leg/ocpp/double/cut leg/ocpp/double/cut/min20 \
+	leg/ocpp/float/cut leg/ocpp/float/cut/min20
 
 # The controls legs (rule 6 of "The contract of a gate", tests/TESTING.md) : the controls
 # driver sets every slider, numerical entry and checkbox to a value drawn inside its range,

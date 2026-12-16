@@ -124,6 +124,10 @@ everywhere, so running a subset is normal — but choose it knowingly:
 - `ocpp` and `ocpp-float` cover the legacy backend in double and single
   precision, each in scalar mode, with `-mcd 0`, with `-ftz 2`, and with
   `-vec` at `lv 0` / `lv 1`. The continuous integration never exercises it.
+- `ocpp-cut` runs the legacy backend under `-cut`, double and single
+  precision, at the default threshold and at `-cut-min 20` (11 and 13 of
+  the 113 programs are cut). Required for a change to `-cut`
+  (`planCut` and the cut loops of `compile_scal.cpp`, `Klass::printCutLoops`).
 
 **OpenMP (`-omp`) and the scheduler (`-sch`) are optional.** Neither is
 required for routine compiler validation or integration into `master-dev`;
