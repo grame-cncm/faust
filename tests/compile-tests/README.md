@@ -563,6 +563,17 @@ program; a symbol the letrec does not define is an `undefined symbol` error.
 python3 tests/compile-tests/empty-letrec.py --faust build/bin/faust
 ```
 
+### Parallel modes of ocpp
+
+`ocpp-parallel-modes.py` checks that `-lang ocpp` refuses `-omp` and `-sch`
+with a message, and keeps `-vec` (routed to `-ls`); the `cpp` backend keeps
+both modes. The OpenMP emission of ocpp declared the block buffers inside an
+`omp single` block and used them after it: its C++ did not compile.
+
+```sh
+python3 tests/compile-tests/ocpp-parallel-modes.py --faust build/bin/faust
+```
+
 ### Foreign functions of the LLVM backend
 
 `llvm-foreign-functions.py` compiles, with `-lang llvm` in single and double

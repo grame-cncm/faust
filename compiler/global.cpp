@@ -2517,12 +2517,19 @@ bool global::processCmdline(int argc, const char* argv[])
 #endif
     // The old backend's scheduler emission is a deliberate dead end (its
     // generateRec starts with faustassert(false)) : refuse cleanly instead
-    // of asserting on the first recursive program. -omp and -vec stay
-    // allowed (the OpenMP printer works, -vec routes to the super-node
-    // graph).
+    // of asserting on the first recursive program. Its OpenMP emission is
+    // refused as well : printed around the loops of -ls, it declares the
+    // block buffers inside an 'omp single' block and uses them after it, so
+    // the C++ does not compile, and without a work-sharing construct every
+    // thread would run the whole block on the same buffers. -vec stays
+    // allowed : it routes to the super-node graph of -ls.
     if (gOutputLang == "ocpp" && gSchedulerSwitch) {
         throw faustexception(
             "ERROR : the scheduler (-sch) mode is not supported by the 'ocpp' backend\n");
+    }
+    if (gOutputLang == "ocpp" && gOpenMPSwitch) {
+        throw faustexception(
+            "ERROR : the OpenMP (-omp) mode is not supported by the 'ocpp' backend\n");
     }
     if (gOneSample && gOutputLang != "cpp" && gOutputLang != "c" && gOutputLang != "dlang" &&
         !startWith(gOutputLang, "cmajor") && gOutputLang != "fir" && gOutputLang != "rust") {
