@@ -169,9 +169,10 @@ def main():
         r = run(faust, ["-lang", "ocpp", "-vec", "-o", "t.cpp"], program, cwd)
         if r.returncode != 0 or "compiles the clock regions by the scalar emission" not in r.stderr:
             errors.append(f"-lang ocpp -vec : expected the scalar emission of the region, got {r.stderr.strip()[:120]!r}")
-        for options in (["-lang", "ocpp", "-omp"],):  # (-sch is refused by -lang ocpp anyway)
+        # -lang ocpp refuses -omp itself, for any program (and -sch as well), before the regions
+        for options in (["-lang", "ocpp", "-omp"],):
             r = run(faust, options, program, fresh())
-            if r.returncode == 0 or "is not compiled yet by the scheduler and OpenMP modes" not in r.stderr:
+            if r.returncode == 0 or "the OpenMP (-omp) mode is not supported by the 'ocpp' backend" not in r.stderr:
                 errors.append(f"{' '.join(options)} : expected the refusal, got {r.stderr.strip()[:120]!r}")
         verdict("code generation", errors, "a region is compiled by -lang ocpp, by the scalar emission under -vec, refused elsewhere")
 
