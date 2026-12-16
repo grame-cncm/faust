@@ -3,17 +3,20 @@
 
 si.smooth of a control is the node IRM(x; p), y = mix(p, x, y'). In single precision the C and
 C++ generators write it by its error e = y - x : the jump x' - x added to the error once per
-block, e = p * e' and y = x + e per sample. The weighted sum (1 - p) * x + p * y' stops up to
-ulp(x) / (2 (1 - p)) short of x, 0.06 short of 4000 for si.smoo at 48 kHz ; the error form
-reaches x. In double precision the code is the weighted sum.
+block, e = p * e' and y = x + e per sample. Under -ec, as in the generators other than C and C++
+(LLVM, interpreter, wasm, Rust...), the block code does not run before the samples : the same
+recursion is written at every sample, e = p * (e' + (x' - x)). The weighted sum
+(1 - p) * x + p * y' stops up to ulp(x) / (2 (1 - p)) short of x, 0.06 short of 4000 for si.smoo
+at 48 kHz ; the error form reaches x. In double precision the code is the weighted sum.
 
 The programs : si.smoo of a slider in [0, 5000], alone, and feeding a comparison (a node that
 reaches a decision, as the reed of a clarinet) ; si.smooth(ba.tau2pole(0.1)) of the same slider.
 The slider goes from 0 to 4000, then to 4001, then to 1000 ; each value is held 4 s at 48 kHz.
 
 1. The code : in single precision, compute() holds the error and the previous target, fields
-   of their own, and adds the jump before its loop ; in double precision it does not.
-2. The values, in cpp, cpp -vec and ocpp : in single precision, the output equals the target
+   of their own, and adds the jump before its loop (at every sample under -ec) ; in double
+   precision it does not.
+2. The values, in cpp, cpp -vec, cpp -ec and ocpp : in single precision, the output equals the target
    exactly over the last second of each value, and is never below 0, the lower bound of its
    certified interval (the form may cross 0 by a rounding, its output is bounded there) ; in
    double precision, it is within 1e-8 of the target (the weighted sum stops up to 1e-9 short
@@ -77,6 +80,7 @@ int main()
     for (double t : targets) {
         *ui.fX = FAUSTFLOAT(t);
         for (int n = 0; n < hold; n += block) {
+            dsp.control();  // the control code of -ec (empty otherwise)
             dsp.compute(block, nullptr, outputs);
             if (n >= hold - sr) {
                 for (int i = 0; i < block; i++) printf("%a\n", double(outs[0][i]));
@@ -143,11 +147,13 @@ def main():
         for name, src in DSP.items():
             dsp = work / f"{name}.dsp"
             dsp.write_text(src)
-            for lang, extra in (("cpp", []), ("cpp", ["-vec"]), ("ocpp", [])):
+            for lang, extra in (("cpp", []), ("cpp", ["-vec"]), ("cpp", ["-ec"]), ("ocpp", [])):
                 for prec in ("single", "double"):
                     case = f"{name:8s} {lang:4s} {' '.join(extra):4s} {prec}"
                     code = compute_part(faust(args, dsp, lang, prec, extra, work / "gen.cpp"))
-                    jump = re.search(r"fIRMe\d+ = fIRMe\d+ \+ \(fIRMx\d+ - ", code) is not None
+                    block = r"fIRMe\d+ = fIRMe\d+ \+ \(fIRMx\d+ - "
+                    sample = r"fIRMe\d+ = \w+ \* \(fIRMe\d+ \+ \(\(fIRMx\d+ == "
+                    jump = re.search(sample if "-ec" in extra else block, code) is not None
                     if jump != (prec == "single"):
                         fails.append(case)
                         print(f"FAIL {case} : the jump of the target {'missing' if prec == 'single' else 'present'}")

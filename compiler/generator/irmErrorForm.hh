@@ -37,12 +37,16 @@
  * The error decays to 0 : the output reaches x, where the weighted sum stops up to
  * ulp(x) / (2 (1 - p)) short of it. Within a block x' - x is 0 and e' + 0 is e' : the values
  * are those of the definition computed at every sample, e = fl(p fl(e' + fl(x' - x))).
+ * Where the block code does not run before the samples (the generators other than C and C++,
+ * and C and C++ under -ec, -os or -sch), that definition is the code : per sample,
+ * e = fl(p fl(e' + fl(x' - x))), x' = x and y = fl(x + e), as si.smooth writes it.
  *
  * Once per block as well, an error that x + e' no longer moves is 0 : |e| only decreases,
  * x + e stays between x and x + e', rounded to x, and no output changes. So is an error below
  * the smallest normal float, which only x = 0 (or a subnormal x) still reads : the output
  * moves by less than it. Without them the error stays on a subnormal value, fl(p e) = e, and
  * every product of the loop is subnormal (several times slower on x86 without flush-to-zero).
+ * Written at every sample, only the subnormal error is set to 0, after each update.
  *
  * The bound. With g = x + e the output before its rounding, and e' = g' - x' exactly,
  * g = (1 - p) x + p g' - p a D - p k (x - g' + a D), D = x - x', |a| <= u, |k| <= 2u + u^2 :
@@ -115,20 +119,34 @@ inline bool irmErrorBounds(Tree sig, Tree x, Tree p, IrmErrorBounds& b)
 }
 
 /**
- * The error form applies : a real slow smoother in single precision, in the C and C++
- * generators, whose compute function runs the block code before its samples (not under -ec
- * or -os, nor under -sch, whose tasks do not see the block's variables) ; not under the -ls of
- * ocpp, whose emission reads the smoother's own past (C and C++ ignore -ls)
+ * The error form written once per block : in the C and C++ generators (cpp, c) and in ocpp, whose
+ * compute function runs the block code before its samples (not under -ec or -os, nor under -sch,
+ * whose tasks do not see the block's variables) ; not under the -ls of ocpp, whose emission reads
+ * the smoother's own past (C and C++ ignore -ls). Elsewhere the FIR generator writes it at every
+ * sample (InstructionsCompiler::generateIRMError), with the same values.
+ */
+inline bool irmErrorFormByBlock()
+{
+    if (gGlobal->gExtControl || gGlobal->gOneSample || gGlobal->gSchedulerSwitch ||
+        gGlobal->optionApplies(global::ScopedOption::kLoopSplit)) {
+        return false;
+    }
+    return gGlobal->gOutputLang == "cpp" || gGlobal->gOutputLang == "c" || gGlobal->gOutputLang == "ocpp";
+}
+
+/**
+ * The error form applies : a real slow smoother in single precision, in every generator of the
+ * FIR (once per block or at every sample, irmErrorFormByBlock) ; in ocpp, whose emission has
+ * only the form of the block, where that form applies
  */
 inline bool irmErrorFormApplies(Tree sig, Tree x, Tree p)
 {
     const int vr = std::max(getCertifiedSigType(x)->variability(), getCertifiedSigType(p)->variability());
-    if (gGlobal->gFloatSize != 1 || gGlobal->gExtControl || gGlobal->gOneSample || gGlobal->gSchedulerSwitch ||
-        gGlobal->optionApplies(global::ScopedOption::kLoopSplit) || vr == kSamp ||
-        getCertifiedSigType(sig)->nature() != kReal || getCertifiedSigType(x)->nature() != kReal) {
+    if (gGlobal->gFloatSize != 1 || vr == kSamp || getCertifiedSigType(sig)->nature() != kReal ||
+        getCertifiedSigType(x)->nature() != kReal) {
         return false;
     }
-    if (gGlobal->gOutputLang != "cpp" && gGlobal->gOutputLang != "c" && gGlobal->gOutputLang != "ocpp") {
+    if (gGlobal->gOutputLang == "ocpp" && !irmErrorFormByBlock()) {
         return false;
     }
     IrmErrorBounds b;
