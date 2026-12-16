@@ -553,9 +553,6 @@ void global::reset()
     gReassoc        = false;
     gCut            = false;
     gCutMin         = 200;
-    gCutLoops       = 4;
-    gCutExport      = "";
-    gCutFile        = "";
     gRingPreload    = false;
     gPrintSignature = false;
     gLazySelect     = false;
@@ -1097,7 +1094,7 @@ const ScopedOptionRow kScopedOptions[] = {
      nullptr},
     // the classic scalar loop of ocpp cut in two loops per chunk (LA-COUPE-DANS-LE-SCALAIRE) :
     // not under -ls, whose emission builds its own loops, nor under -sch or -omp
-    {SO::kCut, "-cut", [](const global& g) { return g.gCut || !g.gCutFile.empty(); }, kOcppBackend,
+    {SO::kCut, "-cut", [](const global& g) { return g.gCut; }, kOcppBackend,
      nullptr,
      [](const global& g) { return !ocppSplits(g) && !g.gSchedulerSwitch && !g.gOpenMPSwitch; }},
 };
@@ -1228,12 +1225,8 @@ void global::printCompilationOptions(stringstream& dst, bool backend)
     scoped(SO::kReassoc);
     if (scoped(SO::kCut)) {
         dst << "-cut-min " << gCutMin << " ";
-        dst << "-cut-loops " << gCutLoops << " ";
         if (gVecSizeSet && !gVectorSwitch) {
             dst << "-vs " << gVecSize << " ";
-        }
-        if (!gCutFile.empty()) {
-            dst << "-cut-file " << gCutFile << " ";
         }
     }
     scoped(SO::kRingPreload);
@@ -2395,21 +2388,6 @@ bool global::processCmdline(int argc, const char* argv[])
             gCutMin = std::atoi(argv[i + 1]);
             i += 2;
 
-        } else if (isCmd(argv[i], "-cut-loops", "--scalar-cut-loops") && (i + 1 < argc)) {
-            gCutLoops = std::atoi(argv[i + 1]);
-            if (gCutLoops < 2) {
-                throw faustexception("ERROR : -cut-loops needs at least 2 loops\n");
-            }
-            i += 2;
-
-        } else if (isCmd(argv[i], "-cut-export", "--scalar-cut-export") && (i + 1 < argc)) {
-            gCutExport = argv[i + 1];
-            i += 2;
-
-        } else if (isCmd(argv[i], "-cut-file", "--scalar-cut-file") && (i + 1 < argc)) {
-            gCutFile = argv[i + 1];
-            i += 2;
-
         } else if (isCmd(argv[i], "-reassoc", "--reassociate")) {
             gReassoc = true;
             i += 1;
@@ -3235,18 +3213,6 @@ string global::printHelp()
     sstr << tab
          << "-cut-min <W> --scalar-cut-min <W>       (ocpp) no cut below W operations per sample "
             "(default 200), and no loop of a cut is cut again below W."
-         << endl;
-    sstr << tab
-         << "-cut-loops <N> --scalar-cut-loops <N>   (ocpp) at most N loops per chunk, a loop of the cut "
-            "cut again by the same search (default 4 ; 2 : a single cut)."
-         << endl;
-    sstr << tab
-         << "-cut-export <prefix> --scalar-cut-export <prefix> (ocpp) the graph of the cut in "
-            "<prefix>.txt, the code unchanged."
-         << endl;
-    sstr << tab
-         << "-cut-file <file> --scalar-cut-file <file> (ocpp) the cut read from a file, lines "
-            "'p <node> <part>'."
          << endl;
     sstr << tab
          << "-reassoc    --reassociate               (ocpp, experimental) late reassociation of "

@@ -312,9 +312,6 @@ struct global {
                           // (1 = every operation, the SSA form ; 0 = off)
     bool        gCut;        // -cut : the classic scalar loop cut in loops by minimum cuts (ocpp)
     int         gCutMin;     // -cut-min <W> : no cut below W operations per sample
-    int         gCutLoops;   // -cut-loops <N> : at most N loops per chunk
-    std::string gCutExport;  // -cut-export <prefix> : the graph of the cut in <prefix>.txt
-    std::string gCutFile;    // -cut-file <file> : the part of each node, read from a file
     bool gReassoc;        // -reassoc option : late state-join reassociation of the sums inside
                           // single-definition recursive groups (off-path terms first and flat,
                           // state-dependent terms joined last -- minimal recurrence chain)
