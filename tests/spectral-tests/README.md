@@ -1,0 +1,95 @@
+# Spectral processing in `interleaved`
+
+A spectral processing in Faust is a circuit of frames: an FFT of the frame
+(`an.fft` of `analyzers.lib`), a processing of the bins, an inverse FFT
+(`an.ifft`), the whole circuit made a frame circuit by
+`interleaved(1, 1, C)`. `interleaved(1, 1, C)` gives to `C`, once per frame of
+`N` instants, the `N` samples of the frame in the order of time, and unrolls
+its `N` results over the `N` instants that follow: the result `j` of the frame
+`f` (the samples `fN .. fN+N-1`) is the output at the instant `fN + N - 1 + j`,
+a latency of `N - 1`, and the output is 0 before the first frame is complete.
+
+## The check
+
+`spectral-check.py` compiles each program with `-lang ocpp`, runs it on a
+pseudo-random input (integers of 24 bits over 2^23, exact in float and in
+double), in blocks of several sizes so that a frame crosses the limits of the
+blocks, and compares its samples with a model: the same calculation, frame by
+frame, by numpy in double. The error is the largest difference over the run,
+in dB relative to the largest sample of the model.
+
+The programs, for each size `N` of the frame (8, 32 and 128 by default):
+
+| program | what it checks |
+| :--- | :--- |
+| analysis | the power spectrum of each frame, `|X(m)|^2`, unrolled: the FFT alone |
+| frames, identity | `ifft(fft(x))`: the input delayed by `N - 1` |
+| frames, complex filter | a complex gain per bin without symmetry: an inversion of the bins, or a conjugation, changes the result |
+| frames, gain of a control | the bins below `N/4` times a slider |
+| frames, gate | a bin kept when `|X(m)|^2` is above a slider: a nonlinear processing (the margin of the threshold over the run is printed) |
+| overlap-add, identity | two regions, the second on the input delayed by `N/2`, square-root Hann windows: also compared with the input itself, delayed by `3N/2 - 1` |
+| overlap-add, complex filter | the same, with the complex filter |
+
+A program passes when its error is below -260 dB in double, -115 dB in float.
+`--plant` adds a fault (a sample of the output changed by 1e-9 of the largest
+one, 1e-3 in float; the output delayed by one instant; a twiddle factor of the
+FFT changed by 1e-9, 1e-3 in float): every program must then fail.
+
+```sh
+make -C tests/spectral-tests check check-single check-plant FAUST=<faust> CXX=<c++>
+```
+
+The script needs numpy. The library path is `libraries/` of the tree unless
+`FAUST_LIB_PATH` is set.
+
+## The costs
+
+`spectral-bench.py` reports, for each size and each processing, the time of
+faust, the number of arithmetic operations in the code of a frame, the time of
+the C++ compiler, and the cost of a run: nanoseconds per sample, and the cost
+of the worst and of the median block. The whole frame is computed at one
+instant, so one block in `N / block` carries all the work. The same costs are
+given for two references of the same semantics: a radix-2 FFT written in C++,
+and vDSP on macOS. The references are first checked against the Faust code.
+
+`--no-norm` runs faust with `FAUST_OPT=FAUST_SIG_NO_NORM`, without the normal
+form: a diagnosis, not a mode of use. `--barrier` takes the FFT of
+`barrier-fft.lib`: the radix-2 FFT of `analyzers.lib` with `attach(_, 0)` after
+each stage of butterflies, which the normal form does not distribute a sum
+through. The normal form writes each output of a linear circuit as a flat sum
+of its inputs: an FFT becomes the dense matrix of the transform, whose
+butterflies `shareSums` finds again within its budget and only while the
+coefficients keep their magnitudes; with the barriers each stage stays a stage.
+
+## The distribution of a frame
+
+`spread-prototype.py` rewrites the code of a frame (the body of
+`if (iGuard0)`) into `N` slices of about the same number of operations; the
+slice `p` runs at the instant `p` of the next frame, on a copy of the samples
+of the frame. Its output is that of `interleaved(1, 1, C : par(i, N, mem))`:
+the code of one frame delayed by `N`, sample for sample. It is a measurement
+of what the compiler could do, not its implementation.
+
+`spread-bench.py` checks that the spread code gives the samples of the code of
+faust delayed by `N`, bit for bit, and measures both: the mean cost per sample,
+and the worst block (the largest, over the blocks, of the smallest time of the
+block over the runs).
+
+## The schedule by phase
+
+`phase-schedule.py` reads the code of a frame and gives, for each assignment,
+its release (the last sample of the frame it depends on) and its deadline (the
+first output that needs it). The work released and due at the last instant of
+the frame is forced there: no schedule at the latency of `interleaved` computes
+less at that instant. The script gives this forced work, and the peak of a list
+schedule by earliest deadline at the latency of `interleaved`, and with `d`
+more instants of latency (`interleaved(1, 1, C) : @(d)`, the same samples
+delayed): `d` = `N/16`, `N/8`, `N/4`.
+
+```sh
+python3 tests/spectral-tests/phase-schedule.py <generated.cpp>...
+```
+
+All the C++ code of the measures is compiled under the execution contract of
+the measures: no `-ffast-math`, `-ffp-contract=fast`, `-fno-math-errno`, and
+denormals flushed to zero (`ftz.h`, included by `-include`).

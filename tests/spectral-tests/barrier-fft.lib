@@ -1,0 +1,17 @@
+// The radix-2 FFT and inverse FFT of analyzers.lib (an.fft, an.ifft), with attach(_, 0) after
+// each stage of butterflies : the normal form does not distribute a sum through attach, so
+// that each stage stays a stage, N log2 N operations, instead of the dense matrix of the
+// transform. An experiment of spectral-bench.py --barrier, not a library.
+bar(n) = par(i, 2 * n, attach(_, 0));
+bfft(N) = si.cbus(N) : an.c_bit_reverse_shuffle(N) : fb(N)
+with {
+  fb(1) = _, _;
+  fb(n) = si.cbus(n) : (fb(n / 2) <: (si.cbus(n / 2), si.cbus(n / 2))), (fb(n / 2) <: (si.cbus(n) : tw(n))) :> si.cbus(n) : bar(n)
+  with { tw(n) = par(k, n, si.cmul(cos(w(k)), 0 - sin(w(k)))) with { w(k) = 2.0 * ma.PI * float(k) / float(n); }; };
+};
+bifft(N) = si.cbus(N) : an.c_bit_reverse_shuffle(N) : fb(N)
+with {
+  fb(1) = _, _;
+  fb(n) = si.cbus(n) : (fb(n / 2) <: (si.cbus(n / 2), si.cbus(n / 2))), (fb(n / 2) <: (si.cbus(n) : tw(n))) :> si.cbus(n) : par(i, 2 * n, /(2.0)) : bar(n)
+  with { tw(n) = par(k, n, si.cmul(cos(w(k)), sin(w(k)))) with { w(k) = 2.0 * ma.PI * float(k) / float(n); }; };
+};
