@@ -229,6 +229,25 @@ every bin apart, and `--reference FAUST_SPECTRAL_NO_LOOP` compares the two
 codes bit for bit (`make check-loop`). `FAUST_SPECTRAL_LOOP_TRACE=1` tells, for
 each output, whether its bins have a loop, or why not.
 
+`spectral-nesting-check.py` checks the construction nested with the other
+clock regions. The regions compose: a region is a circuit of the clock where
+it is placed, and the model of a nesting composes the model of the
+construction with the model of each region (ondemand runs at the demanded
+instants and holds its outputs, upsampling runs n times per instant on its
+input held and gives the last value, downsampling runs at the instants 0, n,
+2n... and holds). Two families of programs: a spectral in a region (ondemand,
+upsampling by 4, downsampling by 4, both, interleaved, beside the same
+spectral on the base clock, two spectrals in series, a recursion through a
+spectral), and a region in `P`, on the clock of the frames (ondemand, with and
+without a control, upsampling, downsampling, interleaved, a spectral, a table,
+a delay of 20 frames, `ma.SR`). `ma.SR` in `P` is the rate of the clock where
+the spectral is placed: four times the rate of the program in an upsampling
+by 4. Each program runs under four partitions of its samples in blocks (mixed
+sizes, blocks of one sample, odd sizes with empty blocks, one block); its
+samples must match the model in each one, a program without control must give
+the same samples bit for bit in every partition, and a second pass after
+`instanceClear` must give the samples of the first one, bit for bit.
+
 `spectral-processes.py` writes well-known processes with the construction
 (a gate, a brickwall band, a denoiser by spectral subtraction, robotization, a
 compressor, a freeze, a blur, a cross synthesis), and the same processes in C++
@@ -238,6 +257,6 @@ mean time per sample, the worst block, and the worst block once every buffer
 has been touched.
 
 ```sh
-make -C tests/spectral-tests check-construct check-construct-plant check-schedule check-loop FAUST=<faust> CXX=<c++>
+make -C tests/spectral-tests check-construct check-construct-plant check-schedule check-loop check-nesting FAUST=<faust> CXX=<c++>
 python3 tests/spectral-tests/spectral-processes.py --work <dir> --cxxflags "-O3 -march=native -ffp-contract=fast -fno-math-errno" --cpus 2
 ```
