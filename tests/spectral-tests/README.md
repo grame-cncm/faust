@@ -90,6 +90,39 @@ delayed): `d` = `N/16`, `N/8`, `N/4`.
 python3 tests/spectral-tests/phase-schedule.py <generated.cpp>...
 ```
 
+## The progressive FFT
+
+`fft-schedules.py` builds the graph of the butterflies of a frame for the four
+radix-2 forms (decimation in time or in frequency, forward and inverse), with a
+gate on each bin between the two FFTs, and gives the forced work and the peak
+of a schedule by earliest deadline, in times the flat level, for `d` = 0 to `N`.
+
+```sh
+python3 tests/spectral-tests/fft-schedules.py 64,256,1024
+```
+
+`progressive-fft.py` emits the C++ code a compiler would emit for one frame:
+a forward FFT in decimation in frequency (input in natural order, bins in
+bit-reversed order), the gate, an inverse FFT in decimation in time (input
+bit-reversed, output in natural order), no permutation. Its butterflies are
+scheduled over the instants of the frame by earliest deadline, then stage,
+then position in the stage; the smallest capacity that meets every deadline
+is found by bisection. `--emit ranges` (the default) runs, at each instant, one
+loop per stage over a contiguous range of butterflies; `--emit tables` lists
+the operations of each instant. `--grain Q` runs the work once every `Q`
+instants. The progressive code is compared bit for bit with the same
+operations run at the end of the frame (the burst code), and with numpy. It
+reports the mean cost per sample and the worst block of the progressive code,
+the burst code, a radix-2 FFT in C++ and vDSP (macOS) or FFTW 3 (Linux, the
+shared library of the system, declared without its headers), and the worst
+block once the first 1/32 of the run is left out.
+
+```sh
+python3 tests/spectral-tests/progressive-fft.py --grain 16 --sizes 256,1024,4096 --delays 0,4,1 --work <dir>
+```
+
+`--delays` gives the denominators of `d`: 0, then `N/4`, `N`.
+
 All the C++ code of the measures is compiled under the execution contract of
 the measures: no `-ffast-math`, `-ffp-contract=fast`, `-fno-math-errno`, and
 denormals flushed to zero (`ftz.h`, included by `-include`).
