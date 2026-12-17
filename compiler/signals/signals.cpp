@@ -329,6 +329,33 @@ SIGS_API bool isSigSpecOut(Tree s, Tree& clk, Tree& time, int& n, int& r, int& d
     return true;
 }
 
+SIGS_API Tree sigSpecHold(Tree clk, Tree time, Tree x, int n, int r, int d)
+{
+    if (isClkRoot(clk)) {
+        tlib::error("ERROR : a control held by a spectral processing has no clock\n");
+    }
+    return A().SpecHold(clkOf(clk), time, x, n, r, d);
+}
+
+SIGS_API bool isSigSpecHold(Tree s)
+{
+    return s->node() == Node(sigs::g.SIGSPECHOLD);
+}
+
+SIGS_API bool isSigSpecHold(Tree s, Tree& clk, Tree& time, Tree& x, int& n, int& r, int& d)
+{
+    if (!isSigSpecHold(s)) {
+        return false;
+    }
+    clk  = s->branch(0);
+    time = s->branch(1);
+    x    = s->branch(2);
+    n    = tree2int(s->branch(3));
+    r    = tree2int(s->branch(4));
+    d    = tree2int(s->branch(5));
+    return true;
+}
+
 SIGS_API SpectralLayout spectralLayout(int n, int r, int d)
 {
     auto pow2 = [](int v) {

@@ -232,6 +232,14 @@ class SIGS_API TreeAlgebra : public SignalDispatch<Tree> {
         br.insert(br.end(), ys.begin(), ys.end());
         return tree(sigs::g.SIGSPECOUT, br);
     }
+    Tree SpecHold(const Clock<Tree>& clk, const Tree& time, const Tree& x, int n, int r, int d) const override
+    {
+        Tree c  = clkTree(clk);
+        Tree nn = tree(n);
+        Tree rr = tree(r);
+        Tree dd = tree(d);
+        return tree(sigs::g.SIGSPECHOLD, {c, time, x, nn, rr, dd});
+    }
     Tree DocConstantTbl(const Tree& n, const Tree& init) const override
     {
         return tree(sigs::g.SIGDOCONSTANTTBL, n, init);

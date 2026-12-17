@@ -99,6 +99,8 @@ enum class SignalOpcode : std::uint8_t {
     SpecBin,
     // the exit of a spectral processing, the frames of a channel added after their synthesis
     SpecOut,
+    // a control read by a spectral processing, its value at the end of each frame
+    SpecHold,
     Count
 };
 

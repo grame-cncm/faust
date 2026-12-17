@@ -211,6 +211,15 @@ class ClockRules {
             visible(clkParent(clk), time, sig);
             return clk;
         }
+        if (isSigSpecHold(sig)) {  // (mem), the control and the time being read by the parent
+            Tree time;
+            int  n, r, d;
+            isSigSpecHold(sig, clk, time, x, n, r, d);
+            wellFormed(clk, sig);
+            visible(clkParent(clk), x, sig);
+            visible(clkParent(clk), time, sig);
+            return clk;
+        }
         if (isSigSpecOut(sig)) {  // (up), for each bin of a frame ; the time is read by the parent
             Tree time;
             int  n, r, d;

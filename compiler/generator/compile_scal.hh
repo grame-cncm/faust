@@ -342,6 +342,8 @@ class ScalarCompiler : public Compiler {
     void        generateSpecTables();
     std::string generateSpecIn(Tree key);
     std::string generateSpecBin(Tree sig);
+    std::string generateSpecHoldKey(Tree key);
+    std::string generateSpecHold(Tree sig);
     std::string generateSpecOut(Tree sig);
     void        generateSpecExit(Tree out, const std::string& base);
     std::string guardedValue(Tree sig, const std::string& exp);

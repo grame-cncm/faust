@@ -131,6 +131,8 @@ void initSignalSymbols()
     g.SIGONEOF           = signal_signature.add("SigOneOf", kAudioRate);
     g.SIGSPECBIN         = signal_signature.add("SigSpecBin", kAudioRate);
     g.SIGSPECOUT         = signal_signature.add("SigSpecOut", kAudioRate);
+    // a value held from the end of a frame : at the rate of the samples whatever its operand
+    g.SIGSPECHOLD        = signal_signature.add("SigSpecHold", kAudioRate);
 
     initComputeSymbols();
     initClockSymbols();

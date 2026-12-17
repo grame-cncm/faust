@@ -397,6 +397,25 @@ bool Zones::isSpecInKey(Tree node, Tree& clk, Tree& time, Tree& x, int& n, int& 
     return true;
 }
 
+// The hold key of a control read by a spectral processing : SPECHOLD(node), the writing of the
+// value of the control at each end of a frame
+static Sym specHoldSym()
+{
+    static Sym s = symbol("SPECHOLD");
+    return s;
+}
+
+Tree Zones::specHoldKey(Tree spechold)
+{
+    faustassert(isSigSpecHold(spechold));
+    return tree(specHoldSym(), spechold);
+}
+
+bool Zones::isSpecHoldKey(Tree node, Tree& spechold)
+{
+    return isTree(node, specHoldSym(), spechold);
+}
+
 // The entry key of the entries of an input of an interleaved circuit : ENTRY(clock, phase, input)
 static Sym entrySym()
 {
@@ -864,6 +883,9 @@ Tree Zones::clockOf(Tree node) const
     if (int n, r, d; isSpecInKey(node, c, phase, x, n, r, d)) {
         return clkParent(c);  // a sample is written at each instant of the parent of the frames
     }
+    if (Tree hold; isSpecHoldKey(node, hold)) {
+        return clkParent(hold->branch(0));  // the value is written at the instants of the parent
+    }
     return signalClock(node);
 }
 
@@ -892,6 +914,11 @@ vector<Tree> Zones::operands(Tree node) const
         ds.push_back(ephase);
     } else if (isSigSpecBin(node)) {
         ds.push_back(specInKey(node));  // a bin is read once the frame is written and transformed
+    } else if (Tree hold; isSpecHoldKey(node, hold)) {
+        ds.push_back(hold->branch(2));  // the writing of the value reads the control and the time
+        ds.push_back(hold->branch(1));
+    } else if (isSigSpecHold(node)) {
+        ds.push_back(specHoldKey(node));  // a control is read once its value is written
     } else if (isExitKey(node, up) && isExit(up, c, ys)) {
         ds = ys;  // the assignment reads the signals of the region
         if (isSigSpecOut(up)) {

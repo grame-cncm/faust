@@ -1605,6 +1605,10 @@ void ScalarCompiler::compileNode(Tree s)
             generateSpecIn(s);  // a sample of an input of a spectral processing is pushed
             return;
         }
+        if (Tree hold; Zones::isSpecHoldKey(s, hold)) {
+            generateSpecHoldKey(s);  // a control is held at each end of a frame
+            return;
+        }
     }
     CS(s);
 }
@@ -1825,6 +1829,40 @@ string ScalarCompiler::generateSpecIn(Tree key)
     fClass->addExecCode(
         Statement(block, subst("$0.push($1Ring, $1R, $1I, $2($3), $4);", helper, name, ifloat(), value, t)));
     return name;
+}
+
+/**
+ * A control read by a spectral processing, SpecHold(c, time, x, n, r, d) : a field of the class,
+ * written in the loop of the parent of c at each end of a frame (time = 0 modulo h), read by P.
+ * P computes the frame dp instants after its end, possibly in a later call of compute : the
+ * field gives it the value of the control at the end of the frame, whatever dp and the grain.
+ */
+string ScalarCompiler::generateSpecHoldKey(Tree key)
+{
+    auto v = fExitNames.find(key);
+    if (v != fExitNames.end()) {
+        return v->second;
+    }
+    Tree       hold, clk, time, x;
+    int        n, r, d;
+    const bool held = Zones::isSpecHoldKey(key, hold) && isSigSpecHold(hold, clk, time, x, n, r, d);
+    faustassert(held);
+    string ctype, vname;
+    getTypedNames(getCertifiedSigType(x), "SpecHold", ctype, vname);
+    fExitNames[key] = vname;
+    fClass->addDeclCode(subst("$0 \t$1;", ctype, vname));
+    fClass->addClearCode(subst("$0 = 0;", vname));
+    const string block = zonePath(fZones->zoneOf(key));
+    const string t     = CS(time);
+    const string value = CS(x);
+    fClass->addExecCode(Statement(block, subst("if (($0 & $1) == 0) { $2 = $3; }", t, T(n / r - 1), vname, value)));
+    return vname;
+}
+
+string ScalarCompiler::generateSpecHold(Tree sig)
+{
+    const string vname = generateSpecHoldKey(Zones::specHoldKey(sig));
+    return generateCacheCode(sig, vname);
 }
 
 string ScalarCompiler::generateSpecBin(Tree sig)
@@ -7654,6 +7692,8 @@ string ScalarCompiler::generateCode(Tree sig)
         return generateCacheCode(sig, subst("$0[$1]", frame, T((uj + 1) % uk)));
     } else if (isSigSpecBin(sig)) {
         return generateSpecBin(sig);
+    } else if (isSigSpecHold(sig)) {
+        return generateSpecHold(sig);
     } else if (isSigSpecOut(sig)) {
         return generateSpecOut(sig);
     } else if (isSigBraid(sig)) {

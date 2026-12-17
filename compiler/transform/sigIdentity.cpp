@@ -114,6 +114,15 @@ Tree SignalIdentity::transformation(Tree sig)
         Tree time2 = self(stime);
         Tree x2    = self(sx);
         return sigSpecBin(clk2, time2, x2, sn, sr, sd, sb);
+    } else if (isSigSpecHold(sig)) {
+        // a control held by a spectral processing : its clock, its time, the control
+        Tree sclk, stime, sx;
+        int  sn, sr, sd;
+        isSigSpecHold(sig, sclk, stime, sx, sn, sr, sd);
+        Tree clk2  = selfClock(sclk);
+        Tree time2 = self(stime);
+        Tree x2    = self(sx);
+        return sigSpecHold(clk2, time2, x2, sn, sr, sd);
     } else if (isSigSpecOut(sig)) {
         // the exit of a spectral processing : its clock, its time, the bins of a frame
         Tree sclk, stime;

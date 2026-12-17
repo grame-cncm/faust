@@ -96,6 +96,33 @@ struct RateScope {
     }
 };
 
+// The spectral processing whose P is being propagated, when P computes its frames dp > 0
+// instants after their ends : a user interface element read in P is then held, SpecHold, so
+// that P reads its value at the end of the frame, whatever dp. The clock of the frames is in
+// the key of the memo, and a P is propagated under no other scope.
+struct SpecHoldContext {
+    Tree clk;
+    Tree time;
+    int  n, r, d;
+};
+static std::vector<SpecHoldContext> gSpecHolds;
+
+/// The user interface elements are held by the spectral processing as long as the scope lives
+struct SpecHoldScope {
+    explicit SpecHoldScope(const SpecHoldContext& c) { gSpecHolds.push_back(c); }
+    ~SpecHoldScope() { gSpecHolds.pop_back(); }
+};
+
+/// a user interface element, held when it is read in the P of a spectral processing
+static Tree heldControl(Tree w)
+{
+    if (gSpecHolds.empty()) {
+        return w;
+    }
+    const SpecHoldContext& c = gSpecHolds.back();
+    return sigSpecHold(c.clk, c.time, w, c.n, c.r, c.d);
+}
+
 struct PropagateMemoKey {
     Tree    fClock;  // the current clock : the same box under two clocks gives two results
     int     fRateUp;    // the sampling rate seen, a factor of the rate of the run
@@ -728,27 +755,27 @@ static siglist realPropagate(Tree clk, Tree slotenv, Tree path, Tree box, const 
 
     else if (isBoxButton(box, label)) {
         faustassert(lsig.size() == 0);
-        return makeList(sigButton(normalizePath(cons(label, path))));
+        return makeList(heldControl(sigButton(normalizePath(cons(label, path)))));
     }
 
     else if (isBoxCheckbox(box, label)) {
         faustassert(lsig.size() == 0);
-        return makeList(sigCheckbox(normalizePath(cons(label, path))));
+        return makeList(heldControl(sigCheckbox(normalizePath(cons(label, path)))));
     }
 
     else if (isBoxVSlider(box, label, cur, min, max, step)) {
         faustassert(lsig.size() == 0);
-        return makeList(sigVSlider(normalizePath(cons(label, path)), cur, min, max, step));
+        return makeList(heldControl(sigVSlider(normalizePath(cons(label, path)), cur, min, max, step)));
     }
 
     else if (isBoxHSlider(box, label, cur, min, max, step)) {
         faustassert(lsig.size() == 0);
-        return makeList(sigHSlider(normalizePath(cons(label, path)), cur, min, max, step));
+        return makeList(heldControl(sigHSlider(normalizePath(cons(label, path)), cur, min, max, step)));
     }
 
     else if (isBoxNumEntry(box, label, cur, min, max, step)) {
         faustassert(lsig.size() == 0);
-        return makeList(sigNumEntry(normalizePath(cons(label, path)), cur, min, max, step));
+        return makeList(heldControl(sigNumEntry(normalizePath(cons(label, path)), cur, min, max, step)));
     }
 
     else if (isBoxVBargraph(box, label, min, max)) {
@@ -1093,7 +1120,9 @@ static siglist realPropagate(Tree clk, Tree slotenv, Tree path, Tree box, const 
         // current clock extended by the cadence of the hops : 1 dp instants after the end of each
         // frame (spectralLayout, signals.hh). time = (t + 1) mod L at the instant t of the current
         // clock places the samples in the buffers of the frames. The imaginary parts of the bins 0
-        // and N/2 are 0 at the entry of P, and ignored at its exit.
+        // and N/2 are 0 at the entry of P, and ignored at its exit. P reads the user interface
+        // elements at the end of its frame, whatever dp : with dp > 0, each one is held there,
+        // SpecHold(c, time, w, N, R, d).
         int        n, r, d, ins, outs;
         const bool sizes = isBoxInt(t1, &n) && isBoxInt(t2, &r) && isBoxInt(t3, &d);
         faustassert(sizes);
@@ -1150,7 +1179,14 @@ static siglist realPropagate(Tree clk, Tree slotenv, Tree path, Tree box, const 
                 }
             }
         }
-        siglist ys = propagate(c, slotenv, path, t4, bins);
+        // P computes the frame m at t_m + dp : with dp > 0, its controls are held from t_m on
+        siglist ys;
+        if (layout.dp > 0) {
+            SpecHoldScope held({c, time, n, r, d});
+            ys = propagate(c, slotenv, path, t4, bins);
+        } else {
+            ys = propagate(c, slotenv, path, t4, bins);
+        }
         siglist results(outs / w);
         for (int o = 0; o < outs / w; o++) {
             tvec frame(ys.begin() + o * w, ys.begin() + o * w + w);

@@ -317,6 +317,18 @@ ostream& ppsig::print(ostream& fout) const
         fout << "SpecBin(" << clockText(sclk, text) << ", " << text(sx) << ", " << sn << ", " << sr << ", " << sd << ", " << sb << ")";
     }
 
+    else if (isSigSpecHold(fSig)) {
+        Tree sclk, stime, sx;
+        int  sn, sr, sd;
+        isSigSpecHold(fSig, sclk, stime, sx, sn, sr, sd);
+        auto text = [&](Tree t) {
+            stringstream ss;
+            ss << ppsig(t, fEnv, 0, fMaxSize, fNames);
+            return ss.str();
+        };
+        fout << "SpecHold(" << clockText(sclk, text) << ", " << text(sx) << ", " << sn << ", " << sr << ", " << sd << ")";
+    }
+
     else if (isSigSpecOut(fSig)) {
         Tree sclk, stime;
         int  sn, sr, sd;

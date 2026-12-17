@@ -207,12 +207,14 @@ Only the scalar code of `-lang ocpp` emits it.
 
 `spectral-construct-check.py` compiles programs written with the construction
 (the identity, a complex filter, a gain of a control, a gate, the previous
-frame by `mem`, a count of the frames, a smoothed magnitude, a hold of the bins, the
-product of two inputs, two outputs)
+frame by `mem`, a count of the frames, a smoothed magnitude, a hold of the bins, a
+control changed at each block, the product of two inputs, two outputs)
 for sizes, overlaps and delays, runs them in blocks of several sizes and
 compares them with a numpy model of the definition: below -250 dB in double,
 -100 dB in float. `--plant sample|shift|late` adds a fault that every check
-must see.
+must see. `P` reads its controls at the end of its frame : the control changed
+at each block tells the two readings apart only when `P` computes after the end
+of its frame (dp > 0 : h >= 128 and d >= 128, the sizes 128 and 256 with d = N).
 
 `spectral-schedule-check.py` compiles each program twice, the transforms
 spread over the frame and the transforms in one piece at the instant of `P`

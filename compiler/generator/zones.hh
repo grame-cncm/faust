@@ -189,6 +189,12 @@ class Zones {
     /// true for an input key, whose clock of the frames, time, input and sizes are then given
     static bool isSpecInKey(Tree node, Tree& clk, Tree& time, Tree& x, int& n, int& r, int& d);
 
+    /// The hold key of a control read by a spectral processing, SpecHold(c, time, x, n, r, d) :
+    /// the writing of the value of x at each end of a frame, at the instants of the parent of c
+    static Tree specHoldKey(Tree spechold);
+    /// true for a hold key, whose node SpecHold is then given
+    static bool isSpecHoldKey(Tree node, Tree& spechold);
+
     /// The exit key of the exit of a region, Up(c, y) : the assignment of its variable
     static Tree exitKey(Tree up);
     /// true for an exit key, whose exit is then given

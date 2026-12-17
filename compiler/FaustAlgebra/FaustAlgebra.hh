@@ -165,6 +165,19 @@ class FaustAlgebra : public FaustCoreAlgebra<T>
         return this->Select2(sel, u, nu);
     }
 
+    // A control read by a spectral processing : the value of x at the end of the last frame,
+    // held until the end of the next one. Its meaning for an analysis : a past value of x on the
+    // parent, x itself before the first frame (P never reads it there). An algebra that builds
+    // terms overrides it.
+    virtual T SpecHold(const Clock<T>& clk, const T& time, const T& x, int n, int r, int d) const
+    {
+        (void)time;
+        (void)n;
+        (void)r;
+        (void)d;
+        return this->Prefix(clk.parent(), x, x);
+    }
+
    protected:
     //--------------------------------------------------------------------------------
     // Copy and move operations are protected: derived algebras keep theirs, but

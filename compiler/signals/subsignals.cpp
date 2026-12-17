@@ -157,6 +157,13 @@ int getSubSignals(Tree sig, tvec& vsigs, bool visitgen)
         return 2;
     }
 
+    else if (isSigSpecHold(sig)) {
+        // a control held by a spectral processing reads its time and the control
+        vsigs.push_back(sig->branch(1));
+        vsigs.push_back(sig->branch(2));
+        return 2;
+    }
+
     else if (Tree sclk, stime; isSigSpecOut(sig)) {
         // the exit of a spectral processing reads the cadence of its clock, its time, then the
         // bins of a frame

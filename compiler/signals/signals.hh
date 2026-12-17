@@ -138,6 +138,15 @@ SIGS_API Tree sigSpecOut(Tree clk, Tree time, int n, int r, int d, const tvec& y
 SIGS_API bool isSigSpecOut(Tree s);
 SIGS_API bool isSigSpecOut(Tree s, Tree& clk, Tree& time, int& n, int& r, int& d, tvec& ys);
 
+/// A control read by a spectral processing : SpecHold(clk, time, x, n, r, d) is the signal of
+/// clk, the clock of the frames, that is worth, at each of its instants, the value of x at the end
+/// of the frame that P computes there. x is a signal of the parent of clk, a user interface
+/// element, written at each end of a frame, the instants where time = 0 modulo n/r : P reads
+/// the controls of the instant that ends its frame, whatever the instant where it computes.
+SIGS_API Tree sigSpecHold(Tree clk, Tree time, Tree x, int n, int r, int d);
+SIGS_API bool isSigSpecHold(Tree s);
+SIGS_API bool isSigSpecHold(Tree s, Tree& clk, Tree& time, Tree& x, int& n, int& r, int& d);
+
 /// The layout of spectral(n, r, d, P) in time. The work of the transforms is done at the ends of
 /// grains, the instants g - 1 modulo g, g = min(64, h) with h = n/r the hop. P runs dp instants
 /// after the end of its frame, dp = min(d/2 rounded down to a multiple of g, h - g) : the end of the

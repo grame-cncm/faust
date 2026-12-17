@@ -89,6 +89,8 @@ int main(int argc, char** argv) {
         if (done + b > total) b = (int)(total - done);
         for (int c = 0; c < ni; c++)
             for (int i = 0; i < b; i++) in[c][i] = (FAUSTFLOAT)input_sample(done + i + 1000003L * c);
+        // a control that changes at each block : P reads its value at the end of its frame
+        if (ui.z.count("v")) { *ui.z["v"] = (FAUSTFLOAT)(0.25 * (1 + k % 3)); }
         d.compute(b, ip.data(), op.data());
         for (int i = 0; i < b; i++) {
             for (int c = 0; c < no; c++) printf("%.17g ", (double)out[c][i]);
@@ -99,6 +101,18 @@ int main(int argc, char** argv) {
     return 0;
 }
 """
+
+
+BLOCKS = [7, 1, 64, 3, 165, 33, 128, 2]
+
+
+def control_at(t):
+    """the value of the control v at the instant t : 0.25 (1 + k mod 3) in the block k"""
+    k, start = 0, 0
+    while start + BLOCKS[k % 8] <= t:
+        start += BLOCKS[k % 8]
+        k += 1
+    return 0.25 * (1 + k % 3)
 
 
 def input_signal(total, c=0):
@@ -122,7 +136,8 @@ def windows(N, R):
 
 def model(xs, N, R, d, proc, nout):
     """the outputs of spectral(N, R, d, P) on the inputs xs, P computed by proc(frames of bins,
-    state) -> (bins of the outputs, state), the definition frame by frame"""
+    state, t) -> (bins of the outputs, state), t the instant that ends the frame, the definition
+    frame by frame"""
     h = N // R
     total = len(xs[0]) if xs else 4096
     a, s = windows(N, R)
@@ -136,7 +151,7 @@ def model(xs, N, R, d, proc, nout):
             src = x[max(lo, 0):t + 1]
             fr[N - len(src):] = src
             X.append(np.fft.rfft(a * fr))
-        Y, state = proc(X, state)
+        Y, state = proc(X, state, t)
         for o in range(nout):
             v = s * np.fft.irfft(Y[o], N)
             t0 = t + d
@@ -167,56 +182,61 @@ def hold(x, st):
 
 
 PROGRAMS = {
-    "identity": ("si.bus(N + 2)", 1, 1, lambda X, st, N, R: ([X[0]], st)),
+    "identity": ("si.bus(N + 2)", 1, 1, lambda X, st, N, R, t: ([X[0]], st)),
     "complex filter": (
         "par(k, M + 1, \\(xr, xi).(xr * a(k) - xi * b(k), xr * b(k) + xi * a(k)))"
         " with { a(k) = (1.0 + float(k)) / (2.0 + float(N)); b(k) = 0.25 * float((k % 3) - 1); }",
         1, 1,
-        lambda X, st, N, R: ([X[0] * ((1.0 + np.arange(N // 2 + 1)) / (2.0 + N) + 0.25j * ((np.arange(N // 2 + 1) % 3) - 1))], st),
+        lambda X, st, N, R, t: ([X[0] * ((1.0 + np.arange(N // 2 + 1)) / (2.0 + N) + 0.25j * ((np.arange(N // 2 + 1) % 3) - 1))], st),
     ),
     "gain of a control": (
         "par(k, M + 1, (*(G(k)), *(G(k))))"
         " with { g = hslider(\"g\", 0.5, 0, 1, 0.001); G(k) = (k < M / 4) * g + (k >= M / 4); }",
         1, 1,
-        lambda X, st, N, R: ([X[0] * np.where(np.arange(N // 2 + 1) < (N // 2) // 4, 0.375, 1.0)], st),
+        lambda X, st, N, R, t: ([X[0] * np.where(np.arange(N // 2 + 1) < (N // 2) // 4, 0.375, 1.0)], st),
     ),
     "gate": (
         "par(k, M + 1, \\(re, im).(select2(re * re + im * im > t, 0, re), select2(re * re + im * im > t, 0, im)))"
         " with { t = hslider(\"t\", 1, 0, 100000, 0.001); }",
         1, 1,
-        lambda X, st, N, R: ([np.where(X[0].real ** 2 + X[0].imag ** 2 > threshold(N, R), X[0], 0)], st),
+        lambda X, st, N, R, t: ([np.where(X[0].real ** 2 + X[0].imag ** 2 > threshold(N, R), X[0], 0)], st),
     ),
     "previous frame": (
         "par(k, N + 2, mem)",
         1, 1,
-        lambda X, st, N, R: ([st if st is not None else np.zeros(N // 2 + 1, complex)], X[0]),
+        lambda X, st, N, R, t: ([st if st is not None else np.zeros(N // 2 + 1, complex)], X[0]),
     ),
     "frame count": (
         "+(c), si.bus(N + 1) with { c = +(1) ~ _; }",
         1, 1,
-        lambda X, st, N, R: ([X[0] + np.eye(1, N // 2 + 1, 0)[0] * ((st or 0) + 1)], (st or 0) + 1),
+        lambda X, st, N, R, t: ([X[0] + np.eye(1, N // 2 + 1, 0)[0] * ((st or 0) + 1)], (st or 0) + 1),
     ),
     "smoothed magnitude": (
         "par(k, M + 1, \\(re, im).(re * g(re, im), im * g(re, im)))"
         " with { m(re, im) = sqrt(re * re + im * im); sm(re, im) = (\\(y).(0.7 * y + 0.3 * m(re, im))) ~ _;"
         " g(re, im) = sm(re, im) / max(m(re, im), 1e-30); }",
         1, 1,
-        lambda X, st, N, R: smoothed(X[0], st),
+        lambda X, st, N, R, t: smoothed(X[0], st),
     ),
     "hold": (
         "par(k, N + 2, hold) with { c = +(1) ~ _; fz = (c % 4) >= 2; hold(x) = (\\(y).(select2(fz, x, y))) ~ _; }",
         1, 1,
-        lambda X, st, N, R: hold(X[0], st),
+        lambda X, st, N, R, t: hold(X[0], st),
+    ),
+    "control of the frame end": (
+        "par(k, N + 2, *(v)) with { v = hslider(\"v\", 0.5, 0, 1, 0.25); }",
+        1, 1,
+        lambda X, st, N, R, t: ([X[0] * control_at(t)], st),
     ),
     "product of two inputs": (
         "ro.interleave(N + 2, 2) : par(k, M + 1, \\(ar, br, ai, bi).(ar * br - ai * bi, ar * bi + ai * br))",
         2, 1,
-        lambda X, st, N, R: ([X[0] * X[1]], st),
+        lambda X, st, N, R, t: ([X[0] * X[1]], st),
     ),
     "two outputs": (
         "si.bus(N + 2) <: (si.bus(N + 2), par(k, N + 2, *(0.5)))",
         1, 2,
-        lambda X, st, N, R: ([X[0], 0.5 * X[0]], st),
+        lambda X, st, N, R, t: ([X[0], 0.5 * X[0]], st),
     ),
 }
 
@@ -281,9 +301,9 @@ def main():
     parser.add_argument("--cxx", default="c++")
     parser.add_argument("--cxxflags", default="-O1 -ffp-contract=off")
     parser.add_argument("--options", default="-double", help="options of faust for this leg, e.g. '-double' or '' (float)")
-    parser.add_argument("--sizes", default="8,32,128")
+    parser.add_argument("--sizes", default="8,32,128,256")
     parser.add_argument("--overlaps", default="1,2,4", help="the values of R")
-    parser.add_argument("--delays", default="0,1,N/4", help="the values of d, N/k for a fraction of N, kN for a multiple")
+    parser.add_argument("--delays", default="0,1,N/4,N", help="the values of d, N/k for a fraction of N, kN for a multiple")
     parser.add_argument("--programs", default=",".join(PROGRAMS))
     parser.add_argument("--plant", choices=["sample", "shift", "late"], help="plant a fault, every check must fail")
     parser.add_argument("--work", type=Path, help="keep the programs in this directory")
@@ -326,7 +346,7 @@ def main():
                         print(f"{tag:48s}  FAIL {ys}")
                         failures += 1
                         continue
-                    ms = model(xs, N, R, d, lambda X, st: proc(X, st, N, R), nout)
+                    ms = model(xs, N, R, d, lambda X, st, t: proc(X, st, N, R, t), nout)
                     if args.plant == "sample":
                         scale0 = max(float(np.max(np.abs(m))) for m in ms)
                         ys[0][total // 2] += plant_size * scale0

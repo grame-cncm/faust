@@ -86,6 +86,11 @@ void SignalVisitor::visit(Tree sig)
         self(sig->branch(1));
         self(sig->branch(2));
         return;
+    } else if (isSigSpecHold(sig)) {
+        // a control held by a spectral processing reads its time and the control
+        self(sig->branch(1));
+        self(sig->branch(2));
+        return;
     } else if (isSigSpecOut(sig)) {
         // the exit of a spectral processing reads the cadence of its clock, its time, then the
         // bins of a frame

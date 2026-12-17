@@ -20,6 +20,7 @@
  ************************************************************************/
 
 #include "spectral_schedule.hh"
+#include "exception.hh"
 #include "signals.hh"
 
 #include <algorithm>
@@ -393,7 +394,10 @@ SpectralSchedule spectralSchedule(int N, int R, int d, int k, int l, bool oneBlo
                     lo = mid + 1;
                 }
             }
-            place(lo, at);
+            // hi is always a capacity that was placed (total, or a mid that succeeded), and the
+            // placement is deterministic : the bisection ends on a placement that succeeds
+            const bool placed = place(lo, at);
+            faustassert(placed);
             sch.capacity = int(lo);
             sch.total    = int(total);
             break;
