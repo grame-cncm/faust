@@ -77,7 +77,7 @@ def build(N):
     return ops, holder
 
 
-def schedule(N, ops, holder, d, grain=1, weights=None):
+def schedule(N, ops, holder, d, grain=1, weights=None, hop=None):
     rel = []
     for kind, a, b, w, preds in ops:
         rel.append(max((-(1 + p)) if p < 0 else rel[p] for p in preds))
@@ -103,6 +103,9 @@ def schedule(N, ops, holder, d, grain=1, weights=None):
     # operation released at r runs at the first such instant from r, and is due at the last such
     # instant up to its deadline
     Q = grain
+    # a frame starts every H instants : the load of an instant of the steady state is the sum of
+    # the loads of the frames in flight, the load of one frame folded on H
+    H = hop or N
     up = lambda t: (t // Q) * Q + Q - 1
     down = lambda t: ((t + 1) // Q) * Q - 1
 
@@ -114,12 +117,15 @@ def schedule(N, ops, holder, d, grain=1, weights=None):
         for k in order:
             st = build.where[k][0]
             t = up(max([rel[k], last.get(st, 0)] + [at[p] for p in ops[k][4] if p >= 0]))
-            while load.get(t, 0) + cost[k] > cap:
+            # every phase of the hop can be full : the deadline is checked at each step
+            while load.get(t % H, 0) + cost[k] > cap:
                 t += Q
+                if t > down(dl[k]):
+                    return None
             if t > down(dl[k]):
                 return None
             at[k] = last[st] = t
-            load[t] = load.get(t, 0) + cost[k]
+            load[t % H] = load.get(t % H, 0) + cost[k]
         return at
 
     lo, hi = max(cost), sum(cost)
@@ -193,17 +199,21 @@ def cpp_ranges(N, ops, at, span):
 
 
 PROC_RANGES = r"""
-// the frame : N real samples in, N results out, d instants after the latency of interleaved ;
-// at each instant, the ranges of the stages that have work
+// the frames : one frame of N real samples every H instants, N results out of each, d instants
+// after the latency of interleaved, added to the results of the other frames ; at each instant,
+// for each frame in flight, the ranges of the stages that have work
 struct Progressive {
-    static const int N = SIZE, L = LOG2N, D = DELAY, SPAN = SPANV;
+    static const int N = SIZE, L = LOG2N, D = DELAY, SPAN = SPANV, H = HOP, B = NBUF;
     // PAD doubles after each frame buffer : buffers N doubles apart (a multiple of 4 KiB) make the
     // loads of one alias the stores of another, the stages with large spans then cost several times more
-    double re[3][N + PADW], im[3][N + PADW], cw[N / 2], sw[N / 2], t;
+    double re[B][N + PADW], im[B][N + PADW], cw[N / 2], sw[N / 2], wa[N], ws[N], t;
     long now = 0;
     Progressive(double t_) : t(t_) {
         for (int k = 0; k < N / 2; k++) { cw[k] = cos(2 * M_PI * k / N); sw[k] = sin(2 * M_PI * k / N); }
-        for (int f = 0; f < 3; f++) for (int i = 0; i < N; i++) { re[f][i] = 0; im[f][i] = 0; }
+        for (int f = 0; f < B; f++) for (int i = 0; i < N; i++) { re[f][i] = 0; im[f][i] = 0; }
+        // the windows : none for one frame every N instants ; else the square root of the periodic
+        // Hann window, times sqrt(2H/N), in analysis and in synthesis (the products add up to 1)
+        for (int n = 0; n < N; n++) { wa[n] = ws[n] = H == N ? 1.0 : sqrt(0.5 - 0.5 * cos(2 * M_PI * n / N)) * sqrt(2.0 * H / N); }
     }
     inline void run(int r, double* __restrict R, double* __restrict I) {
         for (int e = kEntStart[r]; e < kEntStart[r + 1]; e++) {
@@ -232,15 +242,17 @@ struct Progressive {
     }
     void compute(int n, const double* in, double* out) {
         for (int i = 0; i < n; i++, now++) {
-            long f = now / N; int p = (int)(now % N);
-            re[f % 3][p] = in[i]; im[f % 3][p] = 0;
-            for (int back = 0; back < 3; back++) {
-                long g = f - back; if (g < 0) break;
-                int r = (int)(now - g * N);
-                if (r < SPAN) run(r, re[g % 3], im[g % 3]);
+            double y = 0;
+            for (long g = now / H; g >= 0; g--) {
+                long r = now - g * H;
+                if (r >= SPAN) break;
+                double* R = re[g % B]; double* I = im[g % B];
+                if (r < N) { R[r] = in[i] * wa[r]; I[r] = 0; }
+                run((int)r, R, I);
+                long j = r - (N - 1 + D);
+                if (j >= 0 && j < N) y += R[j] * ws[j] * (1.0 / N);
             }
-            long u = now - (N - 1 + D);
-            if (u < 0) { out[i] = 0; } else { long g = u / N; int j = (int)(u % N); out[i] = re[g % 3][j] * (1.0 / N); }
+            out[i] = y;
         }
     }
 };
@@ -357,18 +369,22 @@ struct Reference {
         }
 #endif
     }
+    // a whole frame every H instants : the last N samples, windowed, through the FFT, the gate and
+    // the inverse FFT, added to the results of the previous frames
+    static const int H = HOP;
+    double wa[N], ws[N], acc[N] = {0}; long now = 0;
     void compute(int n, const double* in, double* out) {
-        for (int i = 0; i < n; i++) {
-            inframe[phase] = in[i];
-            if (phase == N - 1) {
-                for (int k = 0; k < N; k++) { re[k] = inframe[k]; im[k] = 0; }
+        if (now == 0) for (int k = 0; k < N; k++) { wa[k] = ws[k] = H == N ? 1.0 : sqrt(0.5 - 0.5 * cos(2 * M_PI * k / N)) * sqrt(2.0 * H / N); }
+        for (int i = 0; i < n; i++, now++) {
+            inframe[now % N] = in[i];
+            out[i] = acc[now % N]; acc[now % N] = 0;
+            if ((now + 1) % H == 0 && now >= N - 1) {
+                for (int k = 0; k < N; k++) { re[k] = inframe[(now + 1 + k) % N] * wa[k]; im[k] = 0; }
                 fft(-1);
                 for (int m = 0; m < N; m++) GATE(re, im, m)
                 fft(+1);
-                for (int k = 0; k < N; k++) outframe[k] = re[k] / N;
+                for (int j = 0; j < N; j++) acc[(now + 1 + j) % N] += re[j] * ws[j] / N;
             }
-            out[i] = outframe[(phase + 1) % N];
-            phase = (phase + 1) % N;
         }
     }
 };
@@ -475,23 +491,34 @@ def calibrate(N, cwd, args, flags, chunk=150):
         f"static const int kEntLo[{len(bounds)}] = {{{','.join(str(b[1]) for b in bounds)}}};",
         f"static const int kEntHi[{len(bounds)}] = {{{','.join(str(b[2]) for b in bounds)}}};",
     ])
-    body = PROC_RANGES.replace("SIZE", str(N)).replace("LOG2N", str(L)).replace("DELAY", "0").replace("SPANV", str(span)).replace("PADW", str(args.pad))
+    body = PROC_RANGES.replace("SIZE", str(N)).replace("LOG2N", str(L)).replace("DELAY", "0").replace("SPANV", str(span)).replace("PADW", str(args.pad)).replace("HOP", str(N)).replace("NBUF", "3")
     src = CALIBRATE_MAIN.replace("TABLES", tables).replace("BODY", body).replace("PROC", "Progressive")
     src = src.replace("NSTAGES", str(2 * L + 1)).replace("FIRSTS", ",".join(map(str, firsts)))
     out = compile_run(cwd, "calibrate", src, args.cxx, flags, [], [math.floor(N / 3 * 8) / 8, 50])
     return [float(v) for v in out.split()]
 
 
-def model(x, N, d, thr):
+def windows(N, H):
+    if H == N:
+        return np.ones(N), np.ones(N)
+    w = np.sqrt(0.5 - 0.5 * np.cos(2 * np.pi * np.arange(N) / N)) * np.sqrt(2.0 * H / N)
+    return w, w
+
+
+def model(x, N, d, thr, H=None):
+    """frame m = x[mH .. mH+N-1], windowed ; its result j added at mH + N - 1 + d + j"""
+    H = H or N
+    wa, ws = windows(N, H)
     y = np.zeros(len(x))
-    for f in range(len(x) // N):
-        X = np.fft.fft(x[f * N:(f + 1) * N])
+    m = 0
+    while m * H + N <= len(x):
+        X = np.fft.fft(wa * x[m * H:m * H + N])
         X = np.where(X.real ** 2 + X.imag ** 2 > thr, X, 0)
-        r = np.fft.ifft(X).real
-        for j in range(N):
-            t = f * N + N - 1 + d + j
-            if t < len(y):
-                y[t] = r[j]
+        r = np.fft.ifft(X).real * ws
+        t0 = m * H + N - 1 + d
+        n = max(0, min(N, len(y) - t0))
+        y[t0:t0 + n] += r[:n]
+        m += 1
     return y
 
 
@@ -538,17 +565,20 @@ def main():
                         help="the gate between the FFTs : a select without branch (the code of select2), or a branch")
     parser.add_argument("--weights", choices=["kind", "calibrate"], default="kind",
                         help="the cost of an operation in the schedule : by its kind, or measured for each stage on this machine")
+    parser.add_argument("--overlap", type=int, default=1, help="R : a frame every N/R instants, square-root Hann windows when R > 1")
     parser.add_argument("--pad", type=int, default=64, help="doubles after each frame buffer (0 : buffers a power of 2 apart)")
     parser.add_argument("--emit", choices=["ranges", "tables"], default="ranges",
                         help="ranges : a loop per stage over a range of positions ; tables : the list of the operations")
     args = parser.parse_args()
     compile_run.gate = args.gate
+    if args.emit == "tables" and args.overlap != 1:
+        parser.error("--emit tables runs one frame every N instants : --overlap 1")
     flags = ["-std=c++17", *args.cxxflags.split(), "-include", str(HERE / "ftz.h")]
     cxxv = subprocess.run([args.cxx, "--version"], capture_output=True, text=True).stdout.splitlines()[0]
     apple = platform.system() == "Darwin"
     print(f"# C++ : {cxxv} ; {args.cxx} {args.cxxflags} -include ftz.h ; machine : {platform.machine()} {platform.platform()}")
     print(f"# runs : {args.samples} samples in blocks of {args.block}, {args.repeat} runs ; a gate on |X|^2 between the FFTs ;"
-          f" emission by {args.emit}, the work once every {args.grain} instants ; gate : {args.gate} ; pad : {args.pad} ; weights : {args.weights}")
+          f" emission by {args.emit}, the work once every {args.grain} instants ; gate : {args.gate} ; pad : {args.pad} ; weights : {args.weights} ; overlap : {args.overlap}")
     print("\t".join(["N", "d", "peak/flat (schedule)", "progressive ns/sample", "progressive worst us", "burst ns/sample", "burst worst us",
                      "C++ FFT ns/sample", "C++ FFT worst us", "vDSP or FFTW ns/sample", "vDSP or FFTW worst us", "check",
                      "progressive steady worst us", "progressive worst at sample", "vDSP or FFTW steady worst us"]), flush=True)
@@ -563,7 +593,7 @@ def main():
             ns = calibrate(N, cwd, args, flags)
             weights = [max(1, round(100 * v)) for v in ns]
             print(f"# N = {N} : ns per operation of each stage, " + " ".join(f"{v:.2f}" for v in ns), flush=True)
-        ref_src = MAIN.replace("TABLES", "").replace("BODY", REF.replace("SIZE", str(N))).replace("PROC", "Reference")
+        ref_src = MAIN.replace("TABLES", "").replace("BODY", REF.replace("SIZE", str(N)).replace("HOP", str(N // args.overlap))).replace("PROC", "Reference")
         refs["C++ FFT"] = compile_run(cwd, "ref", ref_src, args.cxx, flags, [], [args.samples, args.block, args.repeat, 0, thr]).split()
         fftw = Path("/usr/lib/x86_64-linux-gnu/libfftw3.so.3")
         if not apple and fftw.exists():
@@ -574,13 +604,15 @@ def main():
                                        [args.samples, args.block, args.repeat, 0, thr]).split()
         for den in [int(s) for s in args.delays.split(",")]:
             d = 0 if den == 0 else N // den
-            at, cap, work = schedule(N, ops, holder, d, args.grain, weights)
             span = 2 * N - 1 + d
+            hop = N // args.overlap
+            nbuf = -(-span // hop)  # a buffer from the first sample of its frame to the last result read
+            at, cap, work = schedule(N, ops, holder, d, args.grain, weights, hop)
             burst_at = [N - 1 + d] * len(ops)  # every operation at the end of the frame, its results d later
             srcs = {}
             for tag, sched in (("progressive", at), ("burst", burst_at)):
                 if args.emit == "ranges":
-                    body = PROC_RANGES.replace("SIZE", str(N)).replace("LOG2N", str(N.bit_length() - 1)).replace("DELAY", str(d)).replace("SPANV", str(span)).replace("PADW", str(args.pad))
+                    body = PROC_RANGES.replace("SIZE", str(N)).replace("LOG2N", str(N.bit_length() - 1)).replace("DELAY", str(d)).replace("SPANV", str(span)).replace("PADW", str(args.pad)).replace("HOP", str(hop)).replace("NBUF", str(nbuf))
                     tables = cpp_ranges(N, ops, sched, span)
                 else:
                     body = PROC.replace("SIZE", str(N)).replace("DELAY", str(d)).replace("SPANV", str(span)).replace("PADW", str(args.pad))
@@ -594,10 +626,10 @@ def main():
             same = dumps["progressive"] == dumps["burst"]
             y = np.array([float.fromhex(v) for v in dumps["progressive"]])
             x = input_signal(len(y))
-            ref = model(x, N, d, thr)
+            ref = model(x, N, d, thr, hop)
             err = float(np.max(np.abs(y - ref))) / float(np.max(np.abs(ref)))
             check = f"{'bit for bit' if same else 'DIFFERENT'} ; numpy {20 * math.log10(err) if err else -math.inf:.0f} dB"
-            row = [str(N), str(d), f"{cap * N / (work * args.grain):.2f}", res["progressive"][0], res["progressive"][1], res["burst"][0], res["burst"][1]]
+            row = [str(N), str(d), f"{cap * N / (args.overlap * work * args.grain):.2f}", res["progressive"][0], res["progressive"][1], res["burst"][0], res["burst"][1]]
             row += refs["C++ FFT"][:2]
             lib = refs.get("vDSP") or refs.get("FFTW")
             row += lib[:2] if lib else ["-", "-"]

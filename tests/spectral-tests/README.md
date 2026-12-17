@@ -123,6 +123,13 @@ python3 tests/spectral-tests/progressive-fft.py --grain 16 --sizes 256,1024,4096
 
 `--delays` gives the denominators of `d`: 0, then `N/4`, `N`.
 
+`--overlap R` starts a frame every `N/R` instants, with square-root Hann
+windows in analysis and synthesis (times `sqrt(2/R)`, so that their products
+add up to 1), and adds the results of the frames in flight. The schedule then
+folds the load of a frame on the hop: the load of an instant is the sum of the
+frames in flight. The references compute a whole frame every `N/R` instants
+the same way, and the model is the same overlap-add by numpy.
+
 `--weights calibrate` weighs each operation by the cost of its stage, measured
 on the machine: the emitted code runs each stage alone over all its positions,
 in the three frame buffers; `--weights kind` (the default) gives one cost to a
