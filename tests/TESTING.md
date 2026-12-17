@@ -1180,8 +1180,16 @@ expected:
     same failures, and the same responses byte for byte, with the drivers
     that do not compute it :
     - `cpp/float`*, `ocpp/float`*, `c/float`* : the float list above,
-      but `tester2` passes and `lazyselect_sharesums` is beyond the
-      tolerance (3e-06 from frame 80) (92 responses of 111) ;
+      but `tf_exp` passes and `lazyselect_sharesums` is beyond the
+      tolerance (3e-06 from frame 79) (92 responses of 111) ; `tester2`
+      diverges by 4e-06 from frame 34413, beyond its tolerance of 3e-06
+      (`Make.float-tolerances`). Under `-ftz 2`, `tf_exp` fails too (91
+      responses). Corrected on 2026-12-17 : this entry first read
+      "`tester2` passes", which is the run without `-ffp-contract=off`,
+      under the `GCCOPTIONS` of the harness, where Apple clang contracts :
+      there `tester2` passes and `tf_exp` diverges (3e-06 from frame
+      30057). Checked with the harness of `9e550f34b` and with
+      `master-dev` `bbf112ac0`, no compiler change between them ;
     - `c/quad`* : `math` does not compile (`isnanl`, `isinfl`
       undeclared) ; `long double` is `double` on arm64, and the other
       programs pass (110 responses) ;
@@ -1201,6 +1209,12 @@ expected:
     - `cmajor` : `bs`, see "Known harness defects" 13 (110 responses of
       111) ;
     - `dlang/float` : the eleven programs above (100 responses of 111).
+  - Observed 2026-12-17 (Apple M5, ldc2 1.43.0, dub 1.42.0, `libraries`
+    d02cd24, each D leg alone with `-j 1`) : `prefix` in
+    `dlang/double/vec` does not compile, as in `dlang/float/vec`
+    (`undefined identifier pfTemp3`, `pfTemp4`). It is the vectorizer bug
+    of issue #1071, which `Make.gcc` and `Make.rust` skip (110 responses
+    of 111). `master-dev` `bbf112ac0` writes the same D code.
   - Gate 2, observed 2026-11-30 (rizen, `libraries` d02cd24, 2629
     references) : `ac15_jump_test` and `bassman_middle_jump_test` fail
     in the four legs with `master-dev` `ba7873735` and with the branch.
