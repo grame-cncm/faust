@@ -305,6 +305,37 @@ ostream& ppsig::print(ostream& fout) const
         fout << "Unbraid(" << clockText(uclk, text) << ", " << text(ux) << ", " << uj << ", " << uk << ")";
     }
 
+    else if (isSigSpecBin(fSig)) {
+        Tree sclk, stime, sx;
+        int  sn, sr, sd, sb;
+        isSigSpecBin(fSig, sclk, stime, sx, sn, sr, sd, sb);
+        auto text = [&](Tree t) {
+            stringstream ss;
+            ss << ppsig(t, fEnv, 0, fMaxSize, fNames);
+            return ss.str();
+        };
+        fout << "SpecBin(" << clockText(sclk, text) << ", " << text(sx) << ", " << sn << ", " << sr << ", " << sd << ", " << sb << ")";
+    }
+
+    else if (isSigSpecOut(fSig)) {
+        Tree sclk, stime;
+        int  sn, sr, sd;
+        tvec bins;
+        isSigSpecOut(fSig, sclk, stime, sn, sr, sd, bins);
+        auto text = [&](Tree t) {
+            stringstream ss;
+            ss << ppsig(t, fEnv, 0, fMaxSize, fNames);
+            return ss.str();
+        };
+        fout << "SpecOut(" << clockText(sclk, text) << ", " << sn << ", " << sr << ", " << sd << ";";
+        char sep = ' ';
+        for (Tree y : bins) {
+            fout << sep << text(y);
+            sep = ',';
+        }
+        fout << ")";
+    }
+
     else if (Tree bclk, phase; isSigBraid(fSig)) {
         tvec braided;
         isSigBraid(fSig, bclk, phase, braided);

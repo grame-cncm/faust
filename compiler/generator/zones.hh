@@ -131,6 +131,10 @@ class Zones {
     /// true when a signal is executed on another clock than the clock of the samples
     bool hasRegions() const { return fHasRegions; }
 
+    /// true for a signal of the circuit of a spectral processing, or of a region inside it : it
+    /// runs once per hop, and may have thousands of states
+    bool inSpectral(Tree sig) const;
+
     /// The clock on which a node is executed : the clock of a signal, the clock of the
     /// region for an exit key. The root clock for a signal the zones do not know.
     Tree clockOf(Tree node) const;
@@ -177,6 +181,14 @@ class Zones {
     /// the number of samples of the frames of an entry key
     static int entrySize(Tree key);
 
+    /// The input key of the entries of a spectral processing, SpecBin(c, time, x, n, r, d, b) :
+    /// the writing of a sample of x in its frames, at each instant of the parent of c, and the
+    /// transforms of the frames, at the ends of grains. The bins of one input have one input key.
+    static Tree specInKey(Tree specbin);
+    static Tree specInKey(Tree clk, Tree time, Tree x, int n, int r, int d);
+    /// true for an input key, whose clock of the frames, time, input and sizes are then given
+    static bool isSpecInKey(Tree node, Tree& clk, Tree& time, Tree& x, int& n, int& r, int& d);
+
     /// The exit key of the exit of a region, Up(c, y) : the assignment of its variable
     static Tree exitKey(Tree up);
     /// true for an exit key, whose exit is then given
@@ -204,7 +216,6 @@ class Zones {
     static int  choiceCase(Tree choice, Tree clk);
     static Tree zoneParent(Tree zone);
 
-
    private:
     const digraph<Tree>&                    fGraph;
     std::unordered_map<Tree, Tree>          fClocks;        ///< the clock of each signal
@@ -215,6 +226,7 @@ class Zones {
     std::unordered_map<Tree, Tree>          fChoices;       ///< the clock of a circuit of a selection -> its choice
     std::unordered_map<Tree, std::vector<Tree>> fCopies;    ///< the zones of an operation that is copied
     std::vector<Tree>                       fNodes;         ///< the signals and the keys
+    std::unordered_set<Tree>                fSpectral;      ///< the clocks of the spectral processings
     bool                                    fHasRegions = false;
 
     /// The signal that decides whether a clock runs : its cadence, or the selector of its choice

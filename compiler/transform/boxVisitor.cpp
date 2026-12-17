@@ -104,6 +104,12 @@ void BoxVisitor::visit(Tree box)
         self(y);
         self(z);
         return;
+    } else if (Tree w; isBoxSpectral(box, x, y, z, w)) {
+        self(x);
+        self(y);
+        self(z);
+        self(w);
+        return;
     }
 
     // PRIMITIVE OPERATIONS

@@ -844,6 +844,38 @@ static schema* generateInsideSchema(Tree t, const StepContext* ctx)
             throw faustexception(error.str());
         }
 
+    } else if (Tree d, e; isBoxSpectral(t, a, b, d, e)) {
+        // each input feeds the N + 2 wires of its bins, each output reads the N + 2 wires of its
+        // bins
+        int n;
+        if (isBoxInt(a, &n)) {
+            schema*     body = generateDiagramSchema(e);
+            const int   w    = n + 2;
+            const int   k    = body->inputs() / w;
+            const int   l    = body->outputs() / w;
+            vector<int> in, out;
+            for (int ch = 0; ch < k; ch++) {
+                for (int j = 0; j < w; j++) {
+                    in.push_back(ch + 1);
+                    in.push_back(ch * w + j + 1);
+                }
+            }
+            for (int ch = 0; ch < l; ch++) {
+                for (int j = 0; j < w; j++) {
+                    out.push_back(ch * w + j + 1);
+                    out.push_back(ch + 1);
+                }
+            }
+            return makeClockRegionSchema(
+                makeSeqSchema(makeRouteSchema(k, k * w, in), makeSeqSchema(body, makeRouteSchema(l * w, l, out))),
+                "spectral", "");
+        } else {
+            stringstream error;
+            error << "ERROR : file " << __FILE__ << ':' << __LINE__ << ", invalid spectral expression : " << boxpp(t)
+                  << endl;
+            throw faustexception(error.str());
+        }
+
     } else if (isBoxRoute(t, a, b, c)) {
         int         ins, outs;
         vector<int> route;

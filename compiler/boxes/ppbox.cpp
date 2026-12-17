@@ -530,6 +530,9 @@ ostream& boxpp::print(ostream& fout) const
     else if (isBoxOneOf(fBox, ins, outs, body)) {
         fout << "oneof(" << boxpp(ins) << "," << boxpp(outs) << "," << boxpp(body) << ")";
     }
+    else if (Tree sr, sd; isBoxSpectral(fBox, ins, sr, sd, body)) {
+        fout << "spectral(" << boxpp(ins) << "," << boxpp(sr) << "," << boxpp(sd) << "," << boxpp(body) << ")";
+    }
 
     else if (isBoxModulation(fBox, ident, body)) {
         fout << "modulate(" << *(ident) << ").(" << boxpp(body) << ")";
@@ -816,6 +819,10 @@ ostream& boxppShared::print(ostream& fout) const
     else if (isBoxOneOf(fBox, ins, outs, body)) {
         BOX_INSERT_ID(s << "oneof(" << boxppShared(ins) << "," << boxppShared(outs) << ","
                         << boxppShared(body) << ")");
+    }
+    else if (Tree sr, sd; isBoxSpectral(fBox, ins, sr, sd, body)) {
+        BOX_INSERT_ID(s << "spectral(" << boxppShared(ins) << "," << boxppShared(sr) << "," << boxppShared(sd)
+                        << "," << boxppShared(body) << ")");
     }
 
     else if (isBoxError(fBox)) {

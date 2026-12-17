@@ -17,6 +17,7 @@
 #ifndef FAUSTALGEBRA_HH
 #define FAUSTALGEBRA_HH
 
+#include <cmath>
 #include <vector>
 
 #include "Clock.hh"
@@ -96,6 +97,72 @@ class FaustAlgebra : public FaustCoreAlgebra<T>
         (void)j;
         (void)k;
         return Mem(clk.parent(), x);
+    }
+
+    // The windows of a spectral processing of n points and r frames in flight : none for r = 1 ;
+    // for r >= 2, the square root of the periodic Hann window, times sqrt(2 / r), for the analysis
+    // and the synthesis, so that the products of the two windows shifted by n/r add up to 1.
+    static double spectralWindow(int n, int r, int i)
+    {
+        if (r == 1) {
+            return 1.0;
+        }
+        const double pi = 3.14159265358979323846;
+        return std::sqrt(0.5 - 0.5 * std::cos(2.0 * pi * double(i) / double(n))) * std::sqrt(2.0 / double(r));
+    }
+    // The margin of the bounds of a transform for its roundings : the error of a real FFT of n
+    // points, n <= 2^20, is below (log2(n) + 2) 2^-24 of the sum of the absolute values of its
+    // terms in float, 2^-16 being above it
+    static double spectralMargin() { return 1.0 + 1.0 / 65536.0; }
+    // The sum of the analysis window, a bound of a part of a bin for an input bounded by 1 :
+    // n for r = 1 ; sqrt(2/r) sum sin(pi i / n) = sqrt(2/r) cot(pi / (2n)) otherwise
+    static double spectralBinBound(int n, int r)
+    {
+        if (r == 1) {
+            return double(n) * spectralMargin();
+        }
+        const double pi = 3.14159265358979323846;
+        return std::sqrt(2.0 / double(r)) / std::tan(pi / (2.0 * double(n))) * spectralMargin();
+    }
+
+    // The entry of a spectral processing : the part b of a bin of the frame of x, a weighted sum of
+    // the n last samples of x. Its meaning for an analysis : a value of the past of x on the
+    // parent, of either sign, times the sum of the analysis window. An algebra that builds terms
+    // overrides it.
+    virtual T SpecBin(const Clock<T>& clk, const T& time, const T& x, int n, int r, int d, int b) const
+    {
+        (void)d;
+        (void)b;
+        const T m    = this->Mem(clk.parent(), x);
+        const T a    = this->Mul(this->FloatNum(spectralBinBound(n, r)), this->Abs(m));
+        const T sel  = this->Gt(time, this->IntNum(0));
+        const T na   = this->Neg(a);
+        return this->Select2(sel, a, na);
+    }
+
+    // The exit of a spectral processing : the sum of the r frames in flight, each the inverse
+    // transform of its bins ys, windowed. Its meaning for an analysis : the exit of a bound of the
+    // inverse transform, (|Y0| + 2 sum |Yk| + |Yn/2|) / n, times r and the largest value of the
+    // synthesis window, of either sign. An algebra that builds terms overrides it.
+    virtual T SpecOut(const Clock<T>& clk, const T& time, int n, int r, int d, const std::vector<T>& ys) const
+    {
+        (void)d;
+        const double   w = double(r) * spectralWindow(n, r, n / 2) / double(n) * spectralMargin();
+        std::vector<T> terms;
+        terms.reserve(ys.size());
+        for (int b = 0; b < int(ys.size()); b++) {
+            const int k = b / 2;
+            if ((k == 0 || k == n / 2) && (b & 1)) {
+                continue;  // the imaginary parts of the bins 0 and n/2 are ignored
+            }
+            const double f = (k == 0 || k == n / 2) ? w : 2.0 * w;
+            terms.push_back(this->Mul(this->FloatNum(f), this->Abs(ys[b])));
+        }
+        const T bound = this->Sum(terms);
+        const T u     = this->Up(clk, bound);
+        const T sel   = this->Gt(time, this->IntNum(0));
+        const T nu    = this->Neg(u);
+        return this->Select2(sel, u, nu);
     }
 
    protected:

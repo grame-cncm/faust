@@ -74,7 +74,7 @@ using namespace std;
 /// one group, the rule (proj) would give the outer projections the clock of the region.
 static bool isRegionExit(Tree t)
 {
-    return isSigUp(t) || isSigBraid(t) || isSigOneOf(t);
+    return isSigUp(t) || isSigBraid(t) || isSigOneOf(t) || isSigSpecOut(t);
 }
 
 static Tree dissolveDelayedAliases(Tree L)

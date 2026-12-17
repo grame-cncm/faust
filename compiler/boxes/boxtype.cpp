@@ -386,6 +386,17 @@ static bool inferBoxType(Tree box, int* inum, int* onum)
         *inum += 1;
         return true;
 
+    } else if (Tree sr, sd; isBoxSpectral(box, ins, sr, sd, a)) {
+        // k inputs and l outputs : the body has k(N + 2) inputs and l(N + 2) outputs, checked
+        // when it was evaluated
+        int n, u, v;
+        if (!isBoxInt(ins, &n) || !getBoxType(a, &u, &v)) {
+            return false;
+        }
+        *inum = u / (n + 2);
+        *onum = v / (n + 2);
+        return true;
+
     } else if (isBoxClockRegion(box, a)) {
         // the rate of the derived clock, then the inputs of the body
         int u, v;

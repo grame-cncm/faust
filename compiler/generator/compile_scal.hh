@@ -111,6 +111,12 @@ class ScalarCompiler : public Compiler {
     bool                               fGuardEmission = false;  // the guards are computed when they are asked
     std::map<std::string, std::string> fRegionIotas;       // guard -> the count of instants of its clock
     std::map<Tree, std::string, treeorder> fExitNames;     // the exit of a region -> its variable
+    struct SpecHelper {
+        std::string name;  // the object of the transforms
+        int         n, r, d;
+        int         inputs, outputs;
+    };
+    std::map<Tree, SpecHelper, treeorder> fSpecHelpers;  // the clock of a spectral processing -> its transforms
     std::map<std::string, std::string> fIotaCache;
     // The display frontier (spec SIGNAUX-ATTACHES) : bargraph stores and
     // their stateless tails evaluate ONCE PER BLOCK. fDisplayList holds
@@ -315,6 +321,14 @@ class ScalarCompiler : public Compiler {
     std::string oneOfName(Tree sig);
     void        generateCase(Tree sig, int i);
     std::string generateOneOf(Tree sig);
+    // true for a signal computed in a spectral processing (Zones::inSpectral)
+    bool inSpectral(Tree sig) const { return fZones && fZones->inSpectral(sig); }
+    std::string generateSpecHelper(Tree clk, int n, int r, int d);
+    void        generateSpecTables();
+    std::string generateSpecIn(Tree key);
+    std::string generateSpecBin(Tree sig);
+    std::string generateSpecOut(Tree sig);
+    void        generateSpecExit(Tree out, const std::string& base);
     std::string guardedValue(Tree sig, const std::string& exp);
     void        addLocalValue(Tree sig, const std::string& decl, const std::string& name, const std::string& value);
 
@@ -392,7 +406,8 @@ class ScalarCompiler : public Compiler {
                                        const std::string& vname, int mxd, int count);
     virtual std::string generateDelayLine(DelayType dt, const std::string& ctype,
                                           const std::string& vname, int mxd, int count, bool mono,
-                                          const std::string& exp, const std::string& ccs);
+                                          const std::string& exp, const std::string& ccs,
+                                          bool inObject = false);
 
     void getTypedNames(::Type t, const std::string& prefix, std::string& ctype, std::string& vname);
     void ensureIotaCode();

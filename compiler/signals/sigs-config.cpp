@@ -129,6 +129,8 @@ void initSignalSymbols()
     g.SIGBRAID           = signal_signature.add("SigBraid", kAudioRate);
     g.SIGUNBRAID         = signal_signature.add("SigUnbraid", kAudioRate);
     g.SIGONEOF           = signal_signature.add("SigOneOf", kAudioRate);
+    g.SIGSPECBIN         = signal_signature.add("SigSpecBin", kAudioRate);
+    g.SIGSPECOUT         = signal_signature.add("SigSpecOut", kAudioRate);
 
     initComputeSymbols();
     initClockSymbols();

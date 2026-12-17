@@ -85,6 +85,8 @@
 #include "sigtype.hh"
 #include "timing.hh"
 #include "xtendedCodegen.hh"
+#include "spectral_code.hh"
+#include "spectral_schedule.hh"
 #include "global.hh"
 
 #undef TRACE
@@ -1596,6 +1598,14 @@ void ScalarCompiler::compileNode(Tree s)
         generateEntry(s);  // a sample of a frame is written at each instant of the parent
         return;
     }
+    {
+        Tree sclk, stime, sx;
+        int  sn, sr, sd;
+        if (Zones::isSpecInKey(s, sclk, stime, sx, sn, sr, sd)) {
+            generateSpecIn(s);  // a sample of an input of a spectral processing is pushed
+            return;
+        }
+    }
     CS(s);
 }
 
@@ -1645,6 +1655,14 @@ string ScalarCompiler::generateExit(Tree up)
         }
         return vname;
     }
+    if (isSigSpecOut(up)) {
+        // The exit of a spectral processing : the bins of a frame are written in the buffer of
+        // the synthesis, in the region, transformed back and added to the output buffer
+        vname          = getFreshID("fSpecOut");
+        fExitNames[up] = vname;
+        generateSpecExit(up, vname);
+        return vname;
+    }
     Tree       clk, y;
     const bool exits = isSigUp(up, clk, y);
     faustassert(exits);
@@ -1685,6 +1703,184 @@ string ScalarCompiler::generateEntry(Tree key)
     const string value = CS(x);
     const string index = CS(phase);
     fClass->addExecCode(Statement(block, subst("$0[$1] = $2;", vname, index, value)));
+    return vname;
+}
+
+/**
+ * spectral(N, R, d, P), -lang ocpp. A processing (a clock of the frames) has one object of the
+ * template FaustSpectral (spectral_code.hh) : the transforms, their tables, and the schedule of
+ * their work over the instants of a frame (spectral_schedule.hh), a table of the class given at
+ * the end of the compilation, when the numbers of inputs and outputs are known. Each input has
+ * a ring of g samples and the buffers of its frames in flight : at each instant of the parent
+ * clock, push writes its sample, and at the ends of grains copies the grain into the frames and
+ * runs their units ; P reads the bins of the frame that ended dp instants before (the bin k at
+ * the place rev k, the bin N/2 at the place N/2). Each output has the buffers of its frames in
+ * flight, where the results of P are written, and a ring of g samples : at each instant of the
+ * parent clock, pull runs at the ends of grains the units of the frames and adds their samples of
+ * the next g instants, then reads and clears its sample. time, (t + 1) mod L, places the samples.
+ * FAUST_OPT=FAUST_SPECTRAL_ONE_BLOCK runs every unit of a frame at the instant of P : the
+ * transforms in one piece, the reference of the schedule.
+ */
+static int spectralPlace(int n, int k)
+{
+    const int m = n / 2;
+    if (k == m) {
+        return m;
+    }
+    int lm = 0;
+    while ((1 << lm) < m) {
+        lm++;
+    }
+    int p = 0;
+    for (int b = 0; b < lm; b++) {
+        if (k & (1 << b)) {
+            p |= 1 << (lm - 1 - b);
+        }
+    }
+    return p;
+}
+
+// the stride of the buffer of a frame : N/2 + 1 places, and a gap of a cache line
+static int spectralStride(int n)
+{
+    return n / 2 + 1 + 64;
+}
+
+string ScalarCompiler::generateSpecHelper(Tree clk, int n, int r, int d)
+{
+    auto h = fSpecHelpers.find(clk);
+    if (h != fSpecHelpers.end()) {
+        return h->second.name;
+    }
+    if (fSpecHelpers.empty()) {
+        fClass->addIncludeFile("<cmath>");
+        fClass->addDeclCode(kFaustSpectralCode);
+    }
+    const SpectralLayout l    = spectralLayout(n, r, d);
+    const string         name = getFreshID("fSpec");
+    fSpecHelpers[clk]         = SpecHelper{name, n, r, d, 0, 0};
+    const string params = subst("$0, $1, $2, $3, $4, $5, $6, $7",
+                                std::vector<string>{T(n), T(l.hop), T(l.grain), T(l.dp), T(d), T(l.inFrames),
+                                                    T(l.outFrames), T(l.span)});
+    fClass->addDeclCode(subst("FaustSpectral<$0, $1> $2;", params, ifloat(), name));
+    fClass->addInitCode(subst("$0.init($0Table());", name));
+    return name;
+}
+
+/**
+ * The tables of the schedules of the spectral processings, once their inputs and outputs are
+ * counted : a static function of the class per processing, that gives its table.
+ */
+void ScalarCompiler::generateSpecTables()
+{
+    const bool oneBlock = global::isOpt("FAUST_SPECTRAL_ONE_BLOCK");
+    for (const auto& h : fSpecHelpers) {
+        const SpecHelper&       sh  = h.second;
+        const SpectralSchedule  sch = spectralSchedule(sh.n, sh.r, sh.d, sh.inputs, sh.outputs, oneBlock);
+        std::vector<int>        tab;
+        tab.push_back(int(sch.stageKind.size()));
+        tab.push_back(int(sch.preStart.size()) - 1);
+        tab.push_back(int(sch.postStart.size()) - 1);
+        tab.push_back(int(sch.entStage.size()));
+        for (const std::vector<int>* v : {&sch.stageKind, &sch.stageQ, &sch.preStart, &sch.postStart, &sch.entStage,
+                                          &sch.entB0, &sch.entB1, &sch.entK0, &sch.entK1}) {
+            tab.insert(tab.end(), v->begin(), v->end());
+        }
+        std::stringstream code;
+        code << "static const int* " << sh.name << "Table() {\n\tstatic const int t[" << tab.size() << "] = {";
+        for (size_t i = 0; i < tab.size(); i++) {
+            code << (i == 0 ? "" : ", ") << ((i % 24 == 0) ? "\n\t\t" : "") << tab[i];
+        }
+        code << "};\n\treturn t;\n}";
+        fClass->addDeclCode(code.str());
+    }
+}
+
+string ScalarCompiler::generateSpecIn(Tree key)
+{
+    auto v = fExitNames.find(key);
+    if (v != fExitNames.end()) {
+        return v->second;
+    }
+    Tree       clk, time, x;
+    int        n, r, d;
+    const bool input = Zones::isSpecInKey(key, clk, time, x, n, r, d);
+    faustassert(input);
+    const string         helper = generateSpecHelper(clk, n, r, d);
+    const SpectralLayout l      = spectralLayout(n, r, d);
+    const int            size   = l.inFrames * spectralStride(n);
+    fSpecHelpers[clk].inputs++;
+    const string name = getFreshID("fSpecIn");
+    fExitNames[key]   = name;
+    fClass->addDeclCode(subst("$0 \t$1Ring[$2];", ifloat(), name, T(l.grain)));
+    fClass->addDeclCode(subst("alignas(64) $0 \t$1R[$2];", ifloat(), name, T(size)));
+    fClass->addDeclCode(subst("alignas(64) $0 \t$1I[$2];", ifloat(), name, T(size)));
+    fClass->addClearCode(subst("for (int j = 0; j < $1; j++) { $0Ring[j] = 0; }", name, T(l.grain)));
+    fClass->addClearCode(subst("for (int j = 0; j < $1; j++) { $0R[j] = 0; $0I[j] = 0; }", name, T(size)));
+    const string block = zonePath(fZones->zoneOf(key));
+    const string t     = CS(time);
+    const string value = CS(x);
+    fClass->addExecCode(
+        Statement(block, subst("$0.push($1Ring, $1R, $1I, $2($3), $4);", helper, name, ifloat(), value, t)));
+    return name;
+}
+
+string ScalarCompiler::generateSpecBin(Tree sig)
+{
+    Tree       clk, time, x;
+    int        n, r, d, b;
+    const bool bin = isSigSpecBin(sig, clk, time, x, n, r, d, b);
+    faustassert(bin);
+    const string frame  = generateSpecIn(Zones::specInKey(sig));
+    const string helper = generateSpecHelper(clk, n, r, d);
+    const int    place  = spectralPlace(n, b / 2);
+    const string t      = CS(time);
+    return generateCacheCode(
+        sig, subst("$0$1[$2.inFrame($3) + $4]", frame, (b & 1) ? "I" : "R", helper, t, T(place)));
+}
+
+void ScalarCompiler::generateSpecExit(Tree out, const string& base)
+{
+    Tree       clk, time;
+    int        n, r, d;
+    tvec       ys;
+    const bool exits = isSigSpecOut(out, clk, time, n, r, d, ys);
+    faustassert(exits);
+    const string         helper = generateSpecHelper(clk, n, r, d);
+    const SpectralLayout l      = spectralLayout(n, r, d);
+    const int            size   = l.outFrames * spectralStride(n);
+    fSpecHelpers[clk].outputs++;
+    fClass->addDeclCode(subst("alignas(64) $0 \t$1R[$2];", ifloat(), base, T(size)));
+    fClass->addDeclCode(subst("alignas(64) $0 \t$1I[$2];", ifloat(), base, T(size)));
+    fClass->addDeclCode(subst("$0 \t$1Acc[$2];", ifloat(), base, T(l.grain)));
+    fClass->addClearCode(subst("for (int j = 0; j < $1; j++) { $0R[j] = 0; $0I[j] = 0; }", base, T(size)));
+    fClass->addClearCode(subst("for (int j = 0; j < $1; j++) { $0Acc[j] = 0; }", base, T(l.grain)));
+    const string block = zonePath(fZones->zoneOf(Zones::exitKey(out)));
+    const string t     = CS(time);
+    for (int b = 0; b < n + 2; b++) {
+        const string value = CS(ys[b]);
+        fClass->addExecCode(Statement(block, subst("$0$1[$2.outFrame($3) + $4] = $5;", base, (b & 1) ? "I" : "R",
+                                                   helper, t, T(spectralPlace(n, b / 2)), value)));
+    }
+}
+
+string ScalarCompiler::generateSpecOut(Tree sig)
+{
+    Tree       clk, time;
+    int        n, r, d;
+    tvec       ys;
+    const bool exits = isSigSpecOut(sig, clk, time, n, r, d, ys);
+    faustassert(exits);
+    const string base   = generateExit(sig);
+    const string helper = generateSpecHelper(clk, n, r, d);
+    const string block  = zonePath(fZones->zoneOf(sig));
+    const string t      = CS(time);
+    const string vname  = getFreshID("fSpecY");
+    fClass->addExecCode(
+        Statement(block, subst("$0 $1 = $2.pull($3R, $3I, $3Acc, $4);", ifloat(), vname, helper, base, t)));
+    if (fOccMarkup->retrieve(sig)->getMaxDelay() > 0) {
+        return generateCacheCode(sig, vname);
+    }
     return vname;
 }
 
@@ -6735,7 +6931,7 @@ void ScalarCompiler::compileMultiSignalAux(Tree L)
     L = prepare(L);  // optimize, share and annotate expression
     buildZones(L);
     if (fZones && (gGlobal->gSchedulerSwitch || gGlobal->gOpenMPSwitch)) {
-        throw faustexception("ERROR : a clock region (ondemand, upsampling, downsampling, interleaved, oneof) is not compiled "
+        throw faustexception("ERROR : a clock region (ondemand, upsampling, downsampling, interleaved, oneof, spectral) is not compiled "
                              "yet by the scheduler and OpenMP modes\n");
     }
     censusAdjacentReads(L);
@@ -7268,6 +7464,7 @@ void ScalarCompiler::compileMultiSignalAux(Tree L)
         }
     }
 
+    generateSpecTables();  // the schedules of the spectral processings, their inputs and outputs counted
     generateMetaData();
     generateUserInterfaceTree(fUITree.prepareUserInterfaceTree(), true);
     generateMacroInterfaceTree("", fUITree.prepareUserInterfaceTree());
@@ -7445,6 +7642,10 @@ string ScalarCompiler::generateCode(Tree sig)
         isSigUnbraid(sig, uclk, uphase, ux, uj, uk);
         const string frame = generateEntry(Zones::entryKey(sig));
         return generateCacheCode(sig, subst("$0[$1]", frame, T((uj + 1) % uk)));
+    } else if (isSigSpecBin(sig)) {
+        return generateSpecBin(sig);
+    } else if (isSigSpecOut(sig)) {
+        return generateSpecOut(sig);
     } else if (isSigBraid(sig)) {
         // the exit of an interleaved circuit : the cell of the buffer of the frame that the phase names
         Tree bclk, phase;
@@ -9171,7 +9372,7 @@ string ScalarCompiler::generateRecProj(Tree sig, Tree r, int i)
     DelayType   dtype = analyzeDelayType(sig);
     std::string cond  = getConditionCode(def);
     std::string code = CS(def);
-    std::string dl0  = generateDelayLine(dtype, ctype, vecname, delay, count, mono, code, cond);
+    std::string dl0  = generateDelayLine(dtype, ctype, vecname, delay, count, mono, code, cond, inSpectral(def));
 
     return dl0;
 }
@@ -9681,7 +9882,8 @@ void ScalarCompiler::generateRec(Tree sig, Tree var, Tree le)
             DelayType   dtype = analyzeDelayType(exp[i]);
             std::string code  = CS(def);
             std::string cond  = getConditionCode(def);
-            generateDelayLine(dtype, ctype[i], vname[i], delay[i], count[i], mono[i], code, cond);
+            generateDelayLine(dtype, ctype[i], vname[i], delay[i], count[i], mono[i], code, cond,
+                              inSpectral(def));
         }
     }
 }
@@ -10412,7 +10614,7 @@ string ScalarCompiler::generateDelayVecNoTemp(Tree sig, const string& exp, const
     string    ccs = getConditionCode(sig);
     DelayType dt  = analyzeDelayType(sig);
     // fClass->addDeclCode(subst("// Normal delay $0 is of type $1", vname, nameDelayType(dt)));
-    string access = generateDelayLine(dt, ctype, vecname, mxd, count, mono, exp, ccs);
+    string access = generateDelayLine(dt, ctype, vecname, mxd, count, mono, exp, ccs, inSpectral(sig));
     // setVectorNameProperty(sig, vname);
     return access;
 #if 0
@@ -10480,7 +10682,7 @@ static bool isPureRingAccess(const std::string& exp, std::string& ixname)
 
 string ScalarCompiler::generateDelayLine(DelayType dt, const string& ctype, const string& vname,
                                          int mxd, int count, bool mono, const string& exp,
-                                         const string& ccs)
+                                         const string& ccs, bool inObject)
 {
 #if OLDDELAY
     if (mxd == 0) {
@@ -10545,6 +10747,15 @@ string ScalarCompiler::generateDelayLine(DelayType dt, const string& ctype, cons
             return vname;
 
         case DelayType::kMonoDelay:
+            if (inObject) {
+                // in a spectral processing, which runs once per hop and may have thousands of
+                // states : a state stays in the object, read and written there, and is not copied
+                // at each block. In the other regions a local variable is faster
+                fClass->addDeclCode(subst("$0 \t$1; // Mono Delay, in a region", ctype, vname));
+                fClass->addClearCode(subst("$0 = 0;", vname));
+                fClass->addExecCode(Statement(ccs, subst("$0 = $1;", vname, exp)));
+                return vname;
+            }
             fClass->addDeclCode(subst("$0 \t$1State; // Mono Delay", ctype, vname));
             fClass->addClearCode(subst("$0State = 0;", vname));
             fClass->addZone2(subst("$0 \t$1;", ctype, vname));
@@ -10572,6 +10783,14 @@ string ScalarCompiler::generateDelayLine(DelayType dt, const string& ctype, cons
             return vname;
 
         case DelayType::kSingleDelay:
+            if (inObject) {
+                // in a spectral processing : the vector stays in the object (see kMonoDelay)
+                fClass->addDeclCode(subst("$0 \t$1[$2]; // Single Delay, in a region", ctype, vname, T(mxd + 1)));
+                fClass->addClearCode(subst("for (int j = 0; j < $1; j++) { $0[j] = 0; }", vname, T(mxd + 1)));
+                fClass->addExecCode(Statement(ccs, subst("$0[0] = $1;", vname, exp)));
+                addStatePost(ccs, subst("$0[1] = $0[0];", vname));
+                return subst("$0[0]", vname);
+            }
             if (ccs.empty() || fZones) {
                 // candidate for the schedule-verified demotion to scalar, in
                 // the block of a clock region too (see the peephole at the

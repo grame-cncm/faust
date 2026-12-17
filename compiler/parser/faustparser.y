@@ -224,6 +224,7 @@ inline Tree unquote(char* str)
 %token DOWNSAMPLING
 %token INTERLEAVED
 %token ONEOF
+%token SPECTRAL
 %token ENABLE
 %token CONTROL
 
@@ -630,6 +631,7 @@ primitive       : INT                           { $$ = boxInt(str2int(FAUSTtext)
                 | DOWNSAMPLING LPAR expression RPAR  { $$ = boxDownsampling($3); }
                 | INTERLEAVED LPAR argument PAR argument PAR expression RPAR  { $$ = boxInterleaved($3, $5, $7); }
                 | ONEOF LPAR argument PAR argument PAR expression RPAR        { $$ = boxOneOf($3, $5, $7); }
+                | SPECTRAL LPAR argument PAR argument PAR argument PAR expression RPAR  { $$ = boxSpectral($3, $5, $7, $9); }
                 | button                        { $$ = $1; }
                 | checkbox                      { $$ = $1; }
                 | vslider                       { $$ = $1; }

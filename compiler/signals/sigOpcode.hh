@@ -95,6 +95,10 @@ enum class SignalOpcode : std::uint8_t {
     Unbraid,
     // the output of a selection of circuits, the result of the one that is chosen
     OneOf,
+    // the entry of a spectral processing, a part of a bin of the frame of an input
+    SpecBin,
+    // the exit of a spectral processing, the frames of a channel added after their synthesis
+    SpecOut,
     Count
 };
 

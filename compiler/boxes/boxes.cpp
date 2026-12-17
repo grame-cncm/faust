@@ -198,6 +198,16 @@ bool isBoxOneOf(Tree t, Tree& p, Tree& q, Tree& body)
     return isTree(t, gGlobal->BOXONEOF, p, q, body);
 }
 
+Tree boxSpectral(Tree n, Tree r, Tree d, Tree body)
+{
+    return tree(gGlobal->BOXSPECTRAL, n, r, d, body);
+}
+
+bool isBoxSpectral(Tree t, Tree& n, Tree& r, Tree& d, Tree& body)
+{
+    return isTree(t, gGlobal->BOXSPECTRAL, n, r, d, body);
+}
+
 /*****************************************************************************
                                 Wire and Cut
 *****************************************************************************/
@@ -1133,6 +1143,13 @@ static Tree preparePattern(Tree box)
         Tree p2 = preparePattern(t2);
         Tree p3 = preparePattern(t3);
         return boxOneOf(p1, p2, p3);
+    } else if (Tree t4; isBoxSpectral(box, t1, t2, t3, t4)) {
+        // the operands create trees : in separate statements, left to right
+        Tree p1 = preparePattern(t1);
+        Tree p2 = preparePattern(t2);
+        Tree p3 = preparePattern(t3);
+        Tree p4 = preparePattern(t4);
+        return boxSpectral(p1, p2, p3, p4);
     }
 
     // Iterative block diagram construction

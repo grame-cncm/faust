@@ -81,6 +81,24 @@ void SignalVisitor::visit(Tree sig)
         self(sig->branch(1));
         self(sig->branch(2));
         return;
+    } else if (isSigSpecBin(sig)) {
+        // the entry of a spectral processing reads its time and its input
+        self(sig->branch(1));
+        self(sig->branch(2));
+        return;
+    } else if (isSigSpecOut(sig)) {
+        // the exit of a spectral processing reads the cadence of its clock, its time, then the
+        // bins of a frame
+        Tree sclk, stime;
+        int  sn, sr, sd;
+        tvec ys;
+        isSigSpecOut(sig, sclk, stime, sn, sr, sd, ys);
+        self(clkCadence(sclk));
+        self(stime);
+        for (Tree r : ys) {
+            self(r);
+        }
+        return;
     } else if (isSigBraid(sig)) {
         // the exit of an interleaved circuit reads the cadence of its clock, its phase, then the
         // results of a frame

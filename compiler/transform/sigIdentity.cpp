@@ -105,6 +105,27 @@ Tree SignalIdentity::transformation(Tree sig)
         Tree phase2 = self(uphase);
         Tree x2     = self(ux);
         return sigUnbraid(clk2, phase2, x2, uj, uk);
+    } else if (isSigSpecBin(sig)) {
+        // the entry of a spectral processing : its clock, its time, its input
+        Tree sclk, stime, sx;
+        int  sn, sr, sd, sb;
+        isSigSpecBin(sig, sclk, stime, sx, sn, sr, sd, sb);
+        Tree clk2  = selfClock(sclk);
+        Tree time2 = self(stime);
+        Tree x2    = self(sx);
+        return sigSpecBin(clk2, time2, x2, sn, sr, sd, sb);
+    } else if (isSigSpecOut(sig)) {
+        // the exit of a spectral processing : its clock, its time, the bins of a frame
+        Tree sclk, stime;
+        int  sn, sr, sd;
+        tvec ys;
+        isSigSpecOut(sig, sclk, stime, sn, sr, sd, ys);
+        Tree clk2  = selfClock(sclk);
+        Tree time2 = self(stime);
+        for (unsigned int k = 0; k < ys.size(); k++) {
+            ys[k] = self(ys[k]);
+        }
+        return sigSpecOut(clk2, time2, sn, sr, sd, ys);
     } else if (isSigBraid(sig)) {
         // the exit of an interleaved circuit : its clock, its phase, the results of a frame
         Tree bclk, phase;

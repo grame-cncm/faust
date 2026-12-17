@@ -202,6 +202,27 @@ class ClockRules {
             visible(p, sel, sig);
             return p;
         }
+        if (isSigSpecBin(sig)) {  // (mem), the input and the time being read by the parent
+            Tree time;
+            int  n, r, d, b;
+            isSigSpecBin(sig, clk, time, x, n, r, d, b);
+            wellFormed(clk, sig);
+            visible(clkParent(clk), x, sig);
+            visible(clkParent(clk), time, sig);
+            return clk;
+        }
+        if (isSigSpecOut(sig)) {  // (up), for each bin of a frame ; the time is read by the parent
+            Tree time;
+            int  n, r, d;
+            tvec ys;
+            isSigSpecOut(sig, clk, time, n, r, d, ys);
+            wellFormed(clk, sig);
+            for (Tree v : ys) {
+                visible(clk, v, sig);
+            }
+            visible(clkParent(clk), time, sig);
+            return clkParent(clk);
+        }
         if (isSigUp(sig, clk, y)) {  // (up)
             wellFormed(clk, sig);
             visible(clk, y, sig);

@@ -169,7 +169,7 @@ SIGS_API bool hasClockRegion(Tree L)
         if (!seen.insert(t).second) {
             continue;
         }
-        if (isSigUp(t) || isSigBraid(t) || isSigOneOf(t)) {
+        if (isSigUp(t) || isSigBraid(t) || isSigOneOf(t) || isSigSpecOut(t)) {
             return true;
         }
         Tree var, body;

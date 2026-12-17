@@ -459,6 +459,14 @@ V SignalDispatch<V>::combine(Tree sig, const std::vector<V>& c,
                 std::vector<V> ys(c.begin() + 2, c.end());
                 return this->Braid(clockOf(sig->branch(0), ev), c[1], ys);
             }
+            case sigs::SignalOpcode::SpecBin:  // the clock, the time, the input, n, r, d and b
+                return this->SpecBin(clockOf(sig->branch(0), ev), c[1], c[2], tree2int(sig->branch(3)),
+                                     tree2int(sig->branch(4)), tree2int(sig->branch(5)), tree2int(sig->branch(6)));
+            case sigs::SignalOpcode::SpecOut: {  // the clock, the time, n, r, d, the bins of a frame
+                std::vector<V> ys(c.begin() + 5, c.end());
+                return this->SpecOut(clockOf(sig->branch(0), ev), c[1], tree2int(sig->branch(2)),
+                                     tree2int(sig->branch(3)), tree2int(sig->branch(4)), ys);
+            }
 
             case sigs::SignalOpcode::OneOf: {  // the selector, then the clock and the result of each circuit
                 std::vector<Clock<V>> clks;

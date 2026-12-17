@@ -1084,6 +1084,82 @@ static siglist realPropagate(Tree clk, Tree slotenv, Tree path, Tree box, const 
         }
         return chosen;
 
+    } else if (Tree t4; isBoxSpectral(box, t1, t2, t3, t4)) {
+        // The rule of the spectral processing. spectral(N, R, d, P) gives to P, once per hop of
+        // h = N/R instants, the N/2 + 1 bins of the real FFT of the N last samples of each input,
+        // windowed : SpecBin(c, time, x, N, R, d, b). The results of P are, for each output, the
+        // bins of a frame, transformed back, windowed, and added to the output from d instants
+        // after the end of the frame on : SpecOut(c, time, N, R, d, ys). The clock c of P is the
+        // current clock extended by the cadence of the hops : 1 dp instants after the end of each
+        // frame (spectralLayout, signals.hh). time = (t + 1) mod L at the instant t of the current
+        // clock places the samples in the buffers of the frames. The imaginary parts of the bins 0
+        // and N/2 are 0 at the entry of P, and ignored at its exit.
+        int        n, r, d, ins, outs;
+        const bool sizes = isBoxInt(t1, &n) && isBoxInt(t2, &r) && isBoxInt(t3, &d);
+        faustassert(sizes);
+        getBoxType(t4, &ins, &outs);
+        const int w = n + 2;
+        const int h = n / r;
+        faustassert(ins % w == 0 && outs % w == 0 && (int)lsig.size() == ins / w);
+        const SpectralLayout layout = spectralLayout(n, r, d);
+        const int            span   = layout.span;
+
+        // the time, (t + 1) mod L at the instant t of the current clock, L a power of 2 :
+        // (+(1) : &(L - 1)) ~ _
+        Tree    one   = boxInt(1);
+        Tree    size  = boxInt(span - 1);
+        Tree    add   = boxPrim2(sigAdd);
+        Tree    rem   = boxPrim2(sigAND);
+        Tree    wire  = boxWire();
+        Tree    plus1 = boxPar(wire, one);
+        Tree    modl  = boxPar(wire, size);
+        Tree    tail  = boxSeq(modl, rem);
+        Tree    count = boxSeq(add, tail);
+        Tree    step  = boxSeq(plus1, count);
+        Tree    cycle = boxRec(step, wire);
+        siglist tm    = propagate(clk, slotenv, path, cycle, siglist());
+        Tree    time  = tm[0];
+        Tree hop   = sigInt(h - 1);
+        Tree inhop = sigAND(time, hop);  // time mod h, h a power of 2
+        Tree when  = sigInt(layout.dp);
+        Tree cad   = sigEQ(inhop, when);
+        if (layout.dp > 0) {
+            // time is dp at the instant dp - 1, the instant of P of a frame entirely in the past,
+            // which has none : the cadence starts at the instant of P of the first frame, h - 1 + dp,
+            // where time is h + dp. started = (\(f, x).(f | (x == h + dp))) ~ _ on time
+            Tree    first = boxInt(h + layout.dp);
+            Tree    isEq  = boxPrim2(sigEQ);
+            Tree    isOr  = boxPrim2(sigOR);
+            Tree    test  = boxPar(wire, first);
+            Tree    reach = boxSeq(test, isEq);
+            Tree    both  = boxPar(wire, reach);
+            Tree    latch = boxSeq(both, isOr);
+            Tree    hold  = boxRec(latch, wire);
+            siglist st    = propagate(clk, slotenv, path, hold, tm);
+            cad           = sigAND(cad, st[0]);
+        }
+        Tree c     = clkDerive(clk, cad, newOccurrence());
+
+        siglist bins;
+        for (Tree x : lsig) {
+            for (int b = 0; b < w; b++) {
+                if (b == 1 || b == n + 1) {
+                    bins.push_back(sigReal(0.0));
+                } else {
+                    bins.push_back(sigSpecBin(c, time, x, n, r, d, b));
+                }
+            }
+        }
+        siglist ys = propagate(c, slotenv, path, t4, bins);
+        siglist results(outs / w);
+        for (int o = 0; o < outs / w; o++) {
+            tvec frame(ys.begin() + o * w, ys.begin() + o * w + w);
+            frame[1]     = sigReal(0.0);
+            frame[n + 1] = sigReal(0.0);
+            results[o]   = sigSpecOut(c, time, n, r, d, frame);
+        }
+        return results;
+
     } else if (isBoxRoute(box, t1, t2, t3)) {
         int         ins, outs;
         vector<int> route;

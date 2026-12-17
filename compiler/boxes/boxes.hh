@@ -141,6 +141,20 @@ Tree boxOneOf(Tree p, Tree q, Tree body);
 bool isBoxOneOf(Tree t, Tree& p, Tree& q, Tree& body);
 
 /*****************************************************************************
+                                Spectral processing
+    spectral(N, R, d, P)
+    P is the processing of the bins of a real FFT of N points : k(N + 2) inputs and
+    l(N + 2) outputs, the N/2 + 1 bins of each channel as (real, imaginary) pairs, in the
+    order of si.cbus. The result has k inputs and l outputs. A frame of the N last samples
+    of each input starts every N/R instants ; it is windowed, transformed, processed by P,
+    transformed back, windowed and added to the output, d instants after the end of the
+    frame. N and R are powers of 2, R <= N/2, d >= 0 : the latency is N - 1 + d.
+*****************************************************************************/
+
+Tree boxSpectral(Tree n, Tree r, Tree d, Tree body);
+bool isBoxSpectral(Tree t, Tree& n, Tree& r, Tree& d, Tree& body);
+
+/*****************************************************************************
                                 Wire and Cut
 *****************************************************************************/
 

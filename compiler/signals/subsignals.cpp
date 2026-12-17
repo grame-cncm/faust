@@ -150,6 +150,26 @@ int getSubSignals(Tree sig, tvec& vsigs, bool visitgen)
         return 2;
     }
 
+    else if (isSigSpecBin(sig)) {
+        // the entry of a spectral processing reads its time and its input
+        vsigs.push_back(sig->branch(1));
+        vsigs.push_back(sig->branch(2));
+        return 2;
+    }
+
+    else if (Tree sclk, stime; isSigSpecOut(sig)) {
+        // the exit of a spectral processing reads the cadence of its clock, its time, then the
+        // bins of a frame
+        int sn, sr, sd;
+        isSigSpecOut(sig, sclk, stime, sn, sr, sd, subsBraid);
+        vsigs.push_back(clkCadence(sclk));
+        vsigs.push_back(stime);
+        for (Tree y : subsBraid) {
+            vsigs.push_back(y);
+        }
+        return int(subsBraid.size()) + 2;
+    }
+
     else if (Tree bclk, phase; isSigBraid(sig, bclk, phase, subsBraid)) {
         // the exit of an interleaved circuit reads the cadence of its clock, its phase, then the
         // results of a frame

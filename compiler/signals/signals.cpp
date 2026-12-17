@@ -274,6 +274,82 @@ SIGS_API bool isSigOneOf(Tree s, Tree& sel, tvec& clks, tvec& ys)
     return true;
 }
 
+SIGS_API Tree sigSpecBin(Tree clk, Tree time, Tree x, int n, int r, int d, int b)
+{
+    if (isClkRoot(clk) || b < 0 || b >= n + 2) {
+        tlib::error("ERROR : the entry of a spectral processing has no clock, or no bin of that number\n");
+    }
+    return A().SpecBin(clkOf(clk), time, x, n, r, d, b);
+}
+
+SIGS_API bool isSigSpecBin(Tree s)
+{
+    return s->node() == Node(sigs::g.SIGSPECBIN);
+}
+
+SIGS_API bool isSigSpecBin(Tree s, Tree& clk, Tree& time, Tree& x, int& n, int& r, int& d, int& b)
+{
+    if (!isSigSpecBin(s)) {
+        return false;
+    }
+    clk  = s->branch(0);
+    time = s->branch(1);
+    x    = s->branch(2);
+    n    = tree2int(s->branch(3));
+    r    = tree2int(s->branch(4));
+    d    = tree2int(s->branch(5));
+    b    = tree2int(s->branch(6));
+    return true;
+}
+
+SIGS_API Tree sigSpecOut(Tree clk, Tree time, int n, int r, int d, const tvec& ys)
+{
+    if (isClkRoot(clk) || int(ys.size()) != n + 2) {
+        tlib::error("ERROR : the exit of a spectral processing has no clock, or not n + 2 bins\n");
+    }
+    return A().SpecOut(clkOf(clk), time, n, r, d, ys);
+}
+
+SIGS_API bool isSigSpecOut(Tree s)
+{
+    return s->node() == Node(sigs::g.SIGSPECOUT);
+}
+
+SIGS_API bool isSigSpecOut(Tree s, Tree& clk, Tree& time, int& n, int& r, int& d, tvec& ys)
+{
+    if (!isSigSpecOut(s)) {
+        return false;
+    }
+    clk  = s->branch(0);
+    time = s->branch(1);
+    n    = tree2int(s->branch(2));
+    r    = tree2int(s->branch(3));
+    d    = tree2int(s->branch(4));
+    ys.assign(s->branches().begin() + 5, s->branches().end());
+    return true;
+}
+
+SIGS_API SpectralLayout spectralLayout(int n, int r, int d)
+{
+    auto pow2 = [](int v) {
+        int p = 1;
+        while (p < v) {
+            p <<= 1;
+        }
+        return p;
+    };
+    SpectralLayout l;
+    l.hop       = n / r;
+    l.grain     = l.hop < 64 ? l.hop : 64;
+    l.dp        = (d / 2) / l.grain * l.grain;
+    l.dp        = l.dp < l.hop - l.grain ? l.dp : l.hop - l.grain;
+    l.inFrames  = pow2(r + (l.dp > 0 ? 1 : 0));
+    l.outFrames = pow2((d - l.dp + n - 1) / l.hop + 1);
+    const int f = l.inFrames > l.outFrames ? l.inFrames : l.outFrames;
+    l.span      = pow2(f * l.hop);
+    return l;
+}
+
 SIGS_API bool isSigUp(Tree s)
 {
     Tree clk, y;

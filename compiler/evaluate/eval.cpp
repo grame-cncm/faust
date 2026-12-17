@@ -744,6 +744,34 @@ static Tree realeval(Tree exp, Tree visited, Tree localValEnv)
         Tree bq = boxInt(q);
         return boxOneOf(bp, bq, c);
 
+    } else if (Tree sn, sr, sd, sp; isBoxSpectral(exp, sn, sr, sd, sp)) {
+        // N, R and d are constants ; the numbers of channels k and l are deduced from the
+        // arities of the body, k(N + 2) inputs and l(N + 2) outputs
+        int  n = eval2int(sn, visited, localValEnv);
+        int  r = eval2int(sr, visited, localValEnv);
+        int  d = eval2int(sd, visited, localValEnv);
+        Tree c = a2sb(eval(sp, visited, localValEnv));
+        auto pow2 = [](int v) { return v > 0 && (v & (v - 1)) == 0; };
+        if (!pow2(n) || n < 8 || n > (1 << 20) || !pow2(r) || r > n / 2 || d < 0) {
+            stringstream error;
+            error << "spectral(" << n << "," << r << "," << d << ",P) : N must be a power of 2 between 8 and "
+                  << (1 << 20) << ", R a power of 2 at most N/2 (a hop of 2 samples at least), and d >= 0, in";
+            evalerror(FAUSTfilename, FAUSTlineno, error.str().c_str(), exp);
+        }
+        int i, o;
+        getBoxType(c, &i, &o);
+        if (i % (n + 2) != 0 || o % (n + 2) != 0 || o == 0) {
+            stringstream error;
+            error << "spectral(" << n << "," << r << "," << d << ",P) : P has " << i << " inputs and " << o
+                  << " outputs, it must have k*" << n + 2 << " inputs and l*" << n + 2
+                  << " outputs, the N/2 + 1 bins of each channel in (real, imaginary) pairs, with l >= 1, in";
+            evalerror(FAUSTfilename, FAUSTlineno, error.str().c_str(), exp);
+        }
+        Tree bn = boxInt(n);
+        Tree br = boxInt(r);
+        Tree bd = boxInt(d);
+        return boxSpectral(bn, br, bd, c);
+
     } else if (isBoxRoute(exp, ins, outs, routes)) {
         // Evaluate the route description
         Tree v1 = a2sb(eval(ins, visited, localValEnv));
@@ -2017,6 +2045,8 @@ static Tree insideBoxSimplification(Tree box)
         return boxInterleaved(ins, outs, boxSimplification(t1));
     } else if (isBoxOneOf(box, ins, outs, t1)) {
         return boxOneOf(ins, outs, boxSimplification(t1));
+    } else if (Tree sr, sd; isBoxSpectral(box, ins, sr, sd, t1)) {
+        return boxSpectral(ins, sr, sd, boxSimplification(t1));
     }
 
     cerr << "ASSERT : in file " << __FILE__ << ':' << __LINE__

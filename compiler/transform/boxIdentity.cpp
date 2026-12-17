@@ -116,6 +116,12 @@ Tree BoxIdentity::transformation(Tree box)
         Tree b = self(y);
         Tree c = self(z);
         return boxOneOf(a, b, c);
+    } else if (Tree w; isBoxSpectral(box, x, y, z, w)) {
+        Tree a = self(x);
+        Tree b = self(y);
+        Tree c = self(z);
+        Tree e = self(w);
+        return boxSpectral(a, b, c, e);
     }
 
     // PRIMITIVE OPERATIONS

@@ -4,15 +4,22 @@
 #   make check-single       the same in float
 #   make check-plant        every planted fault must be seen (double and float)
 #   make bench              the costs, against a C++ FFT and vDSP (macOS)
+#   make check-construct    spectral(N, R, d, P) against numpy, double and float
+#   make check-construct-plant  every planted fault of the construction must be seen
+#   make check-schedule     the spread transforms against the transforms in one piece, bit for bit
 #
 # FAUST names the compiler under test ; CXX the C++ compiler of the programs.
+
+# a verdict piped to tail keeps its status
+SHELL       := /bin/bash
+.SHELLFLAGS := -o pipefail -c
 
 FAUST    ?= ../../build/bin/faust
 CXX      ?= c++
 SIZES    ?= 8,32,128
 PYTHON   ?= python3
 
-.PHONY: check check-single check-plant bench
+.PHONY: check check-single check-plant bench check-construct check-construct-plant check-schedule
 
 check:
 	$(PYTHON) spectral-check.py --faust $(FAUST) --cxx $(CXX) --sizes $(SIZES)
@@ -31,3 +38,17 @@ check-plant:
 
 bench:
 	$(PYTHON) spectral-bench.py --faust $(FAUST) --cxx $(CXX)
+
+check-construct:
+	$(PYTHON) spectral-construct-check.py --faust $(FAUST) --cxx $(CXX) --options=-double
+	$(PYTHON) spectral-construct-check.py --faust $(FAUST) --cxx $(CXX) --options=
+
+check-construct-plant:
+	for p in sample shift late; do \
+	  $(PYTHON) spectral-construct-check.py --faust $(FAUST) --cxx $(CXX) --options=-double --sizes 16,64 --plant $$p | tail -2 || exit 1; \
+	done
+
+check-schedule:
+	$(PYTHON) spectral-schedule-check.py --faust $(FAUST) --cxx $(CXX) --options=-double
+	$(PYTHON) spectral-schedule-check.py --faust $(FAUST) --cxx $(CXX) --options=
+	$(PYTHON) spectral-schedule-check.py --faust $(FAUST) --cxx $(CXX) --options=-double --sizes 256 --plant

@@ -120,6 +120,42 @@ SIGS_API Tree sigOneOf(Tree sel, const tvec& clks, const tvec& ys);
 SIGS_API bool isSigOneOf(Tree s);
 SIGS_API bool isSigOneOf(Tree s, Tree& sel, tvec& clks, tvec& ys);
 
+/// The entry of a spectral processing : SpecBin(clk, time, x, n, r, d, b) is the signal of clk,
+/// the clock of the frames, that is worth, at each of its instants, the part b of the real FFT of
+/// a frame of n samples of x, windowed : b = 2k is the real part of the bin k, b = 2k + 1 its
+/// imaginary part, 0 <= k <= n/2. A frame ends every n/r instants of the parent of clk, dp
+/// instants before the instant of clk that reads it (spectralLayout(n, r, d)). time is the
+/// signal of the parent that counts its instants, (t + 1) modulo a power of 2.
+SIGS_API Tree sigSpecBin(Tree clk, Tree time, Tree x, int n, int r, int d, int b);
+SIGS_API bool isSigSpecBin(Tree s);
+SIGS_API bool isSigSpecBin(Tree s, Tree& clk, Tree& time, Tree& x, int& n, int& r, int& d, int& b);
+
+/// The exit of a spectral processing : SpecOut(clk, time, n, r, d, ys) is the signal of the
+/// parent of clk that adds the frames of one output channel : at each instant of clk, the n + 2
+/// signals ys are the bins of a frame, in the order of SpecBin ; the frame is transformed back,
+/// windowed, and its sample j is added to the output d + j instants after the end of the frame.
+SIGS_API Tree sigSpecOut(Tree clk, Tree time, int n, int r, int d, const tvec& ys);
+SIGS_API bool isSigSpecOut(Tree s);
+SIGS_API bool isSigSpecOut(Tree s, Tree& clk, Tree& time, int& n, int& r, int& d, tvec& ys);
+
+/// The layout of spectral(n, r, d, P) in time. The work of the transforms is done at the ends of
+/// grains, the instants g - 1 modulo g, g = min(64, h) with h = n/r the hop. P runs dp instants
+/// after the end of its frame, dp = min(d/2 rounded down to a multiple of g, h - g) : the end of the
+/// transform of a frame, released by its last samples, is spread before P, the beginning of the
+/// inverse transform after P. The frames of an input are kept from their first sample to P, those
+/// of an output from P to their last sample : inFrames and outFrames buffers, powers of 2. The time,
+/// (t + 1) mod span, numbers the instants ; span is a power of 2, a multiple of both numbers of
+/// frames times h.
+struct SpectralLayout {
+    int grain;
+    int hop;
+    int dp;
+    int inFrames;
+    int outFrames;
+    int span;
+};
+SIGS_API SpectralLayout spectralLayout(int n, int r, int d);
+
 /// The delays of the box primitives ' @ and prefix : written on the clock of the samples,
 /// until the propagation gives them its current clock
 SIGS_API Tree primDelay1(Tree t);

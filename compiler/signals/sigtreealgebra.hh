@@ -211,6 +211,27 @@ class SIGS_API TreeAlgebra : public SignalDispatch<Tree> {
         }
         return (one && live >= 2) ? same : tree(sigs::g.SIGONEOF, br);
     }
+    Tree SpecBin(const Clock<Tree>& clk, const Tree& time, const Tree& x, int n, int r, int d, int b) const override
+    {
+        Tree c  = clkTree(clk);
+        Tree nn = tree(n);
+        Tree rr = tree(r);
+        Tree dd = tree(d);
+        Tree bb = tree(b);
+        return tree(sigs::g.SIGSPECBIN, {c, time, x, nn, rr, dd, bb});
+    }
+    Tree SpecOut(const Clock<Tree>& clk, const Tree& time, int n, int r, int d, const std::vector<Tree>& ys) const override
+    {
+        std::vector<Tree> br;
+        br.reserve(ys.size() + 5);
+        br.push_back(clkTree(clk));
+        br.push_back(time);
+        br.push_back(tree(n));
+        br.push_back(tree(r));
+        br.push_back(tree(d));
+        br.insert(br.end(), ys.begin(), ys.end());
+        return tree(sigs::g.SIGSPECOUT, br);
+    }
     Tree DocConstantTbl(const Tree& n, const Tree& init) const override
     {
         return tree(sigs::g.SIGDOCONSTANTTBL, n, init);

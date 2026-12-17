@@ -196,3 +196,38 @@ python3 tests/spectral-tests/overlap-bound.py 256
 All the C++ code of the measures is compiled under the execution contract of
 the measures: no `-ffast-math`, `-ffp-contract=fast`, `-fno-math-errno`, and
 denormals flushed to zero (`ftz.h`, included by `-include`).
+
+## The construction spectral(N, R, d, P)
+
+`spectral(N, R, d, P)` is a construction of the language (see
+LA-FFT-PROGRESSIVE.md in faust-migration): the compiler adds the windows, the
+real FFT, the inverse FFT and the overlap-add around `P`, a processing of the
+bins, and spreads the work of the transforms over the instants of the frames.
+Only the scalar code of `-lang ocpp` emits it.
+
+`spectral-construct-check.py` compiles programs written with the construction
+(the identity, a complex filter, a gain of a control, a gate, the previous
+frame by `mem`, a count of the frames, the product of two inputs, two outputs)
+for sizes, overlaps and delays, runs them in blocks of several sizes and
+compares them with a numpy model of the definition: below -250 dB in double,
+-100 dB in float. `--plant sample|shift|late` adds a fault that every check
+must see.
+
+`spectral-schedule-check.py` compiles each program twice, the transforms
+spread over the frame and the transforms in one piece at the instant of `P`
+(`FAUST_OPT=FAUST_SPECTRAL_ONE_BLOCK`), and compares the samples bit for bit.
+`--plant` changes one sample by one unit in the last place: every comparison
+must then fail.
+
+`spectral-processes.py` writes well-known processes with the construction
+(a gate, a brickwall band, a denoiser by spectral subtraction, robotization, a
+compressor, a freeze, a blur, a cross synthesis), and the same processes in C++
+around FFTW (Linux) or vDSP (macOS), one whole frame at the end of each hop. It
+checks that both give the same samples, then measures them in alternation: the
+mean time per sample, the worst block, and the worst block once every buffer
+has been touched.
+
+```sh
+make -C tests/spectral-tests check-construct check-construct-plant check-schedule FAUST=<faust> CXX=<c++>
+python3 tests/spectral-tests/spectral-processes.py --work <dir> --cxxflags "-O3 -march=native -ffp-contract=fast -fno-math-errno" --cpus 2
+```

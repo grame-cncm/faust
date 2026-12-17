@@ -340,8 +340,9 @@ static Sym exitSym()
     return s;
 }
 
-/// The exit of a region, Up(c, y), or of an interleaved circuit, Braid(c, phase, ys) : its clock,
-/// and the signals of the region that it brings out
+/// The exit of a region, Up(c, y), of an interleaved circuit, Braid(c, phase, ys), or of a spectral
+/// processing, SpecOut(c, time, n, r, d, ys) : its clock, and the signals of the region that it
+/// brings out
 static bool isExit(Tree sig, Tree& clk, tvec& ys)
 {
     Tree y, phase;
@@ -349,7 +350,51 @@ static bool isExit(Tree sig, Tree& clk, tvec& ys)
         ys = {y};
         return true;
     }
+    int n, r, d;
+    if (isSigSpecOut(sig, clk, phase, n, r, d, ys)) {
+        return true;
+    }
     return isSigBraid(sig, clk, phase, ys);
+}
+
+// The input key of the entries of a spectral processing : SPECIN(clock, time, input, (n, r, d)),
+// the writing of the samples of the input in its frames, and the transforms of the frames
+static Sym specInSym()
+{
+    static Sym s = symbol("SPECIN");
+    return s;
+}
+
+Tree Zones::specInKey(Tree specbin)
+{
+    Tree       clk, time, x;
+    int        n, r, d, b;
+    const bool entry = isSigSpecBin(specbin, clk, time, x, n, r, d, b);
+    faustassert(entry);
+    return specInKey(clk, time, x, n, r, d);
+}
+
+Tree Zones::specInKey(Tree clk, Tree time, Tree x, int n, int r, int d)
+{
+    Tree dd     = tree(d);
+    Tree rr     = tree(r);
+    Tree nn     = tree(n);
+    Tree tail   = cons(dd, gGlobal->nil);
+    Tree middle = cons(rr, tail);
+    Tree sizes  = cons(nn, middle);
+    return tree(specInSym(), clk, time, x, sizes);
+}
+
+bool Zones::isSpecInKey(Tree node, Tree& clk, Tree& time, Tree& x, int& n, int& r, int& d)
+{
+    Tree sizes;
+    if (!isTree(node, specInSym(), clk, time, x, sizes)) {
+        return false;
+    }
+    n = tree2int(nth(sizes, 0));
+    r = tree2int(nth(sizes, 1));
+    d = tree2int(nth(sizes, 2));
+    return true;
 }
 
 // The entry key of the entries of an input of an interleaved circuit : ENTRY(clock, phase, input)
@@ -556,13 +601,25 @@ Zones::Zones(Tree L, const digraph<Tree>& G) : fGraph(G)
                 fChoices[c] = choice;
             }
             fHasRegions = true;
-        } else if (isSigUp(n) || isSigBraid(n) || !chain(clockOf(n)).empty()) {
+        } else if (isSigUp(n) || isSigBraid(n) || isSigSpecOut(n) || !chain(clockOf(n)).empty()) {
             fHasRegions = true;
+        }
+        if (isSigSpecOut(n) || isSigSpecBin(n)) {
+            fSpectral.insert(n->branch(0));
         }
     }
     if (fHasRegions) {
         settle(L);
     }
+}
+
+bool Zones::inSpectral(Tree sig) const
+{
+    if (fSpectral.empty()) {
+        return false;
+    }
+    const vector<Tree> clocks = chain(signalClock(sig));
+    return any_of(clocks.begin(), clocks.end(), [this](Tree c) { return fSpectral.count(c) > 0; });
 }
 
 /**
@@ -804,6 +861,9 @@ Tree Zones::clockOf(Tree node) const
     if (int i; isCaseKey(node, up, i)) {
         return up->branch(1 + 2 * i);  // the clock of the circuit number i
     }
+    if (int n, r, d; isSpecInKey(node, c, phase, x, n, r, d)) {
+        return clkParent(c);  // a sample is written at each instant of the parent of the frames
+    }
     return signalClock(node);
 }
 
@@ -827,13 +887,24 @@ vector<Tree> Zones::operands(Tree node) const
                 ds.push_back(caseKey(node, int(k)));  // read once it is assigned, by each circuit
             }
         }
+    } else if (int sn, sr, sd; isSpecInKey(node, eclk, ephase, ex, sn, sr, sd)) {
+        ds.push_back(ex);  // the writing of a sample reads the input and the time
+        ds.push_back(ephase);
+    } else if (isSigSpecBin(node)) {
+        ds.push_back(specInKey(node));  // a bin is read once the frame is written and transformed
     } else if (isExitKey(node, up) && isExit(up, c, ys)) {
         ds = ys;  // the assignment reads the signals of the region
+        if (isSigSpecOut(up)) {
+            ds.push_back(up->branch(1));  // and, for a spectral processing, the time
+        }
     } else if (isExit(node, c, ys)) {
         ds.push_back(exitKey(node));  // the exit is read once it is assigned
         Tree bclk, phase;
         if (isSigBraid(node, bclk, phase, ys)) {
             ds.push_back(phase);  // and, for an interleaved circuit, by its phase
+        }
+        if (isSigSpecOut(node)) {
+            ds.push_back(node->branch(1));  // and, for a spectral processing, by its time
         }
     } else if (fGraph.nodes().count(node) > 0) {
         for (const auto& d : fGraph.destinations(node)) {

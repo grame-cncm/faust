@@ -228,6 +228,8 @@ struct State {
     Sym                                         SIGBRAID{};
     Sym                                         SIGUNBRAID{};
     Sym                                         SIGONEOF{};
+    Sym                                         SIGSPECBIN{};
+    Sym                                         SIGSPECOUT{};
     // the computation form (computeSignals.hh), its own signature
     Sym                                         CFPHASE{};
     Sym                                         CFMIX{};

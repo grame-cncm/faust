@@ -219,6 +219,11 @@ static int computeBoxComplexity(Tree box)
         return 1 + BC(t3);
     }
 
+    // a spectral processing : its transforms and its body
+    else if (Tree t4; isBoxSpectral(box, t1, t2, t3, t4)) {
+        return 1 + BC(t4);
+    }
+
     // to complete
     else {
         stringstream error;
