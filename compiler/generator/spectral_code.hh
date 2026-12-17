@@ -346,10 +346,20 @@ struct FaustSpectral {
                     acc[i] += fi[(i - o) >> 1] * wso[(i - o) >> 1];
                     i++;
                 }
-                for (; i + 1 < i1; i += 2) {
-                    const int q = (i - o) >> 1;
-                    acc[i] += fr[q] * wse[q];
-                    acc[i + 1] += fi[q] * wso[q];
+                // the pairs (i, i + 1) from the place q0 on, q counted by the loop so that the
+                // C++ compiler knows the bounds of the arrays and vectorizes it
+                {
+                    const int          q0 = (i - o) >> 1, nq = (i1 - i) >> 1;
+                    T* __restrict       a  = acc + i;
+                    const T* __restrict xr = fr + q0;
+                    const T* __restrict xi = fi + q0;
+                    const T* __restrict we = wse + q0;
+                    const T* __restrict wo = wso + q0;
+                    for (int q = 0; q < nq; q++) {
+                        a[2 * q] += xr[q] * we[q];
+                        a[2 * q + 1] += xi[q] * wo[q];
+                    }
+                    i += 2 * nq;
                 }
                 if (i < i1) {
                     acc[i] += fr[(i - o) >> 1] * wse[(i - o) >> 1];

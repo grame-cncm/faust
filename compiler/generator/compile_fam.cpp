@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <climits>
 #include <iostream>
+#include <set>
 #include <sstream>
 #include <unordered_map>
 #include <unordered_set>
@@ -1655,7 +1656,7 @@ void ScalarCompiler::specLoopSetup(FamCtx& g, const SpecLoop& sl, bool dry)
         const bool   isBin = isSigSpecBin(b, clk, time, x, n, r, d, k);
         faustassert(isBin);
         const std::string frame = generateSpecIn(Zones::specInKey(b));
-        g.val[b]           = subst("$0$1[iSpecI + c]", frame, (k & 1) ? "I" : "R");
+        g.val[b]                = subst("p$0$1[c]", frame, (k & 1) ? "I" : "R");
     }
     // the parents inside the template, to name a shared subexpression once
     TreeSet           visited;
@@ -1715,11 +1716,28 @@ void ScalarCompiler::emitSpecLoop(Tree out, const std::string& base, const std::
     for (const std::string& l : g.body) {
         bodyCode += " " + l;
     }
+    // the buffers of the frames read and written through pointers that alias nothing else : two
+    // arrays of the object at offsets known at run time only, the C++ compiler would otherwise
+    // keep the loop scalar
     const std::string block = zonePath(fZones->zoneOf(Zones::exitKey(out)));
     fClass->addExecCode(Statement(block, "{"));
     fClass->addExecCode(Statement(block, subst("const int iSpecI = $0.inFrame($1);", helper, time)));
     fClass->addExecCode(Statement(block, subst("const int iSpecO = $0.outFrame($1);", helper, time)));
-    fClass->addExecCode(Statement(block, subst("for (int c = 1; c < $0; c++) {$1 $2R[iSpecO + c] = $3; $2I[iSpecO + c] = $4;$5 }",
+    std::set<std::string> frames;
+    for (Tree b : sl.bins) {
+        Tree       clk, t, x;
+        int        n, r, d, k;
+        const bool isBin = isSigSpecBin(b, clk, t, x, n, r, d, k);
+        faustassert(isBin);
+        frames.insert(generateSpecIn(Zones::specInKey(b)) + ((k & 1) ? "I" : "R"));
+    }
+    for (const std::string& f : frames) {
+        fClass->addExecCode(Statement(block, subst("const $0* __restrict p$1 = &$1[iSpecI];", g.ty, f)));
+    }
+    for (const char* part : {"R", "I"}) {
+        fClass->addExecCode(Statement(block, subst("$0* __restrict p$1$2 = &$1$2[iSpecO];", g.ty, base, part)));
+    }
+    fClass->addExecCode(Statement(block, subst("for (int c = 1; c < $0; c++) {$1 p$2R[c] = $3; p$2I[c] = $4;$5 }",
                                                T(sl.n / 2), bodyCode, base, re, im, shifts.str())));
     fClass->addExecCode(Statement(block, "}"));
 }
