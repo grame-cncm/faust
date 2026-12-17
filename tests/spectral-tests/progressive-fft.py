@@ -77,7 +77,7 @@ def build(N):
     return ops, holder
 
 
-def schedule(N, ops, holder, d, grain=1):
+def schedule(N, ops, holder, d, grain=1, weights=None):
     rel = []
     for kind, a, b, w, preds in ops:
         rel.append(max((-(1 + p)) if p < 0 else rel[p] for p in preds))
@@ -89,7 +89,11 @@ def schedule(N, ops, holder, d, grain=1):
         for p in ops[k][4]:
             if p >= 0:
                 dl[p] = min(dl[p], dl[k])
-    cost = [BUTTERFLY if o[0] != 1 else GATE for o in ops]
+    # the cost of an operation : by its kind, or the weight of its stage (measured by calibrate)
+    if weights:
+        cost = [weights[st] for st, _ in build.where]
+    else:
+        cost = [BUTTERFLY if o[0] != 1 else GATE for o in ops]
     # by earliest deadline, then by stage and by position in the stage : an order of the
     # dependencies (an operand is due no later, and is in an earlier stage), in which the
     # releases of a stage do not decrease, so that a stage runs as ranges
@@ -103,18 +107,22 @@ def schedule(N, ops, holder, d, grain=1):
     down = lambda t: ((t + 1) // Q) * Q - 1
 
     def place(cap):
-        load, at = {}, [0] * len(ops)
+        # an operation never runs before the one before it in its stage : with unequal costs, a
+        # cheaper operation could otherwise fit where a dearer one did not, and the stage would
+        # no longer run as ranges
+        load, at, last = {}, [0] * len(ops), {}
         for k in order:
-            t = up(max([rel[k]] + [at[p] for p in ops[k][4] if p >= 0]))
+            st = build.where[k][0]
+            t = up(max([rel[k], last.get(st, 0)] + [at[p] for p in ops[k][4] if p >= 0]))
             while load.get(t, 0) + cost[k] > cap:
                 t += Q
             if t > down(dl[k]):
                 return None
-            at[k] = t
+            at[k] = last[st] = t
             load[t] = load.get(t, 0) + cost[k]
         return at
 
-    lo, hi = BUTTERFLY, sum(cost)
+    lo, hi = max(cost), sum(cost)
     while lo < hi:
         mid = (lo + hi) // 2
         if place(mid):
@@ -189,7 +197,9 @@ PROC_RANGES = r"""
 // at each instant, the ranges of the stages that have work
 struct Progressive {
     static const int N = SIZE, L = LOG2N, D = DELAY, SPAN = SPANV;
-    double re[3][N], im[3][N], cw[N / 2], sw[N / 2], t;
+    // PAD doubles after each frame buffer : buffers N doubles apart (a multiple of 4 KiB) make the
+    // loads of one alias the stores of another, the stages with large spans then cost several times more
+    double re[3][N + PADW], im[3][N + PADW], cw[N / 2], sw[N / 2], t;
     long now = 0;
     Progressive(double t_) : t(t_) {
         for (int k = 0; k < N / 2; k++) { cw[k] = cos(2 * M_PI * k / N); sw[k] = sin(2 * M_PI * k / N); }
@@ -208,7 +218,7 @@ struct Progressive {
                     R[b] = xr * cw[w] + xi * sw[w]; I[b] = xi * cw[w] - xr * sw[w];
                 }
             } else if (st == L) {
-                for (int m = lo; m < hi; m++) if (!(R[m] * R[m] + I[m] * I[m] > t)) { R[m] = 0; I[m] = 0; }
+                for (int m = lo; m < hi; m++) GATE(R, I, m)
             } else {
                 // inverse stage i : span S = 1 << i, G = N / 2S groups, position = k * G + group
                 const int i = st - L - 1, gsh = L - 1 - i, S = 1 << i;
@@ -256,7 +266,7 @@ struct Progressive {
         }
         for (int q = kGateStart[r]; q < kGateStart[r + 1]; q++) {
             int m = kGateSlot[q];
-            if (!(R[m] * R[m] + I[m] * I[m] > t)) { R[m] = 0; I[m] = 0; }
+            GATE(R, I, m)
         }
         for (int q = kInvStart[r]; q < kInvStart[r + 1]; q++) {
             int a = kInvA[q], b = kInvB[q], w = kInvW[q];
@@ -353,7 +363,7 @@ struct Reference {
             if (phase == N - 1) {
                 for (int k = 0; k < N; k++) { re[k] = inframe[k]; im[k] = 0; }
                 fft(-1);
-                for (int m = 0; m < N; m++) if (!(re[m] * re[m] + im[m] * im[m] > t)) { re[m] = 0; im[m] = 0; }
+                for (int m = 0; m < N; m++) GATE(re, im, m)
                 fft(+1);
                 for (int k = 0; k < N; k++) outframe[k] = re[k] / N;
             }
@@ -383,6 +393,7 @@ static double input_sample(long n) {
     long v = (long)(s & 0xFFFFFFUL) - 0x800000L;
     return (double)v / 8388608.0;
 }
+GATEDEF
 TABLES
 BODY
 int main(int argc, char** argv) {
@@ -410,6 +421,67 @@ int main(int argc, char** argv) {
 """
 
 
+CALIBRATE_MAIN = r"""
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+static double now_ns() { return (double)std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+GATEDEF
+TABLES
+BODY
+static const int kFirst[NSTAGES + 1] = {FIRSTS};
+int main(int argc, char** argv) {
+    double t = atof(argv[1]); int repeat = atoi(argv[2]);
+    Progressive* p = new Progressive(t);
+    for (int st = 0; st < NSTAGES; st++) {
+        double best = 1e300; long n = 0;
+        for (int e = kEntStart[kFirst[st]]; e < kEntStart[kFirst[st + 1]]; e++) n += kEntHi[e] - kEntLo[e];
+        for (int rep = 0; rep < repeat; rep++) {
+            for (int f = 0; f < 3; f++) for (int i = 0; i < Progressive::N; i++) {
+                unsigned long s = (unsigned long)(i + 977 * f + 31 * rep) * 2654435761UL + 12345UL; s ^= s >> 13; s *= 0x5bd1e995UL; s ^= s >> 15;
+                p->re[f][i] = (double)((long)(s & 0xFFFFFFUL) - 0x800000L) / 8388608.0 * 40.0; p->im[f][i] = p->re[f][(i * 7) % Progressive::N];
+            }
+            double a = now_ns();
+            for (int f = 0; f < 3; f++) for (int r = kFirst[st]; r < kFirst[st + 1]; r++) p->run(r, p->re[f], p->im[f]);
+            best = std::min(best, (now_ns() - a) / (3.0 * n));
+        }
+        printf("%.4f\n", best);
+    }
+    return 0;
+}
+"""
+
+
+def calibrate(N, cwd, args, flags, chunk=150):
+    """the cost of an operation of each stage, in ns : the emitted code (the ranges of
+    PROC_RANGES), each stage run alone over all its positions in ranges of CHUNK, on the three
+    frame buffers in turn"""
+    L = N.bit_length() - 1
+    bounds, starts, firsts = [], [], []
+    for st in range(2 * L + 1):
+        firsts.append(len(starts))
+        n = N if st == L else N // 2
+        for lo in range(0, n, chunk):
+            starts.append(len(bounds))
+            bounds.append((st, lo, min(n, lo + chunk)))
+    firsts.append(len(starts))
+    span = len(starts)
+    starts.append(len(bounds))
+    tables = "\n".join([
+        f"static const int kEntStart[{span + 1}] = {{{','.join(map(str, starts))}}};",
+        f"static const int kEntStage[{len(bounds)}] = {{{','.join(str(b[0]) for b in bounds)}}};",
+        f"static const int kEntLo[{len(bounds)}] = {{{','.join(str(b[1]) for b in bounds)}}};",
+        f"static const int kEntHi[{len(bounds)}] = {{{','.join(str(b[2]) for b in bounds)}}};",
+    ])
+    body = PROC_RANGES.replace("SIZE", str(N)).replace("LOG2N", str(L)).replace("DELAY", "0").replace("SPANV", str(span)).replace("PADW", str(args.pad))
+    src = CALIBRATE_MAIN.replace("TABLES", tables).replace("BODY", body).replace("PROC", "Progressive")
+    src = src.replace("NSTAGES", str(2 * L + 1)).replace("FIRSTS", ",".join(map(str, firsts)))
+    out = compile_run(cwd, "calibrate", src, args.cxx, flags, [], [math.floor(N / 3 * 8) / 8, 50])
+    return [float(v) for v in out.split()]
+
+
 def model(x, N, d, thr):
     y = np.zeros(len(x))
     for f in range(len(x) // N):
@@ -433,7 +505,14 @@ def input_signal(total):
     return ((s & np.uint64(0xFFFFFF)).astype(np.int64) - 0x800000).astype(np.float64) / 8388608.0
 
 
+GATES = {
+    "branch": "#define GATE(R, I, m) if (!(R[m] * R[m] + I[m] * I[m] > t)) { R[m] = 0; I[m] = 0; }",
+    "select": "#define GATE(R, I, m) { const bool keep_ = R[m] * R[m] + I[m] * I[m] > t; R[m] = keep_ ? R[m] : 0.0; I[m] = keep_ ? I[m] : 0.0; }",
+}
+
+
 def compile_run(cwd, name, src, cxx, flags, extra, args):
+    src = src.replace("GATEDEF", GATES[compile_run.gate])
     (cwd / f"{name}.cpp").write_text(src)
     b = subprocess.run([cxx, *flags, f"{name}.cpp", "-o", name, *extra], cwd=cwd, capture_output=True, text=True)
     if b.returncode != 0:
@@ -455,15 +534,21 @@ def main():
     parser.add_argument("--repeat", type=int, default=7)
     parser.add_argument("--work", type=Path, required=True)
     parser.add_argument("--grain", type=int, default=16, help="the work runs once every GRAIN instants")
+    parser.add_argument("--gate", choices=["select", "branch"], default="select",
+                        help="the gate between the FFTs : a select without branch (the code of select2), or a branch")
+    parser.add_argument("--weights", choices=["kind", "calibrate"], default="kind",
+                        help="the cost of an operation in the schedule : by its kind, or measured for each stage on this machine")
+    parser.add_argument("--pad", type=int, default=64, help="doubles after each frame buffer (0 : buffers a power of 2 apart)")
     parser.add_argument("--emit", choices=["ranges", "tables"], default="ranges",
                         help="ranges : a loop per stage over a range of positions ; tables : the list of the operations")
     args = parser.parse_args()
+    compile_run.gate = args.gate
     flags = ["-std=c++17", *args.cxxflags.split(), "-include", str(HERE / "ftz.h")]
     cxxv = subprocess.run([args.cxx, "--version"], capture_output=True, text=True).stdout.splitlines()[0]
     apple = platform.system() == "Darwin"
     print(f"# C++ : {cxxv} ; {args.cxx} {args.cxxflags} -include ftz.h ; machine : {platform.machine()} {platform.platform()}")
     print(f"# runs : {args.samples} samples in blocks of {args.block}, {args.repeat} runs ; a gate on |X|^2 between the FFTs ;"
-          f" emission by {args.emit}, the work once every {args.grain} instants")
+          f" emission by {args.emit}, the work once every {args.grain} instants ; gate : {args.gate} ; pad : {args.pad} ; weights : {args.weights}")
     print("\t".join(["N", "d", "peak/flat (schedule)", "progressive ns/sample", "progressive worst us", "burst ns/sample", "burst worst us",
                      "C++ FFT ns/sample", "C++ FFT worst us", "vDSP or FFTW ns/sample", "vDSP or FFTW worst us", "check",
                      "progressive steady worst us", "progressive worst at sample", "vDSP or FFTW steady worst us"]), flush=True)
@@ -473,6 +558,11 @@ def main():
         refs = {}
         cwd = args.work / f"N{N}"
         cwd.mkdir(parents=True, exist_ok=True)
+        weights = None
+        if args.weights == "calibrate":
+            ns = calibrate(N, cwd, args, flags)
+            weights = [max(1, round(100 * v)) for v in ns]
+            print(f"# N = {N} : ns per operation of each stage, " + " ".join(f"{v:.2f}" for v in ns), flush=True)
         ref_src = MAIN.replace("TABLES", "").replace("BODY", REF.replace("SIZE", str(N))).replace("PROC", "Reference")
         refs["C++ FFT"] = compile_run(cwd, "ref", ref_src, args.cxx, flags, [], [args.samples, args.block, args.repeat, 0, thr]).split()
         fftw = Path("/usr/lib/x86_64-linux-gnu/libfftw3.so.3")
@@ -484,16 +574,16 @@ def main():
                                        [args.samples, args.block, args.repeat, 0, thr]).split()
         for den in [int(s) for s in args.delays.split(",")]:
             d = 0 if den == 0 else N // den
-            at, cap, work = schedule(N, ops, holder, d, args.grain)
+            at, cap, work = schedule(N, ops, holder, d, args.grain, weights)
             span = 2 * N - 1 + d
             burst_at = [N - 1 + d] * len(ops)  # every operation at the end of the frame, its results d later
             srcs = {}
             for tag, sched in (("progressive", at), ("burst", burst_at)):
                 if args.emit == "ranges":
-                    body = PROC_RANGES.replace("SIZE", str(N)).replace("LOG2N", str(N.bit_length() - 1)).replace("DELAY", str(d)).replace("SPANV", str(span))
+                    body = PROC_RANGES.replace("SIZE", str(N)).replace("LOG2N", str(N.bit_length() - 1)).replace("DELAY", str(d)).replace("SPANV", str(span)).replace("PADW", str(args.pad))
                     tables = cpp_ranges(N, ops, sched, span)
                 else:
-                    body = PROC.replace("SIZE", str(N)).replace("DELAY", str(d)).replace("SPANV", str(span))
+                    body = PROC.replace("SIZE", str(N)).replace("DELAY", str(d)).replace("SPANV", str(span)).replace("PADW", str(args.pad))
                     tables = cpp_tables(N, ops, sched, span)
                 srcs[tag] = MAIN.replace("TABLES", tables).replace("BODY", body).replace("PROC", "Progressive")
             res, dumps = {}, {}

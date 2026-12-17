@@ -123,6 +123,17 @@ python3 tests/spectral-tests/progressive-fft.py --grain 16 --sizes 256,1024,4096
 
 `--delays` gives the denominators of `d`: 0, then `N/4`, `N`.
 
+`--weights calibrate` weighs each operation by the cost of its stage, measured
+on the machine: the emitted code runs each stage alone over all its positions,
+in the three frame buffers; `--weights kind` (the default) gives one cost to a
+butterfly, another to the gate. An operation never runs before the one before
+it in its stage, so that each stage still runs as ranges. `--pad` puts doubles
+after each frame buffer (64 by default): buffers a multiple of 4 KiB apart make
+the loads of one alias the stores of another on x86, and the stages of spans
+128 to 512 then cost several times more. `--gate select` (the default) writes
+the gate without a branch, as Faust emits `select2`; `--gate branch` with an
+`if`, whose mispredictions dominate the block where the gate runs.
+
 All the C++ code of the measures is compiled under the execution contract of
 the measures: no `-ffast-math`, `-ffp-contract=fast`, `-fno-math-errno`, and
 denormals flushed to zero (`ftz.h`, included by `-include`).
