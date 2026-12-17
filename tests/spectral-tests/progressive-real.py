@@ -532,6 +532,41 @@ struct Reference {
 """
 
 
+REF_VDSP = r"""
+#include <Accelerate/Accelerate.h>
+// vDSP, real : a whole frame every H instants (zrip forward, gate, zrip inverse), windowed, added.
+// The forward transform is scaled by 2, the inverse by N : the gate compares |2X|^2 with 4t,
+// DC in realp[0], Nyquist in imagp[0], and the output is divided by 2N
+struct Reference {
+    static const int N = SIZE, H = HOP, M = N / 2, LOGN = LOGNV;
+    FFTSetupD setup; DSPDoubleSplitComplex z; double* x; double t, wa[N], ws[N], hist[N], acc[N]; long now = 0;
+    Reference(double t_) : t(t_) {
+        setup = vDSP_create_fftsetupD(LOGN, kFFTRadix2);
+        z.realp = new double[M]; z.imagp = new double[M]; x = new double[N];
+        for (int k = 0; k < N; k++) { wa[k] = ws[k] = H == N ? 1.0 : sqrt(0.5 - 0.5 * cos(2 * M_PI * k / N)) * sqrt(2.0 * H / N); hist[k] = acc[k] = 0; }
+    }
+    void compute(int n, const double* in, double* out) {
+        const double t4 = 4 * t;
+        for (int i = 0; i < n; i++, now++) {
+            hist[now % N] = in[i];
+            out[i] = acc[now % N]; acc[now % N] = 0;
+            if ((now + 1) % H == 0 && now >= N - 1) {
+                for (int k = 0; k < N; k++) x[k] = hist[(now + 1 + k) % N] * wa[k];
+                vDSP_ctozD((const DSPDoubleComplex*)x, 2, &z, 1, M);
+                vDSP_fft_zripD(setup, &z, 1, LOGN, kFFTDirection_Forward);
+                const double dc = z.realp[0], ny = z.imagp[0];
+                z.realp[0] = dc * dc > t4 ? dc : 0.0; z.imagp[0] = ny * ny > t4 ? ny : 0.0;
+                for (int m = 1; m < M; m++) { const bool keep_ = z.realp[m] * z.realp[m] + z.imagp[m] * z.imagp[m] > t4; z.realp[m] = keep_ ? z.realp[m] : 0.0; z.imagp[m] = keep_ ? z.imagp[m] : 0.0; }
+                vDSP_fft_zripD(setup, &z, 1, LOGN, kFFTDirection_Inverse);
+                vDSP_ztocD(&z, 1, (DSPDoubleComplex*)x, 2, M);
+                for (int j = 0; j < N; j++) acc[(now + 1 + j) % N] += x[j] * ws[j] / (2.0 * N);
+            }
+        }
+    }
+};
+"""
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--sizes", default="1024,4096")
@@ -556,17 +591,28 @@ def main():
     print(f"# C++ : {cxxv} ; {args.cxx} {' '.join(args.cxxflags.split())} ; machine : {platform.machine()} {platform.platform()}")
     print(f"# runs : {args.samples} samples in blocks of {args.block}, {args.repeat} runs ; real FFT radix 4, a gate, inverse ; overlap {args.overlap} ; the work once every {args.grain} instants")
     print("\t".join(["N", "d", "peak/flat (schedule)", "progressive ns/sample", "progressive worst us", "burst ns/sample", "burst worst us",
-                     "FFTW real ns/sample", "FFTW real worst us", "check", "progressive steady worst us", "rectangles per frame", "chunk"]), flush=True)
+                     "reference real ns/sample", "reference real worst us", "check", "progressive steady worst us", "rectangles per frame", "chunk"]), flush=True)
     for N in [int(s) for s in args.sizes.split(",")]:
         thr = math.floor(N / 3 * 8) / 8
         hop = N // args.overlap
         stages, out_dl, rev = build(N)
         cwd = args.work / f"N{N}"
         cwd.mkdir(parents=True, exist_ok=True)
-        lib = None
-        if not apple and fftw.exists():
-            ref_src = pf.MAIN.replace("TABLES", "").replace("BODY", REF.replace("SIZE", str(N)).replace("HOP", str(hop))).replace("PROC", "Reference")
-            lib = pf.compile_run(cwd, "fftw", ref_src, args.cxx, flags, [str(fftw)], [args.samples, args.block, args.repeat, 0, thr]).split()
+        lib, ref_check = None, "-"
+        ref = None
+        if apple:
+            ref = ("vdsp", REF_VDSP.replace("LOGNV", str(N.bit_length() - 1)), ["-framework", "Accelerate"])
+        elif fftw.exists():
+            ref = ("fftw", REF, [str(fftw)])
+        if ref:
+            name, body, extra = ref
+            ref_src = pf.MAIN.replace("TABLES", "").replace("BODY", body.replace("SIZE", str(N)).replace("HOP", str(hop))).replace("PROC", "Reference")
+            lib = pf.compile_run(cwd, name, ref_src, args.cxx, flags, extra, [args.samples, args.block, args.repeat, 0, thr]).split()
+            # the reference against numpy : its latency is that of interleaved, plus 1
+            yr = np.array([float.fromhex(v) for v in pf.compile_run(cwd, name, ref_src, args.cxx, flags, extra, [8 * N + 13, 7, 1, 1, thr]).split()])
+            mr = pf.model(pf.input_signal(len(yr)), N, 1, thr, hop)
+            er = float(np.max(np.abs(yr - mr))) / float(np.max(np.abs(mr)))
+            ref_check = f"{name} numpy {20 * math.log10(er) if er else -math.inf:.0f} dB"
         for den in [int(s) for s in args.delays.split(",")]:
             d = 0 if den == 0 else N // den
             if hop % args.grain or d % args.grain:
@@ -600,7 +646,7 @@ def main():
             row = [str(N), str(d), f"{cap * N / (args.overlap * work * args.grain):.2f}", res["progressive"][0], res["progressive"][1],
                    res["burst"][0], res["burst"][1]]
             row += lib[:2] if lib else ["-", "-"]
-            row += [check, res["progressive"][3], str(nent["progressive"]), str(chunk)]
+            row += [check + " ; " + ref_check, res["progressive"][3], str(nent["progressive"]), str(chunk)]
             print("\t".join(row), flush=True)
     return 0
 
