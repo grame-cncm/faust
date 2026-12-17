@@ -5,31 +5,39 @@ instants of the frames as in progressive-fft.py.
 A frame of N real samples, a frame every H = N/R instants (square-root Hann windows when R > 1).
 The N samples are N/2 complex z[m] = x[2m] + i x[2m+1], written at their places as they arrive ;
 a forward FFT of M = N/2 points by decimation in frequency (radix 4, one radix-2 pass of span 1
-last when log2 M is odd) gives the bins of z at bit-reversed places ; the separation reads them
-there and gives the N/2 + 1 bins of x ; a gate on each bin ; the merge writes the bins of z' at
-bit-reversed places ; an inverse FFT by decimation in time (radix 4, one radix-2 pass of span 1
-first when log2 M is odd) gives z' in natural order, read as the samples leave.
+last when log2 M is odd) leaves Z[k] at the place rev k. The separation, the gate and the merge
+work in place : the bin k of x at the place rev k (the bin M at the place M), Z'[k] at the place
+rev k. An inverse FFT by decimation in time (radix 4, one radix-2 pass of span 1 first when
+log2 M is odd) gives z' in natural order, read as the samples leave.
 
 In this order the butterflies of a stage are released and due by k : the same k in every block
 at once. The other order (input at bit-reversed places, decimation in time forward) releases its
 first stages block by block in bit-reversed order : one loop per block, a few butterflies long,
 and the dispatch then costs more than the arithmetic.
 
+The separation and the merge pair the bins k and M - k. At bit-reversed places they are mirrors
+within each octave of places [2^j, 2^(j+1)) : the place p pairs with 3 2^j - 1 - p. One unit reads
+a pair and writes both, at contiguous places, one going up, the other going down, with the
+twiddles stored in the order of the places : no gather, and no buffer for the bins.
+
 The unit of the schedule is one operation of a stage : a radix-4 butterfly (one block of 4Q, one
-k), a radix-2 butterfly, the separation, the gate or the merge of one bin. Its release is the last
-sample it depends on, its deadline the first sample out that needs it, d instants after the
-latency of interleaved. The operations of a stage are ranked by deadline, then release, then
-natural order. The schedule is that of progressive-fft.py : earliest deadline first, the load of
-a frame folded on the hop, a stage never placed before its previous operation in this rank, the
-smallest capacity found by bisection, the work run once every GRAIN instants. The operations of
-a stage at an instant are emitted as rectangles, consecutive blocks times consecutive k : a loop
-over the blocks around a loop over k, which the C++ compiler vectorizes. The tables are computed
-here : the code does no division.
+k), a radix-2 butterfly, the separation or the merge of one pair, the gate of one bin. Its release
+is the last sample it depends on, its deadline the first sample out that needs it, d instants
+after the latency of interleaved. The operations of a stage are ranked by deadline, then release,
+both at the resolution of the grain, then natural order (block, then k) : within a grain a stage
+of small Q runs whole blocks. The schedule is that of progressive-fft.py : earliest deadline
+first, the load of a frame folded on the hop, a stage never placed before its previous operation
+in this rank, the smallest capacity found by bisection, the work run once every GRAIN instants.
+The units of a stage are placed in chunks of CHUNK consecutive ranks : a short loop over data
+that has left the L1 since the last instant of work costs about twice as much per butterfly.
+The operations of a stage at an instant are emitted as rectangles, consecutive blocks times
+consecutive k : a loop over the blocks around a loop over k, which the C++ compiler vectorizes.
+The tables are computed here : the code does no division.
 
 The samples of a block are cut in segments that end at the instants of work ; for each frame in
-flight a segment writes its inputs (one loop), runs the work of its last instant, reads its
-outputs (one loop). A place is read only after the last operation that writes it : the work at
-the end of a segment changes no output read earlier in the segment.
+flight a segment writes its inputs (one loop over pairs of samples), runs the work of its last
+instant, reads its outputs (one loop). A place is read only after the last operation that writes
+it : the work at the end of a segment changes no output read earlier in the segment.
 
 The judges : the progressive code against the same operations run at the end of the frame (the
 burst code), bit for bit ; both against numpy. With -ffp-contract=fast on a machine with FMA, a
@@ -54,11 +62,31 @@ _spec.loader.exec_module(pf)
 
 # the kinds of stage, and their weights in the schedule (arithmetic operations)
 FWD4, FWD4Q1, R2, SPLIT, GATE, MERGE, INV4, INV4Q1 = range(8)
-WEIGHT = {FWD4: 34, FWD4Q1: 16, R2: 4, SPLIT: 14, GATE: 4, MERGE: 14, INV4: 34, INV4Q1: 16}
+WEIGHT = {FWD4: 34, FWD4Q1: 16, R2: 4, SPLIT: 28, GATE: 4, MERGE: 28, INV4: 34, INV4Q1: 16}
 
 
 def rev_table(bits):
     return [int(format(i, f"0{bits}b")[::-1], 2) if bits else 0 for i in range(1 << bits)]
+
+
+def mirror(p):
+    """the place of Z[M - k] when Z[k] is at the place p = rev k : 0 for 0, else the mirror of p in its
+    octave of places [2^j, 2^(j+1))"""
+    if p == 0:
+        return 0
+    j = p.bit_length() - 1
+    return 3 * (1 << j) - 1 - p
+
+
+def pair(u):
+    """the places of the pair u of the separation and the merge : (0, 0) for u = 0 (with the slot
+    M), (1, 1) for u = 1, then the pairs of mirror places (p, q) of each octave [2^j, 2^(j+1)), p in
+    its first half, in the order of p"""
+    if u < 2:
+        return u, u
+    j = (u - 1).bit_length()
+    p = (1 << j) + u - 1 - (1 << (j - 1))
+    return p, 3 * (1 << j) - 1 - p
 
 
 def build(N):
@@ -104,12 +132,20 @@ def build(N):
         radix4(FWD4Q1 if Q == 1 else FWD4, Q)
     if LM & 1:
         radix2()
-    # separation, gate, merge : the bins of x in natural order, Z'[k] written at the place rev k
-    s_split = add(SPLIT, M + 1, [(k, [holder[rev[k % M]], holder[rev[(M - k) % M]]]) for k in range(M + 1)])
-    s_gate = add(GATE, M + 1, [(k, [(s_split, k)]) for k in range(M + 1)])
-    s_merge = add(MERGE, M, [(k, [(s_gate, k), (s_gate, M - k)]) for k in range(M)])
-    for k in range(M):
-        holder[rev[k]] = (s_merge, k)
+    # separation, gate, merge, in place in the complex buffer : the place p < M holds the bin
+    # k = rev p, the place M the bin M. The bins k and M - k are at mirror places (mirror below) :
+    # one unit of the separation (of the merge) reads a pair of mirror places and writes both, the
+    # pairs of an octave at contiguous places, one going up, the other going down
+    pairs = [pair(u) for u in range(M // 2 + 1)]
+    s_split = add(SPLIT, M // 2 + 1, [(u, [holder[pp], holder[qq]]) for u, (pp, qq) in enumerate(pairs)])
+    slot = [None] * (M + 1)
+    for u, (pp, qq) in enumerate(pairs):
+        slot[pp] = slot[qq] = (s_split, u)
+    slot[M] = (s_split, 0)
+    s_gate = add(GATE, M + 1, [(m, [slot[m]]) for m in range(M + 1)])
+    s_merge = add(MERGE, M // 2 + 1, [(u, [(s_gate, pp), (s_gate, qq)] + ([(s_gate, M)] if u == 0 else [])) for u, (pp, qq) in enumerate(pairs)])
+    for u, (pp, qq) in enumerate(pairs):
+        holder[pp] = holder[qq] = (s_merge, u)
     # inverse DIT : a radix-2 pass of span 1 first if LM is odd, then radix 4 up to Q = M / 4 ;
     # z'[m] at the place m
     if LM & 1:
@@ -123,8 +159,11 @@ def build(N):
     return stages, out_dl, rev
 
 
-def analyse(N, stages, out_dl, d):
-    """release and deadline of each unit, then the rank of each unit in its stage"""
+def analyse(N, stages, out_dl, d, grain):
+    """release and deadline of each unit, then the rank of each unit in its stage : by deadline, then
+    release, both at the resolution of the grain, then natural order. Within a grain the natural
+    order (block, then k) keeps the blocks whole : a rectangle of a stage of small Q is then whole
+    blocks, not one k of many blocks"""
     rel = [dict() for _ in stages]
     for s, (kind, Q, units) in enumerate(stages):
         for u, preds in units:
@@ -140,44 +179,73 @@ def analyse(N, stages, out_dl, d):
                     dl[p[0]][p[1]] = min(dl[p[0]][p[1]], dl[s][u])
     rank = []
     for s, (kind, Q, units) in enumerate(stages):
-        order = sorted((u for u, _ in units), key=lambda u: (dl[s][u], rel[s][u], u))
+        order = sorted((u for u, _ in units), key=lambda u: (((dl[s][u] + 1) // grain) * grain - 1, (rel[s][u] // grain) * grain + grain - 1, u))
         r = {u: i for i, u in enumerate(order)}
         rank.append(r)
     return rel, dl, rank
 
 
-def schedule(N, stages, rel, dl, rank, d, grain, hop):
-    units = [(s, u) for s, st in enumerate(stages) for u, _ in st[2]]
-    preds = {(s, u): [p for p in pr if p[0] != "in"] for s, st in enumerate(stages) for u, pr in st[2]}
-    cost = {(s, u): WEIGHT[stages[s][0]] for s, u in units}
-    order = sorted(units, key=lambda su: (dl[su[0]][su[1]], su[0], rank[su[0]][su[1]]))
+def schedule(N, stages, rel, dl, rank, d, grain, hop, chunk=1):
+    """the instant of each unit : earliest deadline first, the load folded on the hop, the smallest
+    capacity found by bisection. The units of a stage are placed in chunks of `chunk` consecutive
+    ranks (an atom : the latest release of its units, the earliest deadline, the sum of the costs),
+    so that a stage runs as long loops : a short loop over data that has left the L1 since the
+    last instant of work costs twice as much per butterfly. If no capacity admits the atoms, the
+    chunk is halved."""
     Q, H = grain, hop
     up = lambda t: (t // Q) * Q + Q - 1
     down = lambda t: ((t + 1) // Q) * Q - 1
+    while True:
+        atom, atoms = {}, []          # unit -> atom ; atom -> (stage, units)
+        for s, st in enumerate(stages):
+            us = sorted((u for u, _ in st[2]), key=lambda u: rank[s][u])
+            for i in range(0, len(us), chunk):
+                for u in us[i:i + chunk]:
+                    atom[(s, u)] = len(atoms)
+                atoms.append((s, us[i:i + chunk]))
+        n = len(atoms)
+        arel = [max(rel[s][u] for u in us) for s, us in atoms]
+        adl = [min(dl[s][u] for u in us) for s, us in atoms]
+        acost = [sum(WEIGHT[stages[s][0]] for u in us) for s, us in atoms]
+        apreds = [set() for _ in range(n)]
+        for s, st in enumerate(stages):
+            for u, pr in st[2]:
+                a = atom[(s, u)]
+                for pp in pr:
+                    if pp[0] != "in" and atom[pp] != a:
+                        apreds[a].add(atom[pp])
+        # an atom is due before the atoms that need it
+        for a in range(n - 1, -1, -1):
+            for pa in apreds[a]:
+                adl[pa] = min(adl[pa], adl[a])
+        order = sorted(range(n), key=lambda a: (down(adl[a]), atoms[a][0], a))
 
-    def place(cap):
-        load, at, last = {}, {}, {}
-        for su in order:
-            s, u = su
-            t = up(max([rel[s][u], last.get(s, 0)] + [at[p] for p in preds[su]]))
-            while load.get(t % H, 0) + cost[su] > cap:
-                t += Q
-                if t > down(dl[s][u]):
+        def place(cap):
+            load, at, last = {}, {}, {}
+            for a in order:
+                s = atoms[a][0]
+                t = up(max([arel[a], last.get(s, 0)] + [at[pa] for pa in apreds[a]]))
+                while t <= down(adl[a]) and load.get(t % H, 0) + acost[a] > cap:
+                    t += Q
+                if t > down(adl[a]):
                     return None
-            if t > down(dl[s][u]):
-                return None
-            at[su] = last[s] = t
-            load[t % H] = load.get(t % H, 0) + cost[su]
-        return at
+                at[a] = last[s] = t
+                load[t % H] = load.get(t % H, 0) + acost[a]
+            return at
 
-    lo, hi = max(cost.values()), sum(cost.values())
+        total = sum(acost)
+        if chunk == 1 or place(total):
+            break
+        chunk //= 2
+    lo, hi = max(acost), total
     while lo < hi:
         mid = (lo + hi) // 2
         if place(mid):
             hi = mid
         else:
             lo = mid + 1
-    return place(lo), lo, sum(cost.values())
+    at = place(lo)
+    return {su: at[a] for su, a in atom.items()}, lo, total, chunk
 
 
 def rectangles(units, Q):
@@ -243,10 +311,11 @@ enum { FWD4, FWD4Q1, R2, SPLIT, GATEK, MERGE, INV4, INV4Q1 };
 struct Progressive {
     static const int N = SIZE, M = N / 2, LM = LOGM, D = DELAY, SPAN = SPANV, H = HOP, B = NBUF, PAD = PADW;
     // per frame : the complex buffer (z, then Z, then Z', then z') and the bins of x
-    alignas(64) double re[B][M + PAD]; alignas(64) double im[B][M + PAD];
-    alignas(64) double xr[B][M + 1 + PAD]; alignas(64) double xi[B][M + 1 + PAD];
+    alignas(64) double re[B][M + 1 + PAD]; alignas(64) double im[B][M + 1 + PAD];
+    // the twiddles of the separation and the merge in the order of the places : wc[p] = cos(2 pi k / N) for k = rev p (p < M), k = M (p = M)
     std::vector<double> tw; alignas(64) double wc[M + 1]; alignas(64) double ws[M + 1];
-    double wa[N], wsy[N], t; int rev[M];
+    // the windows, even and odd samples apart ; the synthesis divided by N
+    alignas(64) double wae[M], wao[M], wse[M], wso[M]; double t; int rev[M];
     long now = 0;
     Progressive(double t_) : tw(6 * M), t(t_) {
         for (int Q = 1; 4 * Q <= M; Q <<= 1)
@@ -255,10 +324,13 @@ struct Progressive {
                     double th = 2 * M_PI * (double)(m * k) / (4.0 * Q);
                     tw[6 * Q + (2 * m - 2) * Q + k] = cos(th); tw[6 * Q + (2 * m - 1) * Q + k] = sin(th);
                 }
-        for (int k = 0; k <= M; k++) { wc[k] = cos(2 * M_PI * k / N); ws[k] = sin(2 * M_PI * k / N); }
         for (int i = 0; i < M; i++) { int r = 0; for (int b = 0; b < LM; b++) if (i & (1 << b)) r |= 1 << (LM - 1 - b); rev[i] = r; }
-        for (int f = 0; f < B; f++) { for (int i = 0; i < M + PAD; i++) { re[f][i] = 0; im[f][i] = 0; } for (int i = 0; i < M + 1 + PAD; i++) { xr[f][i] = 0; xi[f][i] = 0; } }
-        for (int n = 0; n < N; n++) { wa[n] = wsy[n] = H == N ? 1.0 : sqrt(0.5 - 0.5 * cos(2 * M_PI * n / N)) * sqrt(2.0 * H / N); }
+        for (int p = 0; p <= M; p++) { const int k = p == M ? M : rev[p]; wc[p] = cos(2 * M_PI * k / N); ws[p] = sin(2 * M_PI * k / N); }
+        for (int f = 0; f < B; f++) for (int i = 0; i < M + 1 + PAD; i++) { re[f][i] = 0; im[f][i] = 0; }
+        for (int n = 0; n < N; n++) {
+            const double w = H == N ? 1.0 : sqrt(0.5 - 0.5 * cos(2 * M_PI * n / N)) * sqrt(2.0 * H / N);
+            if (n & 1) { wao[n >> 1] = w; wso[n >> 1] = w / N; } else { wae[n >> 1] = w; wse[n >> 1] = w / N; }
+        }
     }
     // the butterflies of a block, for k in [k0, k1) : the sign SG of the exponent (-1 forward)
     template <int SG> static inline void dit4(double* __restrict r0, double* __restrict i0, double* __restrict r1, double* __restrict i1,
@@ -306,8 +378,22 @@ struct Progressive {
             R[a + 1] = br - SG * di; I[a + 1] = bi + SG * dr; R[a + 3] = br + SG * di; I[a + 3] = bi - SG * dr;
         }
     }
+    // the separation : X[k] from Z[k] = (zr, zi) and Z[M - k] = (yr, yi), the twiddle of the place p
+    inline void split1(double zr, double zi, double yr, double yi, int p, double* __restrict R, double* __restrict I) const {
+        yi = -yi;
+        const double er = 0.5 * (zr + yr), ei = 0.5 * (zi + yi);
+        const double orr = 0.5 * (zi - yi), oi = -0.5 * (zr - yr);
+        R[p] = er + (orr * wc[p] + oi * ws[p]); I[p] = ei + (oi * wc[p] - orr * ws[p]);
+    }
+    // the merge : Z'[k] from X[k] = (ar, ai) and X[M - k] = (br, bi), the twiddle of the place p
+    inline void merge1(double ar, double ai, double br, double bi, int p, double* __restrict R, double* __restrict I) const {
+        bi = -bi;
+        const double er = ar + br, ei = ai + bi, dr = ar - br, di = ai - bi;
+        const double orr = dr * wc[p] - di * ws[p], oi = di * wc[p] + dr * ws[p];
+        R[p] = er - oi; I[p] = ei + orr;
+    }
     // one rectangle of a stage : the blocks [b0, b1), k in [k0, k1) in each
-    inline void unit(int s, int b0, int b1, int k0, int k1, double* __restrict R, double* __restrict I, double* __restrict XR, double* __restrict XI) {
+    inline void unit(int s, int b0, int b1, int k0, int k1, double* __restrict R, double* __restrict I) {
         const int Q = kStageQ[s];
         switch (kStageKind[s]) {
         case FWD4:
@@ -328,32 +414,39 @@ struct Progressive {
             for (int a = 2 * b0; a < 2 * b1; a += 2) { double yr = R[a + 1], yi = I[a + 1]; R[a + 1] = R[a] - yr; I[a + 1] = I[a] - yi; R[a] += yr; I[a] += yi; }
             break;
         case SPLIT:
-            // Z[k] at the place rev k
-            for (int k = k0; k < k1; k++) {
-                const int p = rev[k & (M - 1)], q = rev[(M - k) & (M - 1)];
-                const double zr = R[p], zi = I[p], yr = R[q], yi = -I[q];
-                const double er = 0.5 * (zr + yr), ei = 0.5 * (zi + yi);
-                const double orr = 0.5 * (zi - yi), oi = -0.5 * (zr - yr);
-                XR[k] = er + (orr * wc[k] + oi * ws[k]); XI[k] = ei + (oi * wc[k] - orr * ws[k]);
+            // the pairs u in [k0, k1) : (0, 0) and the place M, (1, 1), then the mirror places of each octave
+            for (int u = k0; u < k1;) {
+                if (u == 0) { const double zr = R[0], zi = I[0]; split1(zr, zi, zr, zi, 0, R, I); split1(zr, zi, zr, zi, M, R, I); u++; continue; }
+                if (u == 1) { const double zr = R[1], zi = I[1]; split1(zr, zi, zr, zi, 1, R, I); u++; continue; }
+                const int j = 32 - __builtin_clz((unsigned)(u - 1)), e = std::min(k1, (1 << j) + 1);
+                const int o = (1 << j) - 1 - (1 << (j - 1)), c = 3 * (1 << j) - 1;
+                for (; u < e; u++) {
+                    const int p = u + o, q = c - p;
+                    const double zr = R[p], zi = I[p], yr = R[q], yi = I[q];
+                    split1(zr, zi, yr, yi, p, R, I); split1(yr, yi, zr, zi, q, R, I);
+                }
             }
             break;
         case GATEK:
-            for (int m = k0; m < k1; m++) GATE(XR, XI, m)
+            for (int m = k0; m < k1; m++) GATE(R, I, m)
             break;
         case MERGE:
-            // Z'[k] written at the place rev k
-            for (int k = k0; k < k1; k++) {
-                const double ar = XR[k], ai = XI[k], br = XR[M - k], bi = -XI[M - k];
-                const double er = ar + br, ei = ai + bi, dr = ar - br, di = ai - bi;
-                const double orr = dr * wc[k] - di * ws[k], oi = di * wc[k] + dr * ws[k];
-                const int p = rev[k];
-                R[p] = er - oi; I[p] = ei + orr;
+            for (int u = k0; u < k1;) {
+                if (u == 0) { merge1(R[0], I[0], R[M], I[M], 0, R, I); u++; continue; }
+                if (u == 1) { const double ar = R[1], ai = I[1]; merge1(ar, ai, ar, ai, 1, R, I); u++; continue; }
+                const int j = 32 - __builtin_clz((unsigned)(u - 1)), e = std::min(k1, (1 << j) + 1);
+                const int o = (1 << j) - 1 - (1 << (j - 1)), c = 3 * (1 << j) - 1;
+                for (; u < e; u++) {
+                    const int p = u + o, q = c - p;
+                    const double ar = R[p], ai = I[p], br = R[q], bi = I[q];
+                    merge1(ar, ai, br, bi, p, R, I); merge1(br, bi, ar, ai, q, R, I);
+                }
             }
             break;
         }
     }
-    inline void run(int r, double* R, double* I, double* XR, double* XI) {
-        for (int e = kEntStart[r]; e < kEntStart[r + 1]; e++) unit(kEntStage[e], kEntB0[e], kEntB1[e], kEntK0[e], kEntK1[e], R, I, XR, XI);
+    inline void run(int r, double* R, double* I) {
+        for (int e = kEntStart[r]; e < kEntStart[r + 1]; e++) unit(kEntStage[e], kEntB0[e], kEntB1[e], kEntK0[e], kEntK1[e], R, I);
     }
     // the samples are cut in segments that end at the instants of work (GRAIN - 1 modulo GRAIN) ;
     // for each frame in flight, its inputs of the segment, its work at the end of the segment,
@@ -373,16 +466,29 @@ struct Progressive {
                 // the inputs of the segment, r in [r0, r0 + len) and r < N
                 {
                     long a = r0, e = std::min<long>(r0 + len, N);
-                    if (a < e && (a & 1)) { I[a >> 1] = x[a - r0] * wa[a]; a++; }
-                    for (; a + 1 < e; a += 2) { R[a >> 1] = x[a - r0] * wa[a]; I[a >> 1] = x[a + 1 - r0] * wa[a + 1]; }
-                    if (a < e) R[a >> 1] = x[a - r0] * wa[a];
+                    if (a < e && (a & 1)) { I[a >> 1] = x[a - r0] * wao[a >> 1]; a++; }
+                    if (a + 1 < e) {
+                        const int q0 = (int)(a >> 1), q1 = (int)((e - a) >> 1) + q0;
+                        const double* __restrict xx = x + (a - r0) - 2 * q0;
+                        for (int q = q0; q < q1; q++) { R[q] = xx[2 * q] * wae[q]; I[q] = xx[2 * q + 1] * wao[q]; }
+                        a += 2 * (q1 - q0);
+                    }
+                    if (a < e) R[a >> 1] = x[a - r0] * wae[a >> 1];
                 }
                 const long r1 = r0 + len - 1;
-                if (r1 < SPAN) run((int)r1, R, I, xr[f], xi[f]);
+                if (r1 < SPAN) run((int)r1, R, I);
                 // the outputs of the segment, j = r - (N - 1 + D) in [0, N)
                 {
-                    long a = std::max<long>(r0, N - 1 + D), e = std::min<long>(r0 + len, 2 * N - 1 + D);
-                    for (; a < e; a++) { const long j = a - (N - 1 + D); y[a - r0] += ((j & 1) ? I[j >> 1] : R[j >> 1]) * wsy[j] * (1.0 / N); }
+                    const long o = N - 1 + D;
+                    long a = std::max<long>(r0, o), e = std::min<long>(r0 + len, 2 * N - 1 + D);
+                    if (a < e && ((a - o) & 1)) { y[a - r0] += I[(a - o) >> 1] * wso[(a - o) >> 1]; a++; }
+                    if (a + 1 < e) {
+                        const int q0 = (int)((a - o) >> 1), q1 = (int)((e - a) >> 1) + q0;
+                        double* __restrict yy = y + (a - r0) - 2 * q0;
+                        for (int q = q0; q < q1; q++) { yy[2 * q] += R[q] * wse[q]; yy[2 * q + 1] += I[q] * wso[q]; }
+                        a += 2 * (q1 - q0);
+                    }
+                    if (a < e) y[a - r0] += R[(a - o) >> 1] * wse[(a - o) >> 1];
                 }
             }
             now += len; i += len;
@@ -433,6 +539,7 @@ def main():
     ap.add_argument("--overlap", type=int, default=1)
     ap.add_argument("--grain", type=int, default=16)
     ap.add_argument("--pad", type=int, default=64)
+    ap.add_argument("--chunk", type=int, default=32, help="units of a stage placed together (halved if no capacity admits them)")
     ap.add_argument("--cxx", default="c++")
     ap.add_argument("--cxxflags", default="-O3 -ffp-contract=fast -fno-math-errno")
     ap.add_argument("--samples", type=int, default=1 << 20)
@@ -449,7 +556,7 @@ def main():
     print(f"# C++ : {cxxv} ; {args.cxx} {' '.join(args.cxxflags.split())} ; machine : {platform.machine()} {platform.platform()}")
     print(f"# runs : {args.samples} samples in blocks of {args.block}, {args.repeat} runs ; real FFT radix 4, a gate, inverse ; overlap {args.overlap} ; the work once every {args.grain} instants")
     print("\t".join(["N", "d", "peak/flat (schedule)", "progressive ns/sample", "progressive worst us", "burst ns/sample", "burst worst us",
-                     "FFTW real ns/sample", "FFTW real worst us", "check", "progressive steady worst us", "rectangles per frame"]), flush=True)
+                     "FFTW real ns/sample", "FFTW real worst us", "check", "progressive steady worst us", "rectangles per frame", "chunk"]), flush=True)
     for N in [int(s) for s in args.sizes.split(",")]:
         thr = math.floor(N / 3 * 8) / 8
         hop = N // args.overlap
@@ -466,8 +573,8 @@ def main():
                 raise SystemExit(f"N = {N}, d = {d} : the hop and d must be multiples of the grain {args.grain}")
             span = 2 * N - 1 + d
             nbuf = -(-span // hop)
-            rel, dl, rank = analyse(N, stages, out_dl, d)
-            at, cap, work = schedule(N, stages, rel, dl, rank, d, args.grain, hop)
+            rel, dl, rank = analyse(N, stages, out_dl, d, args.grain)
+            at, cap, work, chunk = schedule(N, stages, rel, dl, rank, d, args.grain, hop, args.chunk)
             burst_at = {su: N - 1 + d for su in at}
             srcs, nent = {}, {}
             for tag, sched in (("progressive", at), ("burst", burst_at)):
@@ -493,7 +600,7 @@ def main():
             row = [str(N), str(d), f"{cap * N / (args.overlap * work * args.grain):.2f}", res["progressive"][0], res["progressive"][1],
                    res["burst"][0], res["burst"][1]]
             row += lib[:2] if lib else ["-", "-"]
-            row += [check, res["progressive"][3], str(nent["progressive"])]
+            row += [check, res["progressive"][3], str(nent["progressive"]), str(chunk)]
             print("\t".join(row), flush=True)
     return 0
 

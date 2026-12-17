@@ -156,13 +156,18 @@ python3 tests/spectral-tests/fft-kernel.py --sizes 256,1024,4096 --work <dir>
 
 `progressive-real.py` schedules the operations of a real FFT (`real4`) over the
 instants of the frames as `progressive-fft.py` does: a radix-4 butterfly, the
-separation, the gate or the merge of one bin is one operation. The forward FFT
-is in decimation in frequency and the inverse in decimation in time, so that
-the input and the output stay in natural order and the butterflies of a stage
-are released and due by `k`, in every block at once; the separation and the
-merge read and write the bins at bit-reversed places. The operations of a stage
-at an instant are emitted as rectangles (consecutive blocks times consecutive
-`k`), loops that the C++ compiler vectorizes, from tables computed in advance.
+separation or the merge of a pair of bins, the gate of one bin is one
+operation. The forward FFT is in decimation in frequency and the inverse in
+decimation in time, so that the input and the output stay in natural order and
+the butterflies of a stage are released and due by `k`, in every block at once.
+The separation, the gate and the merge work in place, on the bins at
+bit-reversed places: the bins `k` and `M - k` are then at mirror places within
+each octave of places, read and written at contiguous places. The operations of
+a stage are ranked at the resolution of the grain, block before `k`, and placed
+in chunks of `--chunk` (32 by default) consecutive ranks, so that the loops stay
+long. The operations of a stage at an instant are emitted as rectangles
+(consecutive blocks times consecutive `k`), loops that the C++ compiler
+vectorizes, from tables computed in advance.
 A block of samples is cut in segments that end at the instants of work: for
 each frame in flight, one loop for the inputs, the work, one loop for the
 outputs. The progressive code is compared bit for bit with the burst code (with
@@ -171,7 +176,7 @@ contract otherwise; the comparison is then made again with `-ffp-contract=off`),
 both with numpy, and timed against FFTW real with the same overlap-add.
 
 ```sh
-python3 tests/spectral-tests/progressive-real.py --sizes 1024,4096 --delays 0,4,1 --overlap 2 --work <dir>
+python3 tests/spectral-tests/progressive-real.py --grain 64 --sizes 1024,4096 --delays 4,2 --overlap 2 --work <dir>
 ```
 
 ## Overlapping frames
