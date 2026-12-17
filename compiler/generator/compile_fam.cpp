@@ -1452,7 +1452,10 @@ struct SpecAlign {
             return walk(bodyA, bodyB);
         }
         if (!(a->node() == b->node()) || a->arity() != b->arity()) {
-            why = "two nodes of different operators : " + famPrint(a, 6) + " and " + famPrint(b, 6);
+            // each operand printed apart, left to right : printing may create trees
+            const std::string pa = famPrint(a, 6);
+            const std::string pb = famPrint(b, 6);
+            why                  = "two nodes of different operators : " + pa + " and " + pb;
             return false;
         }
         for (int k = 0; k < a->arity(); k++) {
@@ -1601,8 +1604,11 @@ void ScalarCompiler::planSpecLoops(Tree L)
                 const bool signal = !isList(x) && !isNil(x) && !(isRec(x, rid, rbody) && rbody);
                 if (signal && zonePath(fZones->zoneOf(x)) != block) {
                     ok  = false;
-                    why = "a node of a member outside the block of the output : " + famPrint(x, 6) + " in " +
-                          zonePath(fZones->zoneOf(x)) + ", the output in " + block;
+                    // each operand computed apart, left to right : both may create trees
+                    const std::string px = famPrint(x, 6);
+                    const std::string zx = zonePath(fZones->zoneOf(x));
+                    why = "a node of a member outside the block of the output : " + px + " in " + zx +
+                          ", the output in " + block;
                     break;
                 }
                 if (alone) {
