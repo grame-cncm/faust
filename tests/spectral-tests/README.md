@@ -134,6 +134,20 @@ the loads of one alias the stores of another on x86, and the stages of spans
 the gate without a branch, as Faust emits `select2`; `--gate branch` with an
 `if`, whose mispredictions dominate the block where the gate runs.
 
+## Overlapping frames
+
+`overlap-bound.py N` gives, for frames that overlap (one frame every `h = N/R`
+instants, `R` = 1, 2, 4, 8) and an added latency `d`, the peak of the best
+possible schedule of their FFTs, gates and inverse FFTs taken together, in
+multiples of the flat level (`R` frames of work per `N` instants): the largest
+density, over a window of instants, of the work released in the window and due
+in it. No schedule does better; earliest deadline first reaches it up to
+rounding.
+
+```sh
+python3 tests/spectral-tests/overlap-bound.py 256
+```
+
 All the C++ code of the measures is compiled under the execution contract of
 the measures: no `-ffast-math`, `-ffp-contract=fast`, `-fno-math-errno`, and
 denormals flushed to zero (`ftz.h`, included by `-include`).
