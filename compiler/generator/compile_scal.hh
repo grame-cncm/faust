@@ -117,6 +117,20 @@ class ScalarCompiler : public Compiler {
         int         inputs, outputs;
     };
     std::map<Tree, SpecHelper, treeorder> fSpecHelpers;  // the clock of a spectral processing -> its transforms
+    // The bins 1 .. N/2 - 1 of an output of P computed the same way : one loop over their places
+    // c, the bins of the template read at the place c, the states of the bins in arrays of N/2 + 1
+    // cells (planSpecLoops, emitSpecLoop in compile_fam.cpp)
+    struct SpecLoop {
+        FamilyPlan plan;                      ///< commons (read as they are) and priv (the template's nodes)
+        Tree       re = nullptr, im = nullptr;  ///< the outputs of the template bin
+        TreeSet    bins;                      ///< the bins of the template, read at the place c
+        int        n  = 0;
+        int        id = 0;
+    };
+    std::map<Tree, SpecLoop, treeorder> fSpecLoops;  // a SpecOut -> the loop of its bins
+    void                                planSpecLoops(Tree L);
+    void                                emitSpecLoop(Tree out, const std::string& base, const std::string& helper,
+                                                     const std::string& time);
     std::map<std::string, std::string> fIotaCache;
     // The display frontier (spec SIGNAUX-ATTACHES) : bargraph stores and
     // their stateless tails evaluate ONCE PER BLOCK. fDisplayList holds
@@ -254,6 +268,7 @@ class ScalarCompiler : public Compiler {
     void                          checkFamilyOrder();
     void                          dismantleFamily(Family& f);
     void                          famSetup(FamCtx& g, const Family& f);
+    void                          specLoopSetup(FamCtx& g, const SpecLoop& sl, bool dry);
     bool                          famWritable(const Family& f, std::string& why);
     void                          famTables(FamCtx& g);
     void                          emitFamily(Family& f);

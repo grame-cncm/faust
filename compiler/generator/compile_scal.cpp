@@ -1719,7 +1719,9 @@ string ScalarCompiler::generateEntry(Tree key)
  * parent clock, pull runs at the ends of grains the units of the frames and adds their samples of
  * the next g instants, then reads and clears its sample. time, (t + 1) mod L, places the samples.
  * FAUST_OPT=FAUST_SPECTRAL_ONE_BLOCK runs every unit of a frame at the instant of P : the
- * transforms in one piece, the reference of the schedule.
+ * transforms in one piece, the reference of the schedule. The bins 1 .. N/2 - 1 of an output of P
+ * computed the same way are written as one loop over their places (planSpecLoops, emitSpecLoop) ;
+ * FAUST_OPT=FAUST_SPECTRAL_NO_LOOP writes each bin apart, the reference of the loop.
  */
 static int spectralPlace(int n, int k)
 {
@@ -1857,10 +1859,17 @@ void ScalarCompiler::generateSpecExit(Tree out, const string& base)
     fClass->addClearCode(subst("for (int j = 0; j < $1; j++) { $0Acc[j] = 0; }", base, T(l.grain)));
     const string block = zonePath(fZones->zoneOf(Zones::exitKey(out)));
     const string t     = CS(time);
+    const bool   loop  = fSpecLoops.count(out) > 0;
     for (int b = 0; b < n + 2; b++) {
+        if (loop && b >= 2 && b < n) {
+            continue;  // the bins 1 .. N/2 - 1, computed by the loop
+        }
         const string value = CS(ys[b]);
         fClass->addExecCode(Statement(block, subst("$0$1[$2.outFrame($3) + $4] = $5;", base, (b & 1) ? "I" : "R",
                                                    helper, t, T(spectralPlace(n, b / 2)), value)));
+    }
+    if (loop) {
+        emitSpecLoop(out, base, helper, t);
     }
 }
 
@@ -7005,6 +7014,7 @@ void ScalarCompiler::compileMultiSignalAux(Tree L)
         buildZones(Lg);  // the roots of the display are scheduled too
     }
     planFamilies();
+    planSpecLoops(Lg);  // spectral : the bins of an output of P computed the same way, in a loop
     auto G = immediateGraph(Lg);
     famScheduleEdges(G);  // -fam : a family's loop, emitted at its first host, reads every input of its members
     int rfAdded = 0;

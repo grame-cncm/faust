@@ -207,7 +207,8 @@ Only the scalar code of `-lang ocpp` emits it.
 
 `spectral-construct-check.py` compiles programs written with the construction
 (the identity, a complex filter, a gain of a control, a gate, the previous
-frame by `mem`, a count of the frames, the product of two inputs, two outputs)
+frame by `mem`, a count of the frames, a smoothed magnitude, a hold of the bins, the
+product of two inputs, two outputs)
 for sizes, overlaps and delays, runs them in blocks of several sizes and
 compares them with a numpy model of the definition: below -250 dB in double,
 -100 dB in float. `--plant sample|shift|late` adds a fault that every check
@@ -219,6 +220,13 @@ spread over the frame and the transforms in one piece at the instant of `P`
 `--plant` changes one sample by one unit in the last place: every comparison
 must then fail.
 
+The bins 1 .. N/2 - 1 of an output of `P` computed the same way are written as
+one loop over their places, their states in arrays; the bins 0 and N/2, whose
+imaginary parts are 0, stay apart. `FAUST_OPT=FAUST_SPECTRAL_NO_LOOP` writes
+every bin apart, and `--reference FAUST_SPECTRAL_NO_LOOP` compares the two
+codes bit for bit (`make check-loop`). `FAUST_SPECTRAL_LOOP_TRACE=1` tells, for
+each output, whether its bins have a loop, or why not.
+
 `spectral-processes.py` writes well-known processes with the construction
 (a gate, a brickwall band, a denoiser by spectral subtraction, robotization, a
 compressor, a freeze, a blur, a cross synthesis), and the same processes in C++
@@ -228,6 +236,6 @@ mean time per sample, the worst block, and the worst block once every buffer
 has been touched.
 
 ```sh
-make -C tests/spectral-tests check-construct check-construct-plant check-schedule FAUST=<faust> CXX=<c++>
+make -C tests/spectral-tests check-construct check-construct-plant check-schedule check-loop FAUST=<faust> CXX=<c++>
 python3 tests/spectral-tests/spectral-processes.py --work <dir> --cxxflags "-O3 -march=native -ffp-contract=fast -fno-math-errno" --cpus 2
 ```

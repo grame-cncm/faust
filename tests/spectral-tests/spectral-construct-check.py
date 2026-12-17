@@ -153,6 +153,19 @@ def threshold(N, R):
 
 
 # Each program : its P in Faust (N, M = N/2 known), its numbers of inputs and outputs, its model
+def smoothed(x, st):
+    m = np.abs(x)
+    sm = 0.3 * m + (0.7 * st if st is not None else 0.0)
+    return [x * (sm / np.maximum(m, 1e-30))], sm
+
+
+def hold(x, st):
+    c, prev = st if st is not None else (0, np.zeros_like(x))
+    c += 1
+    y = prev if c % 4 >= 2 else x
+    return [y], (c, y)
+
+
 PROGRAMS = {
     "identity": ("si.bus(N + 2)", 1, 1, lambda X, st, N, R: ([X[0]], st)),
     "complex filter": (
@@ -182,6 +195,18 @@ PROGRAMS = {
         "+(c), si.bus(N + 1) with { c = +(1) ~ _; }",
         1, 1,
         lambda X, st, N, R: ([X[0] + np.eye(1, N // 2 + 1, 0)[0] * ((st or 0) + 1)], (st or 0) + 1),
+    ),
+    "smoothed magnitude": (
+        "par(k, M + 1, \\(re, im).(re * g(re, im), im * g(re, im)))"
+        " with { m(re, im) = sqrt(re * re + im * im); sm(re, im) = (\\(y).(0.7 * y + 0.3 * m(re, im))) ~ _;"
+        " g(re, im) = sm(re, im) / max(m(re, im), 1e-30); }",
+        1, 1,
+        lambda X, st, N, R: smoothed(X[0], st),
+    ),
+    "hold": (
+        "par(k, N + 2, hold) with { c = +(1) ~ _; fz = (c % 4) >= 2; hold(x) = (\\(y).(select2(fz, x, y))) ~ _; }",
+        1, 1,
+        lambda X, st, N, R: hold(X[0], st),
     ),
     "product of two inputs": (
         "ro.interleave(N + 2, 2) : par(k, M + 1, \\(ar, br, ai, bi).(ar * br - ai * bi, ar * bi + ai * br))",

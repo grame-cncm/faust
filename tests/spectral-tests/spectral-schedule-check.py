@@ -6,6 +6,10 @@ the grains of the frame ; FAUST_OPT=FAUST_SPECTRAL_ONE_BLOCK runs every unit at 
 A unit computes the same values whenever it runs, and the samples of the frames are added to
 the outputs in the same order : the two programs must give the same samples, bit for bit.
 
+--reference FAUST_SPECTRAL_NO_LOOP checks the loop over the bins of P the same way : the bins
+1 .. N/2 - 1 of an output computed the same way are written as one loop over their places, and
+FAUST_SPECTRAL_NO_LOOP writes each bin on its own ; both compute the same operations.
+
 Each program of spectral-construct-check.py is compiled both ways under a set of options, run on
 the same inputs, and its samples are compared exactly. --plant changes one sample of the
 distributed run by one unit in the last place : every comparison must then fail.
@@ -52,6 +56,9 @@ def main():
     parser.add_argument("--overlaps", default="1,2,4,8")
     parser.add_argument("--delays", default="0,100,N/2,N")
     parser.add_argument("--programs", default=",".join(construct.PROGRAMS))
+    parser.add_argument("--reference", default="FAUST_SPECTRAL_ONE_BLOCK",
+                        help="FAUST_OPT of the reference : FAUST_SPECTRAL_ONE_BLOCK (the transforms in one piece) "
+                        "or FAUST_SPECTRAL_NO_LOOP (the bins of P without their loop)")
     parser.add_argument("--plant", action="store_true", help="change one sample, every comparison must fail")
     parser.add_argument("--work", type=Path, help="keep the programs in this directory (a temporary one otherwise)")
     args = parser.parse_args()
@@ -86,7 +93,7 @@ def compare(args, repo):
                     tag = f"N={N} R={R} d={d} {name}"
                     base = args.work / tag.replace(" ", "_").replace("=", "")
                     a = run_with(None, args.faust, args.cxx, repo, base / "spread", text, options, total, cxxflags, thr)
-                    b = run_with("FAUST_SPECTRAL_ONE_BLOCK", args.faust, args.cxx, repo, base / "block", text, options,
+                    b = run_with(args.reference, args.faust, args.cxx, repo, base / "reference", text, options,
                                  total, cxxflags, thr)
                     count += 1
                     if isinstance(a, str) or isinstance(b, str):
