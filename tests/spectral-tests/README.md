@@ -141,6 +141,39 @@ the loads of one alias the stores of another on x86, and the stages of spans
 the gate without a branch, as Faust emits `select2`; `--gate branch` with an
 `if`, whose mispredictions dominate the block where the gate runs.
 
+## The kernel against FFTW
+
+`fft-kernel.py` computes the frame in one block, without distribution, to
+measure the arithmetic alone: the progressive code costs on average what its
+burst version costs. The variants go from the code of `progressive-fft.py`
+(`scalar`) to a real FFT through a complex radix-4 FFT of `N/2` points with
+the permutations at the ends (`real4b`), against FFTW, complex and real, or
+vDSP on macOS. Each is checked against numpy.
+
+```sh
+python3 tests/spectral-tests/fft-kernel.py --sizes 256,1024,4096 --work <dir>
+```
+
+`progressive-real.py` schedules the operations of a real FFT (`real4`) over the
+instants of the frames as `progressive-fft.py` does: a radix-4 butterfly, the
+separation, the gate or the merge of one bin is one operation. The forward FFT
+is in decimation in frequency and the inverse in decimation in time, so that
+the input and the output stay in natural order and the butterflies of a stage
+are released and due by `k`, in every block at once; the separation and the
+merge read and write the bins at bit-reversed places. The operations of a stage
+at an instant are emitted as rectangles (consecutive blocks times consecutive
+`k`), loops that the C++ compiler vectorizes, from tables computed in advance.
+A block of samples is cut in segments that end at the instants of work: for
+each frame in flight, one loop for the inputs, the work, one loop for the
+outputs. The progressive code is compared bit for bit with the burst code (with
+`-ffp-contract=fast` and FMA, a rectangle cut in the middle of a run may
+contract otherwise; the comparison is then made again with `-ffp-contract=off`),
+both with numpy, and timed against FFTW real with the same overlap-add.
+
+```sh
+python3 tests/spectral-tests/progressive-real.py --sizes 1024,4096 --delays 0,4,1 --overlap 2 --work <dir>
+```
+
 ## Overlapping frames
 
 `overlap-bound.py N` gives, for frames that overlap (one frame every `h = N/R`
