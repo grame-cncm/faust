@@ -809,12 +809,24 @@ struct ControlExpander : public BasicCloneVisitor {
     StatementInst* visit(BlockInst* inst);
 };
 
-// Rewrite DSP array fields as pointers
+// Rewrite DSP array fields as pointers, except the arrays of at most 'threshold' elements
+// (-mem-th), which stay in the DSP object
 struct ArrayToPointer : public BasicCloneVisitor {
+    int fThreshold;
+
+    ArrayToPointer(int threshold = 0) : fThreshold(threshold) {}
+
+    // whether an array of this size is allocated by the memory manager : all of them without a
+    // threshold, and those of an unknown size (0)
+    static bool isExternal(int size, int threshold)
+    {
+        return threshold <= 0 || size <= 0 || size > threshold;
+    }
+
     virtual StatementInst* visit(DeclareVarInst* inst)
     {
         ArrayTyped* array_typed = dynamic_cast<ArrayTyped*>(inst->fType);
-        if (array_typed) {
+        if (array_typed && isExternal(array_typed->fSize, fThreshold)) {
             return IB::genDecStructVar(inst->getName(),
                                        IB::genArrayTyped(array_typed->fType->clone(this), 0));
         } else {

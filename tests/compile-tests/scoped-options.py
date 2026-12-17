@@ -111,6 +111,9 @@ ROWS = [
     ("-mxr", ["-mxr"], [], ("matrix",), set(), False),
     # on by default (4) : turned off by 0 ; it applies under -mem1 to -mem3 only
     ("-fpga-mem-th", ["-fpga-mem-th", "8"], ["-fpga-mem-th", "0"], ("lowpass3", "ring"), set(), False),
+    # off by default (0) ; it applies under -mem only, which only the C++ backend takes : the
+    # arrays of the low-pass (2 elements) stay in the DSP object, the ring (128) does not
+    ("-mem-th", ["-mem-th", "8"], [], ("lowpass3", "ring"), set(), True),
 ]
 
 # where each option with a witness must apply, named and changing the code (backend, context)
@@ -123,6 +126,7 @@ APPLIES_AT["-rp"] += [("ocpp", "-ls")]
 # where -ls falls back to the classic emission, which guards and rebuilds the dispatches
 APPLIES_AT["-gt"] += [("ocpp", "-ls"), ("ocpp", "-vec")]
 APPLIES_AT["-selectn"] += [("ocpp", "-ls"), ("ocpp", "-vec")]
+APPLIES_AT["-mem-th"] = [("cpp", "-mem")]
 
 # the backends of 'faust --version', by the name it gives them ; SDF3 and VHDL do not compile
 # these programs and write no options ; -lang fir writes no options
@@ -157,7 +161,7 @@ OPTIONS = re.compile(r"-lang [^\"\\'\n]*")
 SCOPED_FLAGS = ["gCallMemo", "gInlineMath", "gSettledRegime", "gGuardedTemps", "gFamilies", "gLazySelect",
                 "gSelectN", "gIIRTransposed", "gLoopSplit", "gReassoc", "gRingPreload", "gGateEquiv", "gLowerSums",
                 "gMatrixRows"]
-VALUE_FLAGS = ["gStagingOps", "gTempOps", "gMinDelay", "gFPGAMemoryThreshold"]
+VALUE_FLAGS = ["gStagingOps", "gTempOps", "gMinDelay", "gFPGAMemoryThreshold", "gMemoryManagerThreshold"]
 # the reads that do not decide an option : the markings of the shared compute form only set
 # properties (the emission asks the matrix), compileOCPP routes -vec to -ls
 ALLOWED_READS = {("compiler/generator/computeForm.cpp", "gCallMemo"), ("compiler/generator/computeForm.cpp", "gInlineMath"),

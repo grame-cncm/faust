@@ -706,8 +706,9 @@ void CodeContainer::createMemoryLayout()
         {
             VariableSizeCounter struct_size(Address::kStruct);
             if (gGlobal->gMemoryManager == 0) {
-                // Array fields are transformed in pointers
-                ArrayToPointer array_pointer;
+                // Array fields are transformed in pointers (but those kept by -mem-th)
+                ArrayToPointer array_pointer(
+                    gGlobal->optionApplies(global::ScopedOption::kMemThresh) ? gGlobal->gMemoryManagerThreshold : 0);
                 array_pointer.getCode(fDeclarationInstructions)->accept(&struct_size);
             } else {
                 // Only "iControl/fControl", "iZone/fZone" are rewritten as pointers

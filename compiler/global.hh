@@ -260,6 +260,8 @@ struct global {
     bool gDrawPSSwitch;         // -ps option
     bool gDrawSVGSwitch;        // -svg option
     int  gFPGAMemory;           // -fpga-mem option: FPGA block RAM max size
+    int  gMemoryManagerThreshold;  // -mem-th option: under -mem, the arrays of at most this size
+                                   // (in unit of the memory type) stay in the DSP object
     int  gFPGAMemoryThreshold;  // -fpga-mem-threshold option: FPGA array size threshold, used in
                                 // -mem1/-mem2
     bool gPrintXMLSwitch;       // -xml option
@@ -907,6 +909,7 @@ struct global {
         kLowerSums,      // -lsum
         kMatrixRows,     // -mxr
         kFPGAMemThresh,  // -fpga-mem-th
+        kMemThresh,      // -mem-th
         kCount
     };
     // Whether this compilation applies the option : on, in a backend that applies it, under the

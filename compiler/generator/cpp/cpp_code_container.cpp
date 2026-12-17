@@ -406,8 +406,9 @@ void CPPCodeContainer::produceClass()
     tab(n + 1, *fOut);
     // DSP fields as flat arrays are rewritten as pointers
     if (gGlobal->gMemoryManager == 0) {
-        // All arrays are rewritten as pointers
-        ArrayToPointer array_pointer;
+        // All arrays are rewritten as pointers, but those kept in the DSP object by -mem-th
+        ArrayToPointer array_pointer(
+            gGlobal->optionApplies(global::ScopedOption::kMemThresh) ? gGlobal->gMemoryManagerThreshold : 0);
         array_pointer.getCode(fDeclarationInstructions)->accept(fCodeProducer);
     } else if (gGlobal->gMemoryManager >= 1) {
         // Only "iControl/fControl", "iZone/fZone" are rewritten as pointers
@@ -809,6 +810,14 @@ void CPPCodeContainer::produceClass()
 
     // Interactions with the MemoryManager
     if (gGlobal->gMemoryManager == 0 || gGlobal->gMemoryManager == 1) {
+        // -mem-th : the arrays of at most this size stay in the DSP object (not pointers)
+        const int mem_threshold =
+            gGlobal->optionApplies(global::ScopedOption::kMemThresh) ? gGlobal->gMemoryManagerThreshold : 0;
+        // a DSP struct array kept in the DSP object (static tables have a size of 0 here)
+        auto kept = [&](const MemoryLayoutItem& item) {
+            return isPtr(item.type) && item.size > 0 &&
+                   !ArrayToPointer::isExternal(item.size, mem_threshold);
+        };
         // 'memoryInfo' method generation
         tab(n + 1, *fOut);
         tab(n + 1, *fOut);
@@ -822,7 +831,7 @@ void CPPCodeContainer::produceClass()
             if (gGlobal->gMemoryManager == 0) {
                 // In -mem mode the DSP object, DSP struct pointers and static tables are externally
                 // allocated
-                do_count = isPtr(it.type);
+                do_count = isPtr(it.type) && !kept(it);
             } else {
                 // Otherwise DSP object, DSP struct iControl/fControl and iZone/fZone are externally
                 // allocated
@@ -842,7 +851,7 @@ void CPPCodeContainer::produceClass()
             if (gGlobal->gMemoryManager == 0) {
                 // In -mem mode the DSP object, DSP struct pointers and static tables are externally
                 // allocated
-                do_gen = isPtr(item.type);
+                do_gen = isPtr(item.type) && !kept(item);
             } else {
                 // Otherwise DSP object, DSP struct iControl/fControl and iZone/fZone are externally
                 // allocated
@@ -876,7 +885,7 @@ void CPPCodeContainer::produceClass()
                 // In -mem mode all DSP struct pointers are allocated in memoryCreate()
                 // DSP size and static tables size are set to 0 for now, to distinguish them from
                 // local tables and regular pointers which are externally allocated
-                do_gen = isPtr(item.type) && (item.size > 0);
+                do_gen = isPtr(item.type) && (item.size > 0) && !kept(item);
             } else {
                 // Otherwise only DSP struct iControl/fControl and iZone/fZone are created in
                 // memoryCreate()
@@ -909,7 +918,7 @@ void CPPCodeContainer::produceClass()
                 // In -mem mode all DSP struct pointers are deallocated in memoryDestroy()
                 // DSP size and static tables size are set to 0 for now, to distinguish them from
                 // local tables and regular pointers which are externally deallocated
-                do_gen = isPtr(item.type) && (item.size > 0);
+                do_gen = isPtr(item.type) && (item.size > 0) && !kept(item);
             } else {
                 // Otherwise only DSP struct iControl/fControl and iZone/fZone are deallocated in
                 // memoryDestroy()

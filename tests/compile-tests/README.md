@@ -506,7 +506,8 @@ python3 tests/compile-tests/smoother-error-form.py --faust build/bin/faust
 Some options apply only in some backends, or only under other options:
 `-mc`, `-im`, `-st` and `-gt` in C, C++ and ocpp, the families and the
 experimental options (`-lazyselect`, `-selectn`, `-iirt`, `-ls`, `-stage`,
-`-temp`, `-reassoc`, `-rp`, `-gatequiv`, `-mindelay`) in ocpp only. The
+`-temp`, `-reassoc`, `-rp`, `-gatequiv`, `-mindelay`) in ocpp only,
+`-mem-th` in C++ under `-mem` only. The
 matrix `kScopedOptions` (`compiler/global.cpp`) gives, for each one, the
 backends that apply it and what each generator needs besides (the scalar
 loop, a floating-point precision, no `-ls`...). The generators ask it,
@@ -536,6 +537,22 @@ read through `llvm-dis` (`--llvm-dis`), skipped without it.
 
 ```sh
 python3 tests/compile-tests/scoped-options.py --faust build/bin/faust
+```
+
+### Small arrays in the DSP object under -mem
+
+`memory-threshold.py` compiles a program with arrays of 2, 4, 128 and 4096
+elements and a static table with `-mem -mem-th n` for several n, in single
+and double precision. The arrays of at most n elements must be declared in
+the DSP object, the others as pointers that `memoryInfo()` lists,
+`memoryCreate()` allocates and `memoryDestroy()` destroys; the object size
+given to `memoryInfo()` grows with what stays in it; `-mem-th 0` is `-mem`,
+and `-mem-th` without `-mem` changes nothing. Each build runs 6 000 samples
+on memory filled with garbage and must compute exactly the outputs of the
+program compiled without `-mem`.
+
+```sh
+python3 tests/compile-tests/memory-threshold.py --faust build/bin/faust
 ```
 
 ### Labels named after a math primitive

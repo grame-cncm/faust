@@ -730,6 +730,7 @@ void global::reset()
     gVHDLFloatEncoding   = false;
     gFPGAMemory          = 0;
     gFPGAMemoryThreshold = 4;
+    gMemoryManagerThreshold = 0;
     gPrintXMLSwitch      = false;
     gPrintJSONSwitch     = false;
     gPrintDocSwitch      = false;
@@ -1015,9 +1016,10 @@ struct ScopedOptionRow {
 //     -selectn, -iirt, -lazyselect, -stage, -temp, -reassoc, -rp, -gatequiv, -mindelay, -lsum,
 //     -mxr  ScalarCompiler ;
 //     -fpga-mem-th  the code container, which reads the threshold under -mem1 to -mem3 ;
+//     -mem-th  the code container and the C++ code container, under -mem ;
 //     -ls   ScalarCompiler and Klass (the loop-split emission), and irmErrorFormApplies
 //           (irmErrorForm.hh), shared, for the error form of the smoothers.
-//   The thresholds of -stage, -temp, -mindelay, -fam-split and -fpga-mem-th are read for their
+//   The thresholds of -stage, -temp, -mindelay, -fam-split, -fpga-mem-th and -mem-th are read for their
 //   value, once optionApplies said yes. Two reads remain, which decide nothing : the markings
 //   of the shared compute form (markSettlingCalls, markPairedCalls) follow the flags and only
 //   set properties, the emission follows the matrix ; compileOCPP turns -ls on under -vec.
@@ -1089,6 +1091,10 @@ const ScopedOptionRow kScopedOptions[] = {
     {SO::kFPGAMemThresh, "-fpga-mem-th", [](const global& g) { return g.gFPGAMemoryThreshold > 0; },
      kCppBackend | kCBackend | kOtherBackend, [](const global& g) { return g.gMemoryManager >= 1; },
      nullptr},
+    // the size up to which the arrays stay in the DSP object under -mem (code containers) : -mem
+    // is a C++ backend option
+    {SO::kMemThresh, "-mem-th", [](const global& g) { return g.gMemoryManagerThreshold > 0; },
+     kCppBackend, [](const global& g) { return g.gMemoryManager == 0; }, nullptr},
 };
 
 static_assert(sizeof(kScopedOptions) / sizeof(kScopedOptions[0]) == size_t(SO::kCount),
@@ -1186,6 +1192,9 @@ void global::printCompilationOptions(stringstream& dst, bool backend)
     }
     if (scoped(SO::kFPGAMemThresh)) {
         dst << gFPGAMemoryThreshold << " ";
+    }
+    if (scoped(SO::kMemThresh)) {
+        dst << gMemoryManagerThreshold << " ";
     }
     if (gOneSample) {
         dst << "-os ";
@@ -1829,6 +1838,10 @@ bool global::processCmdline(int argc, const char* argv[])
 
         } else if (isCmd(argv[i], "-fpga-mem-th", "--fpga-mem-th") && (i + 1 < argc)) {
             gFPGAMemoryThreshold = std::atoi(argv[i + 1]);
+            i += 2;
+
+        } else if (isCmd(argv[i], "-mem-th", "--memory-manager-threshold") && (i + 1 < argc)) {
+            gMemoryManagerThreshold = std::atoi(argv[i + 1]);
             i += 2;
 
         } else if (isCmd(argv[i], "-style", "--svgstyle")) {
@@ -3090,6 +3103,10 @@ string global::printHelp()
         << tab
         << "-mem        --memory-manager            allocations done using a custom memory manager."
         << endl;
+    sstr << tab
+         << "-mem-th <n> --memory-manager-threshold <n> with -mem, keep the arrays of at most <n> "
+            "elements in the DSP object (default 0: every array is allocated by the memory manager)."
+         << endl;
     sstr
         << tab
         << "-mem1       --memory-manager1           allocations done using a custom memory manager,"
