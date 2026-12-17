@@ -611,7 +611,9 @@ bool InstructionsCompiler::inCone(Tree sig)
                    isSigFrac(sig, x) || isSigCfrac(sig, x)) {
             r = operand(x);
         } else if (isSigFFun(sig, ff, largs)) {
-            r = true;
+            // a foreign function with arguments is pure, a function of its operands ; a nullary
+            // one is treated as rand() : it varies at every call, and is called once per sample
+            r = !isNil(largs);
             for (Tree l = largs; r && isList(l); l = tl(l)) {
                 r = operand(hd(l));
             }
