@@ -22,6 +22,10 @@ Two families of programs :
   long delay in P, ma.SR in P : the region
   runs on the clock of the frames, the model is a model of P frame by frame.
 
+ma.SR is the rate of the clock where it is read : the rate of the host bounded to [50, 192000],
+then multiplied by N in an upsampling by N and divided by N in a downsampling by N. The cases
+"... at <rate> : ma.SR in P" run the program at that host rate and check the rate seen in P.
+
 The controls read in P take their value at the end of the frame, the instant of the clock of the
 spectral, mapped to the instant of the base clock where it falls.
 
@@ -55,6 +59,9 @@ SR = 48000
 HARNESS = r"""
 #ifndef FAUSTFLOAT
 #define FAUSTFLOAT double
+#endif
+#ifndef HOST_SR
+#define HOST_SR 48000
 #endif
 #include <cstdio>
 #include <cstdlib>
@@ -93,7 +100,7 @@ int main(int argc, char** argv) {
     long total = atol(argv[1]);
     std::vector<int> blocks;
     for (int a = 2; a < argc; a++) blocks.push_back(atoi(argv[a]));
-    mydsp d; RUI ui; d.init(48000); d.buildUserInterface(&ui);
+    mydsp d; RUI ui; d.init(HOST_SR); d.buildUserInterface(&ui);
     const int ni = d.getNumInputs(), no = d.getNumOutputs();
     std::vector<std::vector<FAUSTFLOAT>> in(ni, std::vector<FAUSTFLOAT>(total + 1)), out(no, std::vector<FAUSTFLOAT>(total + 1));
     std::vector<FAUSTFLOAT*> ip(ni), op(no);
@@ -344,7 +351,7 @@ PRELUDE = ('import("stdfaust.lib");\nN = {N};\nM = N / 2;\nramp = +(1) ~ _;\neve
            'fc = +(1) ~ _;\nv = hslider("v", 0.5, 0, 1, 0.25);\n')
 
 
-def compile_run(faust, cxx, cxxflags, repo, cwd, text, options, total, partitions):
+def compile_run(faust, cxx, cxxflags, repo, cwd, text, options, total, partitions, host=SR):
     cwd.mkdir(parents=True, exist_ok=True)
     (cwd / "t.dsp").write_text(text)
     (cwd / "main.cpp").write_text(HARNESS)
@@ -355,7 +362,7 @@ def compile_run(faust, cxx, cxxflags, repo, cwd, text, options, total, partition
     if r.returncode != 0:
         return f"not compiled : {r.stderr.strip()[:300]}"
     precision = ["-DFAUSTFLOAT=double"] if "-double" in options else ["-DFAUSTFLOAT=float"]
-    b = subprocess.run([cxx, "-std=c++17", *cxxflags, *precision, "-I", str(repo / "architecture"), "main.cpp", "-o", "main"],
+    b = subprocess.run([cxx, "-std=c++17", *cxxflags, *precision, f"-DHOST_SR={host}", "-I", str(repo / "architecture"), "main.cpp", "-o", "main"],
                        cwd=cwd, capture_output=True, text=True)
     if b.returncode != 0:
         return f"the code does not build : {b.stderr.strip()[:300]}"
@@ -413,7 +420,13 @@ def main():
                 cases.append((f"{okind} : {pname}", body, otext, ("outer", okind, proc), pname.startswith("control")))
         for iname, (body, proc, uses_ctl) in inner_cases(N).items():
             cases.append((iname, body, "process = S;", ("inner", proc), uses_ctl))
-        cases.append(("upsampling : ma.SR in P", "+(ma.SR), si.bus(N + 1)", OUTER["upsampling"], ("sr-up",), False))
+        # ma.SR in P : (the outer region, the rate of the host, the rate seen in P)
+        for okind, host, seen in (("upsampling", SR, 4 * SR), ("upsampling", 96000, 384000),
+                                  ("downsampling", 96000, 24000), ("downsampling", 50, 12.5),
+                                  ("base", 384000, 192000)):
+            at = "" if host == SR else f" at {host} Hz"
+            cases.append((f"{okind}{at} : ma.SR in P", "+(ma.SR), si.bus(N + 1)", OUTER[okind], ("sr", okind, host, seen),
+                          False))
         for name, body, ptext, how, uses_ctl in cases:
             if args.only and args.only not in name:
                 continue
@@ -423,7 +436,9 @@ def main():
             text = PRELUDE.format(N=N) + f"P = {body};\nS = spectral(N, {R}, {d}, P);\n" + ptext + "\n"
             cwd = work / f"{N}-{R}-{d}" / name.replace(" ", "-").replace(":", "").replace(".", "")
             count += 1
-            runs = compile_run(faust, args.cxx, args.cxxflags.split(), repo, cwd, text, options, total, partitions)
+            host = how[2] if how[0] == "sr" else SR
+            runs = compile_run(faust, args.cxx, args.cxxflags.split(), repo, cwd, text, options, total, partitions,
+                               host)
             if isinstance(runs, str):
                 print(f"{tag:64s}  FAIL {runs}")
                 failures += 1
@@ -436,12 +451,12 @@ def main():
                 elif how[0] == "inner":
                     proc = how[1]
                     ms = construct.model(xs, N, R, d, lambda X, st, t: proc(X, st, ctl(t)), 1)
-                else:  # ma.SR in P, in an upsampling by 4 : P sees the rate of the clock of the spectral
-                    def sr4(X, st, c):
+                else:  # ma.SR in P, in a region : P sees the rate of the clock of the spectral
+                    def seen_sr(X, st, c, seen=how[3]):
                         Y = X[0].copy()
-                        Y[0] += 4 * SR
+                        Y[0] += seen
                         return [Y], st
-                    ms = model_outer("upsampling", xs, N, R, d, sr4, ctl)
+                    ms = model_outer(how[1], xs, N, R, d, seen_sr, ctl)
                 ys = runs[pn]
                 if args.plant == "sample":
                     ys = ys.copy()

@@ -65,8 +65,9 @@ extern bool gTimingSwitch;
 // entries in the unordered_map; correctness still comes from PropagateMemoKey::operator== comparing
 // every field and every input signal exactly.
 // The sampling rate seen where a box is propagated, as a factor of the sampling rate of the
-// run : N in an upsampling by N, 1/N in a downsampling by N. It belongs to the region, not
-// to its clock : an ondemand and a downsampling may have the same clock.
+// host : N in an upsampling by N, 1/N in a downsampling by N. It belongs to the region, not
+// to its clock : an ondemand and a downsampling may have the same clock. fSamplingFreq is
+// multiplied by it, and a program reads it as fconstant(float fClockRatio, ...).
 static int gRateUp   = 1;
 static int gRateDown = 1;
 
@@ -610,6 +611,17 @@ static siglist realPropagate(Tree clk, Tree slotenv, Tree path, Tree box, const 
 
     else if (isBoxFConst(box, type, name, file)) {
         faustassert(lsig.size() == 0);
+        if (string(tree2str(name)) == "fClockRatio") {
+            // The rate of the clock where the box is propagated, as a factor of the rate of the
+            // host : up/down, 1 outside the upsamplings and downsamplings. A library that bounds
+            // the rate of the host multiplies its bounds by this ratio, since fSamplingFreq below
+            // is already the rate of the clock : the ratio is exact and known at compile time,
+            // there is nothing to bound in it.
+            if (gRateDown == 1 && tree2int(type) == kInt) {
+                return makeList(sigInt(gRateUp));
+            }
+            return makeList(sigReal(double(gRateUp) / double(gRateDown)));
+        }
         Tree sr = sigFConst(type, name, file);
         if ((gRateUp != 1 || gRateDown != 1) && string(tree2str(name)) == "fSamplingFreq") {
             // the sampling rate, in an upsampling or a downsampling : the rate seen there

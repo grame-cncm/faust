@@ -241,8 +241,10 @@ spectral on the base clock, two spectrals in series, a recursion through a
 spectral), and a region in `P`, on the clock of the frames (ondemand, with and
 without a control, upsampling, downsampling, interleaved, a spectral, a table,
 a delay of 20 frames, `ma.SR`). `ma.SR` in `P` is the rate of the clock where
-the spectral is placed: four times the rate of the program in an upsampling
-by 4. Each program runs under four partitions of its samples in blocks (mixed
+the spectral is placed: the rate of the host bounded to [50, 192000], then
+multiplied by 4 in an upsampling by 4 and divided by 4 in a downsampling by
+4; five cases run at other host rates (96000, 50 and 384000 Hz) to check that
+the bounds apply to the rate of the host only. Each program runs under four partitions of its samples in blocks (mixed
 sizes, blocks of one sample, odd sizes with empty blocks, one block); its
 samples must match the model in each one, a program without control must give
 the same samples bit for bit in every partition, and a second pass after
