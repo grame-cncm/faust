@@ -13,8 +13,15 @@ The check : the two programs are run on the same inputs (integers of 24 bits ove
 output of spectral is the output of the reference d - 1 instants later, and the largest
 difference is given in dB relative to the largest sample. The measure : 2^20 samples in blocks
 of 64, the time of each block, the best of several runs, the two programs run in alternation ;
-the mean time per sample, the worst block, and the worst block once every buffer has been
-touched (after the first 1/32 of the run).
+the mean time per sample, the worst block, the worst block once every buffer has been touched
+(after the first 1/32 of the run), and this worst block over the mean block.
+
+With --channels C, the program is par(c, C, spectral(N, R, d, P)), against C references, each
+with its own inputs.
+
+The references compute P without a branch where the Faust program has a select2 : the gate
+multiplies by its condition, the compressor bounds the magnitude by the threshold under the
+square root. gate-branch is the gate with a branch in its reference.
 """
 
 import argparse
@@ -39,7 +46,14 @@ PROCESSES = {
         "par(k, M + 1, \\(re, im).(select2(re * re + im * im > T2, 0, re), select2(re * re + im * im > T2, 0, im)))",
         1,
         "for (int k = 0; k <= M; k++) { double& re = zr[0][k * s]; double& im = zi[0][k * s];"
-        " const bool keep = re * re + im * im > T2; re = keep ? re : 0.0; im = keep ? im : 0.0; }",
+        " const double keep = (double)(re * re + im * im > T2); re = re * keep; im = im * keep; }",
+        "",
+    ),
+    "gate-branch": (
+        "par(k, M + 1, \\(re, im).(select2(re * re + im * im > T2, 0, re), select2(re * re + im * im > T2, 0, im)))",
+        1,
+        "for (int k = 0; k <= M; k++) { double& re = zr[0][k * s]; double& im = zi[0][k * s];"
+        " if (!(re * re + im * im > T2)) { re = 0.0; im = 0.0; } }",
         "",
     ),
     "brickwall": (
@@ -70,7 +84,7 @@ PROCESSES = {
         " g(re, im) = select2(m(re, im) > MAG, 1, sqrt(MAG / max(m(re, im), 1e-30))); }",
         1,
         "for (int k = 0; k <= M; k++) { double& re = zr[0][k * s]; double& im = zi[0][k * s];"
-        " const double m = std::sqrt(re * re + im * im); const double g = m > MAG ? std::sqrt(MAG / std::max(m, 1e-30)) : 1.0;"
+        " const double m = std::sqrt(re * re + im * im); const double g = std::sqrt(MAG / std::max(m, MAG));"
         " re = re * g; im = im * g; }",
         "",
     ),
@@ -129,8 +143,7 @@ static double input_sample(long n) {
 BODY
 int main(int argc, char** argv) {
     long total = atol(argv[1]); int block = atoi(argv[2]); int repeat = atoi(argv[3]); int dump = atoi(argv[4]);
-    std::vector<std::vector<double>> in(NIN, std::vector<double>(total));
-    std::vector<double> out(total);
+    std::vector<std::vector<double>> in(NIN, std::vector<double>(total)), out(NOUT, std::vector<double>(total));
     for (int c = 0; c < NIN; c++) for (long n = 0; n < total; n++) in[c][n] = input_sample(n + 1000003L * c);
     long nb = total / block;
     std::vector<double> best(nb, 1e300); double mean = 1e300;
@@ -138,17 +151,18 @@ int main(int argc, char** argv) {
         PROC* p = new PROC();
         double t0 = now_ns();
         for (long b = 0; b < nb; b++) {
-            const double* ins[NIN];
+            const double* ins[NIN]; double* outs[NOUT];
             for (int c = 0; c < NIN; c++) ins[c] = &in[c][b * block];
-            double a = now_ns(); p->compute(block, ins, &out[b * block]); best[b] = std::min(best[b], now_ns() - a);
+            for (int c = 0; c < NOUT; c++) outs[c] = &out[c][b * block];
+            double a = now_ns(); p->compute(block, ins, outs); best[b] = std::min(best[b], now_ns() - a);
         }
         mean = std::min(mean, (now_ns() - t0) / (nb * block));
         delete p;
     }
-    if (dump) { for (long n = 0; n < nb * block; n++) printf("%a\n", out[n]); return 0; }
+    if (dump) { for (long n = 0; n < nb * block; n++) for (int c = 0; c < NOUT; c++) printf("%a\n", out[c][n]); return 0; }
     double worst = *std::max_element(best.begin(), best.end());
     double steady = *std::max_element(best.begin() + nb / 32, best.end());
-    double sum = 0; for (long n = 0; n < total; n++) sum += out[n];
+    double sum = 0; for (int c = 0; c < NOUT; c++) for (long n = 0; n < total; n++) sum += out[c][n];
     printf("%.3f %.3f %.3f %.6g\n", mean, worst / 1000.0, steady / 1000.0, sum);
     return 0;
 }
@@ -163,10 +177,9 @@ FAUST_BODY = r"""
 struct Faust {
     mydsp d;
     Faust() { d.init(48000); }
-    void compute(int n, const double* const* in, double* out) {
+    void compute(int n, const double* const* in, double* const* out) {
         double* ins[NIN]; for (int c = 0; c < NIN; c++) ins[c] = (double*)in[c];
-        double* outs[1] = {out};
-        d.compute(n, ins, outs);
+        d.compute(n, ins, (double**)out);
     }
 };
 """
@@ -184,10 +197,10 @@ fftw_plan fftw_plan_dft_c2r_1d(int n, fftw_complex* in, double* out, unsigned fl
 CONSTANTS
 struct Reference {
     static const int N = SIZE, H = HOP, M = N / 2;
-    double* x[NIN]; fftw_complex* z[NIN]; fftw_plan pf[NIN], pb; double wa[N], ws[N], hist[NIN][N], acc[N]; long now = 0;
+    double* x[NIN1]; fftw_complex* z[NIN1]; fftw_plan pf[NIN1], pb; double wa[N], ws[N], hist[NIN1][N], acc[N]; long now = 0;
     STATE
     Reference() {
-        for (int c = 0; c < NIN; c++) {
+        for (int c = 0; c < NIN1; c++) {
             x[c] = (double*)fftw_malloc(sizeof(double) * N); z[c] = (fftw_complex*)fftw_malloc(sizeof(fftw_complex) * (M + 1));
             pf[c] = fftw_plan_dft_r2c_1d(N, x[c], z[c], 0U);
             for (int k = 0; k < N; k++) hist[c][k] = 0;
@@ -198,11 +211,11 @@ struct Reference {
     void P(double* const* zr, double* const* zi, int s) { PBODY }
     void compute(int n, const double* const* in, double* out) {
         for (int i = 0; i < n; i++, now++) {
-            for (int c = 0; c < NIN; c++) hist[c][now % N] = in[c][i];
+            for (int c = 0; c < NIN1; c++) hist[c][now % N] = in[c][i];
             out[i] = acc[now % N]; acc[now % N] = 0;
             if ((now + 1) % H == 0) {
-                double* zr[NIN]; double* zi[NIN];
-                for (int c = 0; c < NIN; c++) {
+                double* zr[NIN1]; double* zi[NIN1];
+                for (int c = 0; c < NIN1; c++) {
                     for (int k = 0; k < N; k++) x[c][k] = hist[c][(now + 1 + k) % N] * wa[k];
                     fftw_execute(pf[c]);
                     zr[c] = &z[c][0][0]; zi[c] = &z[c][0][1];
@@ -214,6 +227,10 @@ struct Reference {
         }
     }
 };
+struct Channels {
+    Reference r[NOUT];
+    void compute(int n, const double* const* in, double* const* out) { for (int c = 0; c < NOUT; c++) r[c].compute(n, in + c * NIN1, out[c]); }
+};
 """
 
 # vDSP, real : the same. The forward zrip gives 2X, DC in realp[0] and Nyquist in imagp[0] : the
@@ -223,22 +240,22 @@ REF_VDSP = r"""
 CONSTANTS
 struct Reference {
     static const int N = SIZE, H = HOP, M = N / 2, LOGN = LOGNV;
-    FFTSetupD setup; DSPDoubleSplitComplex z[NIN]; double* x; double wa[N], ws[N], hist[NIN][N], acc[N]; long now = 0;
+    FFTSetupD setup; DSPDoubleSplitComplex z[NIN1]; double* x; double wa[N], ws[N], hist[NIN1][N], acc[N]; long now = 0;
     STATE
     Reference() {
         setup = vDSP_create_fftsetupD(LOGN, kFFTRadix2);
         x = new double[N];
-        for (int c = 0; c < NIN; c++) { z[c].realp = new double[M + 1]; z[c].imagp = new double[M + 1]; for (int k = 0; k < N; k++) hist[c][k] = 0; }
+        for (int c = 0; c < NIN1; c++) { z[c].realp = new double[M + 1]; z[c].imagp = new double[M + 1]; for (int k = 0; k < N; k++) hist[c][k] = 0; }
         for (int k = 0; k < N; k++) { wa[k] = H == N ? 1.0 : sqrt(0.5 - 0.5 * cos(2 * M_PI * k / N)) * sqrt(2.0 * H / N); ws[k] = wa[k] / N; acc[k] = 0; }
     }
     void P(double* const* zr, double* const* zi, int s) { PBODY }
     void compute(int n, const double* const* in, double* out) {
         for (int i = 0; i < n; i++, now++) {
-            for (int c = 0; c < NIN; c++) hist[c][now % N] = in[c][i];
+            for (int c = 0; c < NIN1; c++) hist[c][now % N] = in[c][i];
             out[i] = acc[now % N]; acc[now % N] = 0;
             if ((now + 1) % H == 0) {
-                double* zr[NIN]; double* zi[NIN];
-                for (int c = 0; c < NIN; c++) {
+                double* zr[NIN1]; double* zi[NIN1];
+                for (int c = 0; c < NIN1; c++) {
                     for (int k = 0; k < N; k++) x[k] = hist[c][(now + 1 + k) % N] * wa[k];
                     vDSP_ctozD((const DSPDoubleComplex*)x, 2, &z[c], 1, M);
                     vDSP_fft_zripD(setup, &z[c], 1, LOGN, kFFTDirection_Forward);
@@ -256,6 +273,10 @@ struct Reference {
         }
     }
 };
+struct Channels {
+    Reference r[NOUT];
+    void compute(int n, const double* const* in, double* const* out) { for (int c = 0; c < NOUT; c++) r[c].compute(n, in + c * NIN1, out[c]); }
+};
 """
 
 
@@ -269,12 +290,13 @@ def constants(N, R):
     return {"T2": t2, "MAG": mag, "LO": N // 16, "HI": N // 8, "A": 0.8}
 
 
-def faust_text(N, R, d, body, cs):
+def faust_text(N, R, d, body, cs, C=1):
     text = 'import("stdfaust.lib");\n'
     text += f"N = {N};\nM = N / 2;\n"
     for k, v in cs.items():
         text += f"{k} = {v!r};\n"
-    text += f"P = {body};\nprocess = spectral(N, {R}, {d}, P);\n"
+    one = f"spectral(N, {R}, {d}, P)"
+    text += f"P = {body};\nprocess = {one if C == 1 else f'par(c, {C}, {one})'};\n"
     return text
 
 
@@ -329,8 +351,10 @@ def main():
     ap.add_argument("--repeat", type=int, default=7)
     ap.add_argument("--rounds", type=int, default=3, help="runs of the two programs in alternation, the best kept")
     ap.add_argument("--cpus", default="", help="taskset -c of the runs (Linux)")
+    ap.add_argument("--channels", type=int, default=1, help="C : par(c, C, spectral(N, R, d, P)), against C references")
     ap.add_argument("--work", type=Path, required=True)
     args = ap.parse_args()
+    C = args.channels
     apple = platform.system() == "Darwin"
     fftw = Path("/usr/lib/x86_64-linux-gnu/libfftw3.so.3")
     flags = ["-std=c++17", *args.cxxflags.split(), "-include", str(HERE / "ftz.h"), "-I", str(repo / "architecture")]
@@ -347,9 +371,9 @@ def main():
     cxxv = subprocess.run([args.cxx, "--version"], capture_output=True, text=True).stdout.splitlines()[0]
     print(f"# faust {args.faust} : {commit} ; options -lang ocpp -double {args.faust_options}")
     print(f"# C++ : {cxxv} ; {' '.join(flags)} ; machine : {platform.machine()} {platform.platform()} ; cpus {args.cpus or 'any'}")
-    print(f"# reference : {refname} ; {args.samples} samples in blocks of {args.block}, best of {args.repeat} runs x {args.rounds} rounds in alternation")
+    print(f"# reference : {refname} ; {args.samples} samples in blocks of {args.block}, best of {args.repeat} runs x {args.rounds} rounds in alternation ; {C} channel(s)")
     print("\t".join(["process", "N", "R", "d", "spectral ns/sample", "spectral worst us", "spectral steady worst us",
-                     f"{refname} ns/sample", f"{refname} worst us", f"{refname} steady worst us", "mean ratio", "steady worst ratio",
+                     f"{refname} ns/sample", f"{refname} worst us", f"{refname} steady worst us", "mean ratio", "steady worst ratio", "spectral steady worst / mean block", f"{refname} steady worst / mean block",
                      "check dB", "faust s", "C++ s"]), flush=True)
     failures = 0
     for name in args.processes.split(","):
@@ -359,9 +383,9 @@ def main():
                 cs = constants(N, R)
                 for ds in args.delays.split(","):
                     d = delay_of(ds, N, R)
-                    cwd = args.work / f"{name.replace(' ', '-')}-N{N}-R{R}-d{d}"
+                    cwd = args.work / f"{name.replace(' ', '-')}-N{N}-R{R}-d{d}-C{C}"
                     cwd.mkdir(parents=True, exist_ok=True)
-                    (cwd / "p.dsp").write_text(faust_text(N, R, d, body, cs))
+                    (cwd / "p.dsp").write_text(faust_text(N, R, d, body, cs, C))
                     t0 = time.time()
                     r = subprocess.run([str(args.faust), "-lang", "ocpp", "-double", *args.faust_options.split(), "p.dsp", "-o", "generated.cpp"],
                                        cwd=cwd, capture_output=True, text=True, env=env)
@@ -370,18 +394,18 @@ def main():
                         print(f"{name}\t{N}\t{R}\t{d}\tnot compiled : {r.stderr.strip()[:300]}", flush=True)
                         failures += 1
                         continue
-                    src = MAIN.replace("BODY", FAUST_BODY).replace("PROC", "Faust").replace("NIN", str(nin))
+                    src = MAIN.replace("BODY", FAUST_BODY).replace("PROC", "Faust").replace("NIN", str(nin * C)).replace("NOUT", str(C))
                     t0 = time.time()
                     build(cwd, "faust", src, args.cxx, flags, [])
                     tc = time.time() - t0
-                    rsrc = (MAIN.replace("BODY", refbody).replace("PROC", "Reference").replace("NIN", str(nin))
+                    rsrc = (MAIN.replace("BODY", refbody).replace("PROC", "Channels").replace("NIN1", str(nin)).replace("NIN", str(nin * C)).replace("NOUT", str(C))
                             .replace("CONSTANTS", cpp_constants(cs)).replace("STATE", state).replace("PBODY", pbody)
                             .replace("SIZE", str(N)).replace("HOP", str(N // R)).replace("LOGNV", str(N.bit_length() - 1)))
                     build(cwd, "reference", rsrc, args.cxx, flags, extra)
                     # the check : spectral at t is the reference at t - d + 1
                     small = 8 * N + 3 * (N // R) + d + 13
-                    yf = np.array([float.fromhex(v) for v in execute(cwd, "faust", [small, 7, 1, 1], "").split()])
-                    yr = np.array([float.fromhex(v) for v in execute(cwd, "reference", [small, 7, 1, 1], "").split()])
+                    yf = np.array([float.fromhex(v) for v in execute(cwd, "faust", [small, 7, 1, 1], "").split()]).reshape(-1, C)
+                    yr = np.array([float.fromhex(v) for v in execute(cwd, "reference", [small, 7, 1, 1], "").split()]).reshape(-1, C)
                     shift = d - 1
                     if shift >= 0:
                         a, b = yf[shift:], yr[:len(yr) - shift]
@@ -398,7 +422,8 @@ def main():
                         fr = f if fr is None else [min(u, v) for u, v in zip(fr, f)]
                         rr = g if rr is None else [min(u, v) for u, v in zip(rr, g)]
                     row = [name, str(N), str(R), str(d), f"{fr[0]:.2f}", f"{fr[1]:.2f}", f"{fr[2]:.2f}", f"{rr[0]:.2f}", f"{rr[1]:.2f}",
-                           f"{rr[2]:.2f}", f"{fr[0] / rr[0]:.2f}", f"{fr[2] / rr[2]:.2f}", f"{edb:.0f}", f"{tf:.1f}", f"{tc:.1f}"]
+                           f"{rr[2]:.2f}", f"{fr[0] / rr[0]:.2f}", f"{fr[2] / rr[2]:.2f}",
+                           f"{fr[2] * 1000 / (fr[0] * args.block):.2f}", f"{rr[2] * 1000 / (rr[0] * args.block):.2f}", f"{edb:.0f}", f"{tf:.1f}", f"{tc:.1f}"]
                     print("\t".join(row), flush=True)
     print(f"# {failures} failures (a check above -250 dB, or a program not compiled)")
     return 1 if failures else 0

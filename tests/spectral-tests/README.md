@@ -255,10 +255,20 @@ the same samples bit for bit in every partition, and a second pass after
 compressor, a freeze, a blur, a cross synthesis), and the same processes in C++
 around FFTW (Linux) or vDSP (macOS), one whole frame at the end of each hop. It
 checks that both give the same samples, then measures them in alternation: the
-mean time per sample, the worst block, and the worst block once every buffer
-has been touched.
+mean time per sample, the worst block, the worst block once every buffer has
+been touched, and this worst block over the mean block. `--channels 2` measures
+`par(c, 2, spectral(N, R, d, P))` against two references; `--block` sets the
+blocks of the host. Where the Faust program has a `select2`, the reference
+computes P without a branch; `gate-branch` keeps a branch in its reference.
+
+`spectral-comeasure.py` runs, in alternation on the same core, the distributed
+FFT alone (the prototype of `progressive-real.py`, with the grain of the
+construction), the construction with the gate as P, and the reference: the
+ratio of the construction to the prototype is what the construction adds
+around the transforms.
 
 ```sh
 make -C tests/spectral-tests check-construct check-construct-plant check-schedule check-loop check-nesting FAUST=<faust> CXX=<c++>
 python3 tests/spectral-tests/spectral-processes.py --work <dir> --cxxflags "-O3 -march=native -ffp-contract=fast -fno-math-errno" --cpus 2
+python3 tests/spectral-tests/spectral-comeasure.py --work <dir> --cxx g++ --cxxflags "-O3 -march=native -ffp-contract=fast -fno-math-errno" --cpus 2
 ```
