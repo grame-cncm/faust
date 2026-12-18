@@ -7,7 +7,8 @@
 #   make check-construct    spectral(N, R, d, P) against numpy, double and float
 #   make check-construct-plant  every planted fault of the construction must be seen
 #   make check-schedule     the spread transforms against the transforms in one piece, bit for bit
-#   make check-loop         the loop over the bins of P against each bin written apart, bit for bit
+#   make check-loop         the loop over the bins of P against each bin written apart, and against
+#                           the whole loop at the instant of P, bit for bit
 #   make check-nesting      spectral in the other clock regions and the regions in P, against a model of
 #                           each nesting, under several partitions in blocks ; and a planted fault
 #
@@ -60,6 +61,8 @@ check-loop:
 	$(PYTHON) spectral-schedule-check.py --faust $(FAUST) --cxx $(CXX) --options=-double --reference FAUST_SPECTRAL_NO_LOOP
 	$(PYTHON) spectral-schedule-check.py --faust $(FAUST) --cxx $(CXX) --options= --reference FAUST_SPECTRAL_NO_LOOP
 	$(PYTHON) spectral-schedule-check.py --faust $(FAUST) --cxx $(CXX) --options=-double --sizes 256 --reference FAUST_SPECTRAL_NO_LOOP --plant
+	$(PYTHON) spectral-schedule-check.py --faust $(FAUST) --cxx $(CXX) --options=-double --reference FAUST_SPECTRAL_LOOP_AT_P
+	$(PYTHON) spectral-schedule-check.py --faust $(FAUST) --cxx $(CXX) --options= --reference FAUST_SPECTRAL_LOOP_AT_P
 
 check-nesting:
 	$(PYTHON) spectral-nesting-check.py --faust $(FAUST) --cxx $(CXX) --options=-double

@@ -1779,10 +1779,13 @@ string ScalarCompiler::generateSpecHelper(Tree clk, int n, int r, int d)
  */
 void ScalarCompiler::generateSpecTables()
 {
-    const bool oneBlock = global::isOpt("FAUST_SPECTRAL_ONE_BLOCK");
+    const bool oneBlock  = global::isOpt("FAUST_SPECTRAL_ONE_BLOCK");
+    const bool loopWhole = global::isOpt("FAUST_SPECTRAL_LOOP_AT_P");
     for (const auto& h : fSpecHelpers) {
-        const SpecHelper&       sh  = h.second;
-        const SpectralSchedule  sch = spectralSchedule(sh.n, sh.r, sh.d, sh.inputs, sh.outputs, oneBlock);
+        const SpecHelper&      sh   = h.second;
+        const int              span = loopWhole ? 0 : spectralLoopSpan(sh.n, sh.r, sh.d);
+        const SpectralSchedule sch =
+            spectralSchedule(sh.n, sh.r, sh.d, sh.inputs, sh.outputs, oneBlock, sh.loopWeight, span);
         std::vector<int>        tab;
         tab.push_back(int(sch.stageKind.size()));
         tab.push_back(int(sch.preStart.size()) - 1);
@@ -1799,6 +1802,24 @@ void ScalarCompiler::generateSpecTables()
         }
         code << "};\n\treturn t;\n}";
         fClass->addDeclCode(code.str());
+        if (sh.loopWeight > 0) {
+            // the places of the loops of the bins at each slot after P : the number of slots, the
+            // starts of the slots, then (low, high) per entry
+            std::vector<int> pt;
+            pt.push_back(int(sch.pStart.size()) - 1);
+            pt.insert(pt.end(), sch.pStart.begin(), sch.pStart.end());
+            for (size_t e = 0; e < sch.pLo.size(); e++) {
+                pt.push_back(sch.pLo[e]);
+                pt.push_back(sch.pHi[e]);
+            }
+            std::stringstream pcode;
+            pcode << "static const int* " << sh.name << "Places() {\n\tstatic const int t[" << pt.size() << "] = {";
+            for (size_t i = 0; i < pt.size(); i++) {
+                pcode << (i == 0 ? "" : ", ") << ((i % 24 == 0) ? "\n\t\t" : "") << pt[i];
+            }
+            pcode << "};\n\treturn t;\n}";
+            fClass->addDeclCode(pcode.str());
+        }
     }
 }
 

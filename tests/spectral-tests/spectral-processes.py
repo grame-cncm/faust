@@ -352,6 +352,8 @@ def main():
     ap.add_argument("--rounds", type=int, default=3, help="runs of the two programs in alternation, the best kept")
     ap.add_argument("--cpus", default="", help="taskset -c of the runs (Linux)")
     ap.add_argument("--channels", type=int, default=1, help="C : par(c, C, spectral(N, R, d, P)), against C references")
+    ap.add_argument("--alt-opt", default="", help="a FAUST_OPT : the same program compiled under it, checked bit for bit "
+                    "against the default and measured in alternation with it")
     ap.add_argument("--work", type=Path, required=True)
     args = ap.parse_args()
     C = args.channels
@@ -374,7 +376,9 @@ def main():
     print(f"# reference : {refname} ; {args.samples} samples in blocks of {args.block}, best of {args.repeat} runs x {args.rounds} rounds in alternation ; {C} channel(s)")
     print("\t".join(["process", "N", "R", "d", "spectral ns/sample", "spectral worst us", "spectral steady worst us",
                      f"{refname} ns/sample", f"{refname} worst us", f"{refname} steady worst us", "mean ratio", "steady worst ratio", "spectral steady worst / mean block", f"{refname} steady worst / mean block",
-                     "check dB", "faust s", "C++ s"]), flush=True)
+                     "check dB", "faust s", "C++ s"]
+                     + ([f"{args.alt_opt} ns/sample", f"{args.alt_opt} steady worst us",
+                         f"{args.alt_opt} steady worst / mean block", f"{args.alt_opt} bit for bit"] if args.alt_opt else [])), flush=True)
     failures = 0
     for name in args.processes.split(","):
         body, nin, pbody, state = PROCESSES[name]
@@ -402,6 +406,14 @@ def main():
                             .replace("CONSTANTS", cpp_constants(cs)).replace("STATE", state).replace("PBODY", pbody)
                             .replace("SIZE", str(N)).replace("HOP", str(N // R)).replace("LOGNV", str(N.bit_length() - 1)))
                     build(cwd, "reference", rsrc, args.cxx, flags, extra)
+                    if args.alt_opt:
+                        aenv = dict(env)
+                        aenv["FAUST_OPT"] = args.alt_opt
+                        r = subprocess.run([str(args.faust), "-lang", "ocpp", "-double", *args.faust_options.split(), "p.dsp", "-o", "generated-alt.cpp"],
+                                           cwd=cwd, capture_output=True, text=True, env=aenv)
+                        if r.returncode != 0:
+                            raise SystemExit(f"{cwd} : not compiled under {args.alt_opt} : {r.stderr[:300]}")
+                        build(cwd, "alt", src.replace('#include "generated.cpp"', '#include "generated-alt.cpp"'), args.cxx, flags, [])
                     # the check : spectral at t is the reference at t - d + 1
                     small = 8 * N + 3 * (N // R) + d + 13
                     yf = np.array([float.fromhex(v) for v in execute(cwd, "faust", [small, 7, 1, 1], "").split()]).reshape(-1, C)
@@ -415,17 +427,27 @@ def main():
                     edb = 20 * math.log10(err) if err > 0 else -math.inf
                     if not edb < -250:
                         failures += 1
-                    fr, rr = None, None
+                    same = "-"
+                    if args.alt_opt:
+                        same = "yes" if execute(cwd, "alt", [small, 7, 1, 1], "") == execute(cwd, "faust", [small, 7, 1, 1], "") else "NO"
+                        if same != "yes":
+                            failures += 1
+                    fr, rr, ar = None, None, None
                     for _ in range(args.rounds):
                         f = list(map(float, execute(cwd, "faust", [args.samples, args.block, args.repeat, 0], args.cpus).split()))
                         g = list(map(float, execute(cwd, "reference", [args.samples, args.block, args.repeat, 0], args.cpus).split()))
                         fr = f if fr is None else [min(u, v) for u, v in zip(fr, f)]
                         rr = g if rr is None else [min(u, v) for u, v in zip(rr, g)]
+                        if args.alt_opt:
+                            a = list(map(float, execute(cwd, "alt", [args.samples, args.block, args.repeat, 0], args.cpus).split()))
+                            ar = a if ar is None else [min(u, v) for u, v in zip(ar, a)]
                     row = [name, str(N), str(R), str(d), f"{fr[0]:.2f}", f"{fr[1]:.2f}", f"{fr[2]:.2f}", f"{rr[0]:.2f}", f"{rr[1]:.2f}",
                            f"{rr[2]:.2f}", f"{fr[0] / rr[0]:.2f}", f"{fr[2] / rr[2]:.2f}",
                            f"{fr[2] * 1000 / (fr[0] * args.block):.2f}", f"{rr[2] * 1000 / (rr[0] * args.block):.2f}", f"{edb:.0f}", f"{tf:.1f}", f"{tc:.1f}"]
+                    if args.alt_opt:
+                        row += [f"{ar[0]:.2f}", f"{ar[2]:.2f}", f"{ar[2] * 1000 / (ar[0] * args.block):.2f}", same]
                     print("\t".join(row), flush=True)
-    print(f"# {failures} failures (a check above -250 dB, or a program not compiled)")
+    print(f"# {failures} failures (a check above -250 dB, a program not compiled, or different under --alt-opt)")
     return 1 if failures else 0
 
 

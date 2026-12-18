@@ -115,6 +115,7 @@ class ScalarCompiler : public Compiler {
         std::string name;  // the object of the transforms
         int         n, r, d;
         int         inputs, outputs;
+        int         loopWeight = 0;  // the weight per place of the loops of the bins of P (0 : none)
     };
     std::map<Tree, SpecHelper, treeorder> fSpecHelpers;  // the clock of a spectral processing -> its transforms
     // The bins 1 .. N/2 - 1 of an output of P computed the same way : one loop over their places

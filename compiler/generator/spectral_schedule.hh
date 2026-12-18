@@ -47,7 +47,7 @@
  */
 struct SpectralSchedule {
     // the kinds of stage, in the order of the code (spectral_code.hh)
-    enum Kind { kFwd4 = 0, kFwd4Q1, kR2, kSplit, kMerge, kInv4, kInv4Q1 };
+    enum Kind { kFwd4 = 0, kFwd4Q1, kR2, kSplit, kMerge, kInv4, kInv4Q1, kP };
 
     int grain    = 0;  ///< g
     int chunk    = 0;  ///< the number of units of an atom
@@ -57,9 +57,22 @@ struct SpectralSchedule {
     std::vector<int> stageKind, stageQ;
     std::vector<int> preStart, postStart;
     std::vector<int> entStage, entB0, entB1, entK0, entK1;
+    // the loop of the bins of P, when it has a stage : for the slot j after P, the places
+    // [pLo[e], pHi[e]) for e in [pStart[j], pStart[j + 1]) ; no entry of the transforms reads it
+    std::vector<int> pStart, pLo, pHi;
 };
 
 /// The schedule of spectral(n, r, d, P) for k inputs and l outputs, its grain and the instant of P
 /// given by spectralLayout (signals.hh). With oneBlock, every pre unit runs just before P and
 /// every post unit just after : the transforms in one piece, the reference of the schedule.
-SpectralSchedule spectralSchedule(int n, int r, int d, int k, int l, bool oneBlock);
+///
+/// pWeight > 0 : the bins 1 .. N/2 - 1 of P are computed by a loop over their places, of that
+/// weight per place (every output with a loop counted). The loop is then a stage between the
+/// separation and the merge, one unit per place, released at P ; the merge of a pair waits for
+/// its places. Its units run at most pSpan instants after P : a frame runs its loop before the
+/// next frame reaches P, and while its input frame is kept (pSpan = 0 : the whole loop at P).
+SpectralSchedule spectralSchedule(int n, int r, int d, int k, int l, bool oneBlock, int pWeight = 0, int pSpan = 0);
+
+/// The largest pSpan of spectralSchedule : h - g, and the instants an input frame is kept after P
+/// before its buffer is written by a later frame (spectralLayout).
+int spectralLoopSpan(int n, int r, int d);

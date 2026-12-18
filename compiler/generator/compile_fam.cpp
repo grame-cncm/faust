@@ -92,6 +92,9 @@ struct ScalarCompiler::FamCtx {
     // the loop of the bins of a spectral processing : the past of any node is kept, not only the
     // past of a state
     bool                                             history = false;
+    // the loop of the bins of a spectral processing : the block of P, where the commons the loop
+    // reads are kept in fields (the slots after P read them there)
+    std::string                                      commonBlock;
 
     std::string local() { return subst("fFam$0L$1", T(id), T(locals++)); }
     // the type of a local of the body
@@ -513,7 +516,22 @@ std::string ScalarCompiler::famExpr(FamCtx& g, Tree t)
         return g.val[t] = g.at(subst("fFam$0T$1", T(g.id), T(it->second)), g.idx);
     }
     if (g.plan->commons.count(t)) {
-        return g.val[t] = g.dry ? std::string("o") : CS(t);  // what the family reads from outside is the tree's node
+        if (g.dry) {
+            return g.val[t] = "o";
+        }
+        const std::string v = CS(t);  // what the family reads from outside is the tree's node
+        int               iv;
+        double            rv;
+        if (g.commonBlock.empty() || isSigInt(t, &iv) || isSigReal(t, &rv)) {
+            return g.val[t] = v;
+        }
+        // the loop of the bins of a spectral processing : the value at P, kept in a field
+        std::string ctype, vname;
+        getTypedNames(getCertifiedSigType(t), "SpecCommon", ctype, vname);
+        fClass->addDeclCode(subst("$0 \t$1;", ctype, vname));
+        fClass->addClearCode(subst("$0 = 0;", vname));
+        fClass->addExecCode(Statement(g.commonBlock, subst("$0 = $1;", vname, v)));
+        return g.val[t] = vname;
     }
     if (auto it = g.aslotIndex.find(t); it != g.aslotIndex.end()) {
         if (it->second == g.cellSlot) {
@@ -1692,8 +1710,17 @@ void ScalarCompiler::emitSpecLoop(Tree out, const std::string& base, const std::
                                   const std::string& time)
 {
     const SpecLoop& sl = fSpecLoops.at(out);
-    FamCtx          g;
+    Tree            clk, tm;
+    int             n, r, d;
+    tvec            ys;
+    const bool      exits = isSigSpecOut(out, clk, tm, n, r, d, ys);
+    faustassert(exits);
+    const SpectralLayout lay   = spectralLayout(n, r, d);
+    const std::string    block = zonePath(fZones->zoneOf(Zones::exitKey(out)));
+    FamCtx               g;
     specLoopSetup(g, sl, false);
+    // the commons the loop reads, kept in fields at P : the slots after P read them there
+    g.commonBlock = block;
     const std::string re = famExpr(g, sl.re);
     const std::string im = famExpr(g, sl.im);
     for (const auto& kv : g.need) {
@@ -1706,6 +1733,15 @@ void ScalarCompiler::emitSpecLoop(Tree out, const std::string& base, const std::
                   << std::endl;
         faustassert(false);
     }
+    // the weight of a place for the schedule : its reads and writes, and its operations, a division
+    // or a call of the libm as several
+    int weight = 4;
+    for (Tree t : sl.plan.priv) {
+        int  op;
+        Tree x, y;
+        weight += ((isSigBinOp(t, &op, x, y) && (op == kDiv || op == kRem)) || getUserData(t)) ? 8 : 2;
+    }
+    fSpecHelpers[clk].loopWeight += weight;
     // the states : arrays of N/2 + 1 cells, the cell c the bin at the place c
     std::ostringstream shifts;
     for (const auto& kv : g.need) {
@@ -1722,28 +1758,46 @@ void ScalarCompiler::emitSpecLoop(Tree out, const std::string& base, const std::
     for (const std::string& l : g.body) {
         bodyCode += " " + l;
     }
-    // the buffers of the frames read and written through pointers that alias nothing else : two
-    // arrays of the object at offsets known at run time only, the C++ compiler would otherwise
-    // keep the loop scalar
-    const std::string block = zonePath(fZones->zoneOf(Zones::exitKey(out)));
-    fClass->addExecCode(Statement(block, "{"));
-    fClass->addExecCode(Statement(block, subst("const int iSpecI = $0.inFrame($1);", helper, time)));
-    fClass->addExecCode(Statement(block, subst("const int iSpecO = $0.outFrame($1);", helper, time)));
+    // the loop, a method of the class : the places of the slot (the table helperPlaces) of the
+    // frames iSpecI and iSpecO. The buffers of the frames are read and written through pointers
+    // that alias nothing else : two arrays of the object at offsets known at run time only, the
+    // C++ compiler would otherwise keep the loop scalar
+    const std::string  fn = subst("$0Loop$1", helper, T(sl.id));
+    const std::string  on = subst("i$0Loop$1On", helper, T(sl.id));
+    std::ostringstream f;
+    f << "void " << fn << "(int slot, int iSpecI, int iSpecO) {\n";
+    f << "\tconst int* t = " << helper << "Places();\n";
     std::set<std::string> frames;
     for (Tree b : sl.bins) {
-        Tree       clk, t, x;
-        int        n, r, d, k;
-        const bool isBin = isSigSpecBin(b, clk, t, x, n, r, d, k);
+        Tree       bclk, bt, x;
+        int        bn, br, bd, k;
+        const bool isBin = isSigSpecBin(b, bclk, bt, x, bn, br, bd, k);
         faustassert(isBin);
         frames.insert(generateSpecIn(Zones::specInKey(b)) + ((k & 1) ? "I" : "R"));
     }
-    for (const std::string& f : frames) {
-        fClass->addExecCode(Statement(block, subst("const $0* __restrict p$1 = &$1[iSpecI];", g.ty, f)));
+    for (const std::string& fr : frames) {
+        f << "\tconst " << g.ty << "* __restrict p" << fr << " = &" << fr << "[iSpecI];\n";
     }
     for (const char* part : {"R", "I"}) {
-        fClass->addExecCode(Statement(block, subst("$0* __restrict p$1$2 = &$1$2[iSpecO];", g.ty, base, part)));
+        f << "\t" << g.ty << "* __restrict p" << base << part << " = &" << base << part << "[iSpecO];\n";
     }
-    fClass->addExecCode(Statement(block, subst("for (int c = 1; c < $0; c++) {$1 p$2R[c] = $3; p$2I[c] = $4;$5 }",
-                                               T(sl.n / 2), bodyCode, base, re, im, shifts.str())));
-    fClass->addExecCode(Statement(block, "}"));
+    f << "\tfor (int e = t[1 + slot]; e < t[2 + slot]; e++) {\n";
+    f << "\t\tconst int lo = t[t[0] + 2 + 2 * e], hi = t[t[0] + 3 + 2 * e];\n";
+    f << subst("\t\tfor (int c = lo; c < hi; c++) {$0 p$1R[c] = $2; p$1I[c] = $3;$4 }\n", bodyCode, base, re, im,
+               shifts.str());
+    f << "\t}\n}";
+    fClass->addDeclCode(f.str());
+    fClass->addDeclCode(subst("int \t$0;", on));
+    fClass->addClearCode(subst("$0 = 0;", on));
+    // at P, the places of the slot 0 ; the frame has reached P, its later slots may run
+    fClass->addExecCode(Statement(block, subst("$0(0, $1.inFrame($2), $1.outFrame($2));", fn, helper, time)));
+    fClass->addExecCode(Statement(block, subst("$0 = 1;", on)));
+    // at the ends of the grains after P, the places of the slot j of the frame that reached P j
+    // grains before ; a frame runs its slots before the next one reaches P (spectralLoopSpan)
+    const std::string parent = zonePath(fZones->zoneOf(out));
+    fClass->addExecCode(Statement(
+        parent, subst("if ($0 && (($1 & $2) == 0)) { const int j = (($1 - $3) & $4) / $5; if (j > 0 && j < $6Places()[0]) "
+                      "{ $7(j, $6.inFrame($1 - j * $5), $6.outFrame($1 - j * $5)); } }",
+                      std::vector<std::string>{on, time, T(lay.grain - 1), T(lay.dp), T(lay.hop - 1), T(lay.grain),
+                                               helper, fn})));
 }

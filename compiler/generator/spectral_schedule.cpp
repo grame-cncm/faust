@@ -35,7 +35,7 @@ using namespace std;
 namespace {
 
 // the weight of a unit of each kind of stage, in arithmetic operations
-const int kWeight[] = {34, 16, 4, 28, 28, 34, 16};
+const int kWeight[] = {34, 16, 4, 28, 28, 34, 16, 0};
 
 // a unit : (stage, natural index) ; an input of the frame : stage -1, index m for z[m]
 typedef pair<int, int> Unit;
@@ -76,7 +76,7 @@ pair<int, int> pairOf(int u)
 
 // the stages of a frame, and the deadline (within the frame, before d) of each unit that last
 // writes a place of the output buffer : the place p holds the output samples 2p and 2p + 1
-void build(int N, vector<Stage>& stages, map<Unit, int>& outDl)
+void build(int N, vector<Stage>& stages, map<Unit, int>& outDl, bool withLoop)
 {
     const int   M = N / 2;
     int         LM = 0;
@@ -140,11 +140,29 @@ void build(int N, vector<Stage>& stages, map<Unit, int>& outDl)
         stages[sp].units.push_back(u);
         stages[sp].preds.push_back({holder[pq.first], holder[pq.second]});
     }
+    // the loop of the bins of P : one unit per place 1 .. M - 1 ; the places 0 and M are written
+    // at P
+    int lp = -1;
+    if (withLoop) {
+        lp = add(SpectralSchedule::kP, 1);
+        for (int p = 1; p < M; p++) {
+            stages[lp].units.push_back(p);
+            stages[lp].preds.push_back({});
+        }
+    }
     const int mg = add(SpectralSchedule::kMerge, M / 2 + 1);
     for (int u = 0; u <= M / 2; u++) {
         const pair<int, int> pq = pairOf(u);
+        vector<Unit>         ps;
+        if (lp >= 0) {
+            for (int p : {pq.first, pq.second}) {
+                if (p >= 1 && p < M && find(ps.begin(), ps.end(), Unit(lp, p)) == ps.end()) {
+                    ps.push_back(Unit(lp, p));
+                }
+            }
+        }
         stages[mg].units.push_back(u);
-        stages[mg].preds.push_back({});
+        stages[mg].preds.push_back(ps);
         holder[pq.first] = holder[pq.second] = Unit(mg, u);
     }
     if (LM & 1) {
@@ -202,7 +220,17 @@ vector<array<int, 4>> rectangles(const vector<int>& units, int Q)
 
 }  // namespace
 
-SpectralSchedule spectralSchedule(int N, int R, int d, int k, int l, bool oneBlock)
+int spectralLoopSpan(int N, int R, int d)
+{
+    const SpectralLayout layout = spectralLayout(N, R, d);
+    const int            H      = layout.hop;
+    // the frame f + inFrames writes the buffer of f from its first grain, inFrames h - N - dp
+    // instants after the P of f
+    const int kept = layout.inFrames * H - N - layout.dp;
+    return max(0, min(H - layout.grain, kept));
+}
+
+SpectralSchedule spectralSchedule(int N, int R, int d, int k, int l, bool oneBlock, int pWeight, int pSpan)
 {
     SpectralSchedule     sch;
     const SpectralLayout layout = spectralLayout(N, R, d);
@@ -213,7 +241,7 @@ SpectralSchedule spectralSchedule(int N, int R, int d, int k, int l, bool oneBlo
 
     vector<Stage>  stages;
     map<Unit, int> outDl;
-    build(N, stages, outDl);
+    build(N, stages, outDl, pWeight > 0);
     const int S = int(stages.size());
     for (const Stage& st : stages) {
         sch.stageKind.push_back(st.kind);
@@ -237,13 +265,16 @@ SpectralSchedule spectralSchedule(int N, int R, int d, int k, int l, bool oneBlo
         rel[s].assign(st.units.size(), 0);
         dl[s].assign(st.units.size(), INF);
         for (size_t i = 0; i < st.units.size(); i++) {
-            int r = st.kind == SpectralSchedule::kMerge ? TP : 0;
+            int r = (st.kind == SpectralSchedule::kMerge || st.kind == SpectralSchedule::kP) ? TP : 0;
             for (const Unit& p : st.preds[i]) {
                 r = max(r, p.first < 0 ? 2 * p.second + 1 : rel[p.first][index[p.first][p.second]]);
             }
             rel[s][i] = r;
             if (st.kind == SpectralSchedule::kSplit) {
                 dl[s][i] = TP;  // P reads the bins
+            }
+            if (st.kind == SpectralSchedule::kP) {
+                dl[s][i] = TP + pSpan;  // before the next P, while the input frame is kept
             }
         }
     }
@@ -294,7 +325,8 @@ SpectralSchedule spectralSchedule(int N, int R, int d, int k, int l, bool oneBlo
         aUnits.clear();
         for (int s = 0; s < S; s++) {
             atomUnit[s].assign(stages[s].units.size(), -1);
-            const int w = kWeight[stages[s].kind] * (isPre(stages, s) ? max(k, 1) : l);
+            const int w = stages[s].kind == SpectralSchedule::kP ? pWeight
+                                                                 : kWeight[stages[s].kind] * (isPre(stages, s) ? max(k, 1) : l);
             for (size_t i = 0; i < order[s].size(); i += chunk) {
                 const int   a = int(aStage.size());
                 vector<int> us;
@@ -422,7 +454,7 @@ SpectralSchedule spectralSchedule(int N, int R, int d, int k, int l, bool oneBlo
     const int postSlots = (lastPost - TP) / G + 1;
     auto      emit      = [&](int t, bool pre) {
         for (int s = 0; s < S; s++) {
-            if (isPre(stages, s) != pre) {
+            if (isPre(stages, s) != pre || stages[s].kind == SpectralSchedule::kP) {
                 continue;
             }
             auto e = per.find({t, s});
@@ -448,5 +480,23 @@ SpectralSchedule spectralSchedule(int N, int R, int d, int k, int l, bool oneBlo
         emit(TP + j * G, false);
     }
     sch.postStart.push_back(int(sch.entStage.size()));
+    // the places of the loop of P run at each slot after P : runs of consecutive places
+    for (int s = 0; s < S; s++) {
+        if (stages[s].kind != SpectralSchedule::kP) {
+            continue;
+        }
+        for (int j = 0; j < postSlots; j++) {
+            sch.pStart.push_back(int(sch.pLo.size()));
+            auto e = per.find({TP + j * G, s});
+            if (e == per.end()) {
+                continue;
+            }
+            for (const array<int, 4>& r : rectangles(e->second, 1)) {
+                sch.pLo.push_back(r[0]);
+                sch.pHi.push_back(r[1]);
+            }
+        }
+        sch.pStart.push_back(int(sch.pLo.size()));
+    }
     return sch;
 }
