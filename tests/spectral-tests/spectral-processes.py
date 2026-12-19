@@ -145,20 +145,32 @@ int main(int argc, char** argv) {
     long total = atol(argv[1]); int block = atoi(argv[2]); int repeat = atoi(argv[3]); int dump = atoi(argv[4]);
     std::vector<std::vector<double>> in(NIN, std::vector<double>(total)), out(NOUT, std::vector<double>(total));
     for (int c = 0; c < NIN; c++) for (long n = 0; n < total; n++) in[c][n] = input_sample(n + 1000003L * c);
+    // argv[5] : a file that receives the time of every block of every run (float, ns) ;
+    // argv[6] : bytes written before each block, out of the timed span, to evict the caches
+    const char* raw = argc > 5 ? argv[5] : "";
+    long evict = argc > 6 ? atol(argv[6]) : 0;
     long nb = total / block;
     std::vector<double> best(nb, 1e300); double mean = 1e300;
+    std::vector<float> times;
+    std::vector<unsigned char> junk(evict > 0 ? evict : 1);
     for (int r = 0; r < (dump ? 1 : repeat); r++) {
         PROC* p = new PROC();
-        double t0 = now_ns();
+        double t0 = now_ns(), spent = 0;
         for (long b = 0; b < nb; b++) {
             const double* ins[NIN]; double* outs[NOUT];
             for (int c = 0; c < NIN; c++) ins[c] = &in[c][b * block];
             for (int c = 0; c < NOUT; c++) outs[c] = &out[c][b * block];
-            double a = now_ns(); p->compute(block, ins, outs); best[b] = std::min(best[b], now_ns() - a);
+            for (long i = 0; i < evict; i += 64) junk[i] += 1;
+            asm volatile("" : : "r"(junk.data()) : "memory");
+            double a = now_ns(); p->compute(block, ins, outs); double e = now_ns() - a;
+            best[b] = std::min(best[b], e); spent += e;
+            if (*raw) times.push_back((float)e);
         }
-        mean = std::min(mean, (now_ns() - t0) / (nb * block));
+        // with the eviction, the time of the run would count it : the mean is the sum of the blocks
+        mean = std::min(mean, (evict > 0 ? spent : now_ns() - t0) / (nb * block));
         delete p;
     }
+    if (*raw) { FILE* f = fopen(raw, "wb"); if (!f || fwrite(times.data(), sizeof(float), times.size(), f) != times.size()) return 3; fclose(f); }
     if (dump) { for (long n = 0; n < nb * block; n++) for (int c = 0; c < NOUT; c++) printf("%a\n", out[c][n]); return 0; }
     double worst = *std::max_element(best.begin(), best.end());
     double steady = *std::max_element(best.begin() + nb / 32, best.end());
@@ -354,6 +366,11 @@ def main():
     ap.add_argument("--channels", type=int, default=1, help="C : par(c, C, spectral(N, R, d, P)), against C references")
     ap.add_argument("--alt-opt", default="", help="a FAUST_OPT : the same program compiled under it, checked bit for bit "
                     "against the default and measured in alternation with it")
+    ap.add_argument("--dist", action="store_true", help="keep the time of every block of every run and round "
+                    "(faust.times, reference.times in the work directory of the configuration) and give, over all of "
+                    "them past the first 1/32 of each run, the median, the 99th and 99.9th percentiles and the maximum")
+    ap.add_argument("--evict", type=int, default=0, help="bytes written before each block, out of the timed span, "
+                    "to evict the caches (0 : warm caches)")
     ap.add_argument("--work", type=Path, required=True)
     args = ap.parse_args()
     C = args.channels
@@ -373,12 +390,21 @@ def main():
     cxxv = subprocess.run([args.cxx, "--version"], capture_output=True, text=True).stdout.splitlines()[0]
     print(f"# faust {args.faust} : {commit} ; options -lang ocpp -double {args.faust_options}")
     print(f"# C++ : {cxxv} ; {' '.join(flags)} ; machine : {platform.machine()} {platform.platform()} ; cpus {args.cpus or 'any'}")
-    print(f"# reference : {refname} ; {args.samples} samples in blocks of {args.block}, best of {args.repeat} runs x {args.rounds} rounds in alternation ; {C} channel(s)")
+    print(f"# reference : {refname} ; {args.samples} samples in blocks of {args.block}, best of {args.repeat} runs x {args.rounds} rounds in alternation ; {C} channel(s)"
+          + (f" ; {args.evict} bytes written before each block" if args.evict else " ; warm caches"))
+    if args.dist:
+        print(f"# --dist : the time of every block of the {args.repeat} x {args.rounds} runs of each program past the first 1/32 of each run ;"
+              f" p50, p99, p99.9 and max in us, and max over the mean block")
+    dist_cols = []
+    if args.dist:
+        for who in ["spectral", refname] + ([args.alt_opt] if args.alt_opt else []):
+            dist_cols += [f"{who} p50 us", f"{who} p99 us", f"{who} p99.9 us", f"{who} max us", f"{who} max / mean block"]
     print("\t".join(["process", "N", "R", "d", "spectral ns/sample", "spectral worst us", "spectral steady worst us",
                      f"{refname} ns/sample", f"{refname} worst us", f"{refname} steady worst us", "mean ratio", "steady worst ratio", "spectral steady worst / mean block", f"{refname} steady worst / mean block",
                      "check dB", "faust s", "C++ s"]
                      + ([f"{args.alt_opt} ns/sample", f"{args.alt_opt} steady worst us",
-                         f"{args.alt_opt} steady worst / mean block", f"{args.alt_opt} bit for bit"] if args.alt_opt else [])), flush=True)
+                         f"{args.alt_opt} steady worst / mean block", f"{args.alt_opt} bit for bit"] if args.alt_opt else [])
+                     + dist_cols), flush=True)
     failures = 0
     for name in args.processes.split(","):
         body, nin, pbody, state = PROCESSES[name]
@@ -433,19 +459,37 @@ def main():
                         if same != "yes":
                             failures += 1
                     fr, rr, ar = None, None, None
-                    for _ in range(args.rounds):
-                        f = list(map(float, execute(cwd, "faust", [args.samples, args.block, args.repeat, 0], args.cpus).split()))
-                        g = list(map(float, execute(cwd, "reference", [args.samples, args.block, args.repeat, 0], args.cpus).split()))
+                    raws = {"faust": [], "reference": [], "alt": []}
+
+                    def run(who, k):
+                        tail = []
+                        if args.dist or args.evict:
+                            tail = [f"{who}.r{k}.times" if args.dist else "", args.evict]
+                            if args.dist:
+                                raws[who].append(cwd / f"{who}.r{k}.times")
+                        return list(map(float, execute(cwd, who, [args.samples, args.block, args.repeat, 0, *tail], args.cpus).split()))
+                    for k in range(args.rounds):
+                        f = run("faust", k)
+                        g = run("reference", k)
                         fr = f if fr is None else [min(u, v) for u, v in zip(fr, f)]
                         rr = g if rr is None else [min(u, v) for u, v in zip(rr, g)]
                         if args.alt_opt:
-                            a = list(map(float, execute(cwd, "alt", [args.samples, args.block, args.repeat, 0], args.cpus).split()))
+                            a = run("alt", k)
                             ar = a if ar is None else [min(u, v) for u, v in zip(ar, a)]
                     row = [name, str(N), str(R), str(d), f"{fr[0]:.2f}", f"{fr[1]:.2f}", f"{fr[2]:.2f}", f"{rr[0]:.2f}", f"{rr[1]:.2f}",
                            f"{rr[2]:.2f}", f"{fr[0] / rr[0]:.2f}", f"{fr[2] / rr[2]:.2f}",
                            f"{fr[2] * 1000 / (fr[0] * args.block):.2f}", f"{rr[2] * 1000 / (rr[0] * args.block):.2f}", f"{edb:.0f}", f"{tf:.1f}", f"{tc:.1f}"]
                     if args.alt_opt:
                         row += [f"{ar[0]:.2f}", f"{ar[2]:.2f}", f"{ar[2] * 1000 / (ar[0] * args.block):.2f}", same]
+                    if args.dist:
+                        nb = args.samples // args.block
+                        for who, m in [("faust", fr[0]), ("reference", rr[0])] + ([("alt", ar[0])] if args.alt_opt else []):
+                            t = np.concatenate([np.fromfile(x, dtype=np.float32).reshape(args.repeat, nb)[:, nb // 32:].ravel()
+                                                for x in raws[who]]) / 1000.0
+                            if t.size != args.rounds * args.repeat * (nb - nb // 32):
+                                raise SystemExit(f"{cwd} : {t.size} block times for {who}")
+                            q = np.percentile(t, [50, 99, 99.9])
+                            row += [f"{q[0]:.2f}", f"{q[1]:.2f}", f"{q[2]:.2f}", f"{t.max():.2f}", f"{t.max() * 1000 / (m * args.block):.2f}"]
                     print("\t".join(row), flush=True)
     print(f"# {failures} failures (a check above -250 dB, a program not compiled, or different under --alt-opt)")
     return 1 if failures else 0
