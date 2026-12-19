@@ -32,7 +32,7 @@ static const char* const kFaustSpectralCode = R"FAUSTSPECTRAL(
 // The real FFT of N points is the FFT of the N/2 complex numbers z[m] = x[2m] + i x[2m + 1], in
 // radix 4, in place ; the bin k is then at the place rev k (the place M = N/2 for the bin M), and
 // the inverse. A frame of an input is kept in RIN buffers (re and im, of stride S), from its first
-// sample to P, DP instants after its end ; a frame of an output in FOUT buffers, from P to its last
+// sample to the end of the loop of P, H - G instants after P, itself DP instants after its end ; a frame of an output in FOUT buffers, from P to its last
 // sample, D - DP instants after P. The work is done at the ends of the grains of G instants :
 // a grain of an input, kept in a ring of G samples, is copied windowed into its frames, and each
 // frame runs the units of its slot (the table of the schedule) ; each output frame runs the units

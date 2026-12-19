@@ -225,7 +225,7 @@ int spectralLoopSpan(int N, int R, int d)
     const SpectralLayout layout = spectralLayout(N, R, d);
     const int            H      = layout.hop;
     // the frame f + inFrames writes the buffer of f from its first grain, inFrames h - N - dp
-    // instants after the P of f
+    // instants after the P of f ; spectralLayout chooses inFrames so that this is at least h - g
     const int kept = layout.inFrames * H - N - layout.dp;
     return max(0, min(H - layout.grain, kept));
 }

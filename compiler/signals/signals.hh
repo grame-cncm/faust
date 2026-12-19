@@ -151,10 +151,10 @@ SIGS_API bool isSigSpecHold(Tree s, Tree& clk, Tree& time, Tree& x, int& n, int&
 /// grains, the instants g - 1 modulo g, g = min(64, h) with h = n/r the hop. P runs dp instants
 /// after the end of its frame, dp = min(d/2 rounded down to a multiple of g, h - g) : the end of the
 /// transform of a frame, released by its last samples, is spread before P, the beginning of the
-/// inverse transform after P. The frames of an input are kept from their first sample to P, those
-/// of an output from P to their last sample : inFrames and outFrames buffers, powers of 2. The time,
-/// (t + 1) mod span, numbers the instants ; span is a power of 2, a multiple of both numbers of
-/// frames times h.
+/// inverse transform after P. The frames of an input are kept from their first sample to the end of
+/// the loop of P, h - g instants after P, those of an output from P to their last sample : inFrames
+/// and outFrames buffers, powers of 2. The time, (t + 1) mod span, numbers the instants ; span is a
+/// power of 2, a multiple of both numbers of frames times h.
 struct SpectralLayout {
     int grain;
     int hop;

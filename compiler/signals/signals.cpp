@@ -370,7 +370,10 @@ SIGS_API SpectralLayout spectralLayout(int n, int r, int d)
     l.grain     = l.hop < 64 ? l.hop : 64;
     l.dp        = (d / 2) / l.grain * l.grain;
     l.dp        = l.dp < l.hop - l.grain ? l.dp : l.hop - l.grain;
-    l.inFrames  = pow2(r + (l.dp > 0 ? 1 : 0));
+    // an input frame holds its bins until the loop of P ends, h - g instants after P : the frame
+    // f + inFrames, which overwrites its buffer from its first sample, starts inFrames h instants
+    // after f, so inFrames h >= N + dp + h - g
+    l.inFrames  = pow2((n + l.dp + l.hop - l.grain + l.hop - 1) / l.hop);
     l.outFrames = pow2((d - l.dp + n - 1) / l.hop + 1);
     const int f = l.inFrames > l.outFrames ? l.inFrames : l.outFrames;
     l.span      = pow2(f * l.hop);
