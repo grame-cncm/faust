@@ -7,13 +7,15 @@ The processes are those of spectral-processes.py. Each one is built three times 
 
 - spread : the Faust program spectral(N, R, d, P), -lang ocpp -double ;
 - block : FFTW at the end of each frame, in the audio thread (the reference of spectral-processes.py) ;
-- thread : the same work in a background thread. At the end of a frame the audio thread copies the
-  windowed frame of each input and posts it ; one worker thread runs the FFT, P, the inverse and
-  the window of every posted frame, in the order they were posted ; the audio thread reads the
-  output of a frame d instants after its end. The latency is that of spectral(N, R, d, P), and the
-  output is the output of block, d - 1 instants later, bit for bit (the frames are added in the
-  same order). When the output of a frame is not ready at the instant it is read, the frame is
-  late : the audio thread waits for it, and the miss is counted.
+- thread : the same work in a background thread. At each instant the audio thread writes the sample
+  of each input into a ring and reads the sample of the output from another ring ; at the end of a
+  frame it posts the frame. One worker thread windows every posted frame, runs the FFT, P, the
+  inverse and the window, and adds the frame into the ring of the output, in the order the frames
+  were posted. The audio thread reads the output of a frame d instants after its end. The latency
+  is that of spectral(N, R, d, P), and the output is the output of block, d - 1 instants later,
+  bit for bit (the frames are added in the same order, from 0). When the newest frame of an output
+  is not done at the instant it is read, the frame is late : the audio thread waits for it, and
+  the miss is counted.
 
 The worker has the policy SCHED_IDLE : it runs when the audio thread waits. It runs on the core
 of the audio thread (thread-same) or on another core (thread-other).
@@ -102,62 +104,63 @@ struct Worker {
 static Worker worker;
 struct Threaded {
     static const int N = SIZE, H = HOP, M = N / 2, D = DELAY;
-    // a frame is in a slot from its end (posted) to its last output sample, D + N - 1 instants later
-    static const int F = FRAMES;
-    double* x[F][NIN1]; fftw_complex* z[F][NIN1]; fftw_plan pf[F][NIN1], pb[F];
-    double yf[F][N]; std::atomic<long> done[F];
-    double wa[N], ws[N], hist[NIN1][N]; long now = 0; long misses = 0;
+    // the rings of the inputs and of the output, in instants : the worker reads a frame at most D
+    // instants after its end, and writes the output of the instants up to N after the current one,
+    // which the audio thread reads D - 1 instants later than the block reference
+    static const int IR = RINGS, OR = RINGS;
+    double* x[NIN1]; fftw_complex* z[NIN1]; fftw_plan pf[NIN1], pb;
+    double inr[NIN1][IR], outr[OR]; std::atomic<long> lastDone{-1};
+    double wa[N], ws[N]; long now = 0; long misses = 0;
     STATE
     Threaded() {
-        for (int f = 0; f < F; f++) {
-            for (int c = 0; c < NIN1; c++) {
-                x[f][c] = (double*)fftw_malloc(sizeof(double) * N); z[f][c] = (fftw_complex*)fftw_malloc(sizeof(fftw_complex) * (M + 1));
-                pf[f][c] = fftw_plan_dft_r2c_1d(N, x[f][c], z[f][c], plan_flags);
-            }
-            pb[f] = fftw_plan_dft_c2r_1d(N, z[f][0], x[f][0], plan_flags);
-            done[f] = -1;
+        for (int c = 0; c < NIN1; c++) {
+            x[c] = (double*)fftw_malloc(sizeof(double) * N); z[c] = (fftw_complex*)fftw_malloc(sizeof(fftw_complex) * (M + 1));
+            pf[c] = fftw_plan_dft_r2c_1d(N, x[c], z[c], plan_flags);
         }
-        for (int c = 0; c < NIN1; c++) for (int k = 0; k < N; k++) hist[c][k] = 0;
+        pb = fftw_plan_dft_c2r_1d(N, z[0], x[0], plan_flags);
+        for (int c = 0; c < NIN1; c++) for (int k = 0; k < IR; k++) inr[c][k] = 0;
+        for (int k = 0; k < OR; k++) outr[k] = 0;
         for (int k = 0; k < N; k++) { wa[k] = H == N ? 1.0 : sqrt(0.5 - 0.5 * cos(2 * M_PI * k / N)) * sqrt(2.0 * H / N); ws[k] = wa[k] / N; }
     }
     void P(double* const* zr, double* const* zi, int s) { PBODY }
-    // in the worker
-    void run(int f, long q) {
+    // in the worker : the frame q, which ends at the instant (q + 1) H - 1. Its sample j is the
+    // output of the instant (q + 1) H + j of the block reference, kept at that place of the output
+    // ring ; the places not covered by the frame q - 1 (j >= N - H) start from 0, the others add, so
+    // that each output is the sum of its frames, the oldest first, from 0, as the reference adds them
+    void run(int, long q) {
+        const long s = (q + 1) * H - N;
         double* zr[NIN1]; double* zi[NIN1];
-        for (int c = 0; c < NIN1; c++) { fftw_execute(pf[f][c]); zr[c] = &z[f][c][0][0]; zi[c] = &z[f][c][0][1]; }
+        for (int c = 0; c < NIN1; c++) {
+            for (int k = 0; k < N; k++) x[c][k] = (s + k < 0 ? 0.0 : inr[c][(s + k) & (IR - 1)]) * wa[k];
+            fftw_execute(pf[c]); zr[c] = &z[c][0][0]; zi[c] = &z[c][0][1];
+        }
         P(zr, zi, 2);
-        fftw_execute(pb[f]);
-        for (int j = 0; j < N; j++) yf[f][j] = x[f][0][j] * ws[j];
-        done[f].store(q, std::memory_order_release);
+        fftw_execute(pb);
+        const long t0 = (q + 1) * H;
+        for (int j = 0; j < N; j++) {
+            double& o = outr[(t0 + j) & (OR - 1)];
+            const double v = x[0][j] * ws[j];
+            if (j >= N - H) o = 0.0 + v; else o += v;
+        }
+        lastDone.store(q, std::memory_order_release);
     }
+    // in the audio thread : one sample of each input written, one sample of the output read
     void compute(int n, const double* const* in, double* out) {
         for (int i = 0; i < n; i++, now++) {
-            for (int c = 0; c < NIN1; c++) hist[c][now % N] = in[c][i];
-            // the frame q ends at the instant (q + 1) H - 1 ; its sample j is the output of the
-            // instant (q + 1) H - 1 + D + j, for 0 <= j < N : the frames of the outputs in flight,
-            // the oldest first, as the block reference adds them
+            for (int c = 0; c < NIN1; c++) inr[c][now & (IR - 1)] = in[c][i];
+            // the instant t of the block reference : its newest frame, t / H - 1, must be done
+            const long t = now - D + 1;
             double y = 0;
-            const long t = now - D + 1;           // the instant (q + 1) H + j of the block reference
-            if (t >= 0) {
-                long q = (t - N) / H - 1;          // at most the oldest frame whose output covers t
-                if (q < 0) q = 0;
-                for (; q * H + H <= t; q++) {
-                    const long j = t - (q + 1) * H;
-                    if (j >= N) continue;
-                    const int f = q % F;
-                    if (j == 0 && done[f].load(std::memory_order_acquire) != q) {
-                        misses++;
-                        while (done[f].load(std::memory_order_acquire) != q) {}
-                    }
-                    y += yf[f][j];
+            if (t >= H) {
+                const long q = t / H - 1;
+                if (t % H == 0 && lastDone.load(std::memory_order_acquire) < q) {
+                    misses++;
+                    while (lastDone.load(std::memory_order_acquire) < q) {}
                 }
+                y = outr[t & (OR - 1)];
             }
             out[i] = y;
-            if ((now + 1) % H == 0) {
-                const long q = (now + 1) / H - 1; const int f = q % F;
-                for (int c = 0; c < NIN1; c++) for (int k = 0; k < N; k++) x[f][c][k] = hist[c][(now + 1 + k) % N] * wa[k];
-                worker.post({this, f, q});
-            }
+            if ((now + 1) % H == 0) worker.post({this, 0, (now + 1) / H - 1});
         }
     }
 };
@@ -257,16 +260,16 @@ struct Channels {
 
 def source(form, N, R, d, nin, cs, pbody, state, C):
     H = N // R
-    frames = 1
-    while frames < (d + N + H - 1) // H + 1:
-        frames <<= 1
+    rings = 1
+    while rings < 2 * N + d + H:
+        rings <<= 1
     body = {"spread": SPREAD, "block": BLOCK, "thread": THREAD}[form]
     proc = {"spread": "Faust", "block": "Channels", "thread": "Channels"}[form]
     misses = "for (int k = 0; k < K; k++) for (int c = 0; c < NOUT; c++) misses += procs[k]->r[c].misses;" if form == "thread" else ""
     src = HARNESS.replace("FORM_BODY", body).replace("MISSES", misses).replace("THREADED", "1" if form == "thread" else "0")
     return (src.replace("PROC", proc).replace("NIN1", str(nin)).replace("NIN", str(nin * C)).replace("NOUT", str(C))
             .replace("CONSTANTS", sp.cpp_constants(cs)).replace("STATE", state).replace("PBODY", pbody)
-            .replace("SIZE", str(N)).replace("HOP", str(H)).replace("DELAY", str(d)).replace("FRAMES", str(frames)))
+            .replace("SIZE", str(N)).replace("HOP", str(H)).replace("DELAY", str(d)).replace("RINGS", str(rings)))
 
 
 def run(cwd, form, args, cpus):
