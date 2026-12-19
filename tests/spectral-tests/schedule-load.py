@@ -97,6 +97,43 @@ def units_per_block(c, nblocks, block):
     return out
 
 
+def frame_rows(c, pweight):
+    """the schedule of one frame, from the tables of the code : for each slot, its instant in the
+    frame (the slot i before P at (i + 1) G - 1, the slot j after P at N - 1 + DP + j G), and the
+    units and the load of each kind of stage that run in it"""
+    N, G, DP, tab, pl = c["N"], c["G"], c["DP"], c["tab"], c["places"]
+    ns, nPre, nPost, ne = tab[0], tab[1], tab[2], tab[3]
+    kind = tab[4:4 + ns]
+    pre = tab[4 + 2 * ns:4 + 2 * ns + nPre + 1]
+    post = tab[4 + 2 * ns + nPre + 1:4 + 2 * ns + nPre + nPost + 2]
+    e0 = 4 + 2 * ns + nPre + nPost + 2
+    st, b0, b1, k0, k1 = (tab[e0 + i * ne:e0 + (i + 1) * ne] for i in range(5))
+    rows = []
+
+    def add(t, lo, hi):
+        u = [0] * len(KINDS)
+        for e in range(lo, hi):
+            u[kind[st[e]]] += (b1[e] - b0[e]) * (k1[e] - k0[e])
+        return u
+    for i in range(nPre):
+        rows.append([(i + 1) * G - 1] + add(0, pre[i], pre[i + 1]))
+    TP = N - 1 + DP
+    for j in range(nPost):
+        rows.append([TP + j * G] + add(0, post[j], post[j + 1]))
+    if pl is not None:
+        for j in range(pl[0]):
+            u = [0] * len(KINDS)
+            u[7] = sum(pl[pl[0] + 3 + 2 * e] - pl[pl[0] + 2 + 2 * e] for e in range(pl[1 + j], pl[2 + j]))
+            rows.append([TP + j * G] + u)
+    merged = {}
+    for r in rows:
+        m = merged.setdefault(r[0], [0] * len(KINDS))
+        for k in range(len(KINDS)):
+            m[k] += r[1 + k]
+    w = WEIGHT[:7] + [pweight]
+    return [(t, u, [u[k] * w[k] for k in range(len(KINDS))]) for t, u in sorted(merged.items()) if any(u)]
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("config", type=Path, help="the work directory of a configuration of spectral-processes.py --dist")
@@ -105,8 +142,15 @@ def main():
     ap.add_argument("--repeat", type=int, default=7)
     ap.add_argument("--pweight", type=float, default=4, help="the weight of a place of P (4 : the identity)")
     ap.add_argument("--tsv", type=Path, help="writes block, predicted load, measured ns, units of each kind")
+    ap.add_argument("--frame-tsv", type=Path, help="writes the schedule of one frame : instant, units and load of each kind")
     args = ap.parse_args()
     c = parse((args.config / "generated.cpp").read_text())
+    if args.frame_tsv:
+        with open(args.frame_tsv, "w") as f:
+            f.write(f"# N {c['N']} H {c['H']} G {c['G']} DP {c['DP']} D {c['D']} ; the weight of a place of P {args.pweight:g}\n")
+            f.write("instant\t" + "\t".join(f"{k} units" for k in KINDS) + "\t" + "\t".join(f"{k} load" for k in KINDS) + "\n")
+            for t, u, l in frame_rows(c, args.pweight):
+                f.write(f"{t}\t" + "\t".join(map(str, u)) + "\t" + "\t".join(f"{x:g}" for x in l) + "\n")
     nb = args.samples // args.block
     times = [np.fromfile(x, dtype=np.float32).reshape(-1, nb) for x in sorted(args.config.glob("faust.r*.times"))]
     if not times:
