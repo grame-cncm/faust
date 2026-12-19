@@ -806,14 +806,29 @@ static siglist realPropagate(Tree clk, Tree slotenv, Tree path, Tree box, const 
     }
 
     else if (isBoxPar(box, t1, t2)) {
-        int in1, out1, in2, out2;
-        getBoxType(t1, &in1, &out1);
-        getBoxType(t2, &in2, &out2);
-
-        // No restriction in connection
-        siglist l1 = propagate(clk, slotenv, path, t1, listRange(lsig, 0, in1));
-        siglist l2 = propagate(clk, slotenv, path, t2, listRange(lsig, in1, in1 + in2));
-        return listConcat(l1, l2);
+        // No restriction in connection. The leaves of the tree of parallel compositions are
+        // propagated left to right, each with its slice of the inputs : par(i, n, e) nests n
+        // compositions, and a recursion would keep the n suffixes of the inputs alive at once,
+        // n^2 signals, on n frames of the stack.
+        siglist           out;
+        int               first = 0;
+        std::vector<Tree> todo{t2, t1};  // the next leaf on top
+        while (!todo.empty()) {
+            Tree b = todo.back();
+            todo.pop_back();
+            Tree b1, b2;
+            if (isBoxPar(b, b1, b2)) {
+                todo.push_back(b2);
+                todo.push_back(b1);
+                continue;
+            }
+            int in, o;
+            getBoxType(b, &in, &o);
+            siglist l = propagate(clk, slotenv, path, b, listRange(lsig, first, first + in));
+            first += in;
+            out.insert(out.end(), l.begin(), l.end());
+        }
+        return out;
     }
 
     else if (isBoxSplit(box, t1, t2)) {
