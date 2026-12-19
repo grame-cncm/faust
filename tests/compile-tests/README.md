@@ -543,13 +543,15 @@ python3 tests/compile-tests/scoped-options.py --faust build/bin/faust
 
 `memory-threshold.py` compiles a program with arrays of 2, 4, 128 and 4096
 elements and a static table with `-mem -mem-th n` for several n, in single
-and double precision. The arrays of at most n elements must be declared in
-the DSP object, the others as pointers that `memoryInfo()` lists,
-`memoryCreate()` allocates and `memoryDestroy()` destroys; the object size
-given to `memoryInfo()` grows with what stays in it; `-mem-th 0` is `-mem`,
-and `-mem-th` without `-mem` changes nothing. Each build runs 6 000 samples
-on memory filled with garbage and must compute exactly the outputs of the
-program compiled without `-mem`.
+and double precision, scalar and `-vec`. The arrays of at most n elements
+must be declared in the DSP object, the others as pointers that
+`memoryInfo()` lists, `memoryCreate()` allocates and `memoryDestroy()`
+destroys; the memory layout of the JSON gives a pointer type to these only;
+the object size given to `memoryInfo()` grows with what stays in it;
+`-mem-th 0` is `-mem`, and `-mem-th` without `-mem` changes nothing. Each
+build runs 6 000 samples on memory filled with garbage and must compute
+exactly the outputs of the program compiled without `-mem`, the runner
+compiled with `-ffp-contract=off`.
 
 ```sh
 python3 tests/compile-tests/memory-threshold.py --faust build/bin/faust

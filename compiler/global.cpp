@@ -730,12 +730,13 @@ void global::reset()
     gVHDLFloatEncoding   = false;
     gFPGAMemory          = 0;
     gFPGAMemoryThreshold = 4;
-    gMemoryManagerThreshold = 0;
     gPrintXMLSwitch      = false;
     gPrintJSONSwitch     = false;
     gPrintDocSwitch      = false;
     gArchFile            = "";
     gExportDSP           = false;
+
+    gMemoryManagerThreshold = 0;  // -mem-th : every array is allocated by the memory manager
 
     gTimeout = 120;  // Time out to abort compiler (in seconds)
 
@@ -1019,10 +1020,11 @@ struct ScopedOptionRow {
 //     -mem-th  the code container and the C++ code container, under -mem ;
 //     -ls   ScalarCompiler and Klass (the loop-split emission), and irmErrorFormApplies
 //           (irmErrorForm.hh), shared, for the error form of the smoothers.
-//   The thresholds of -stage, -temp, -mindelay, -fam-split, -fpga-mem-th and -mem-th are read for their
-//   value, once optionApplies said yes. Two reads remain, which decide nothing : the markings
-//   of the shared compute form (markSettlingCalls, markPairedCalls) follow the flags and only
-//   set properties, the emission follows the matrix ; compileOCPP turns -ls on under -vec.
+//   The thresholds of -stage, -temp, -mindelay, -fam-split, -fpga-mem-th and -mem-th are read
+//   for their value, once optionApplies said yes (memoryManagerThreshold for -mem-th). Two reads
+//   remain, which decide nothing : the markings of the shared compute form (markSettlingCalls,
+//   markPairedCalls) follow the flags and only set properties, the emission follows the matrix ;
+//   compileOCPP turns -ls on under -vec.
 //   tests/compile-tests/scoped-options.py refuses any other read of these flags in the sources.
 //
 // Adding a scoped option : an enumerator in global::ScopedOption, its row here at the same
@@ -1152,6 +1154,11 @@ bool global::optionApplies(ScopedOption option) const
     // 3. what the generator of this backend needs besides
     const Needs needs = (backend == kOcppBackend) ? row.ocppNeeds : row.firNeeds;
     return (needs == nullptr) || needs(*this);
+}
+
+int global::memoryManagerThreshold() const
+{
+    return optionApplies(ScopedOption::kMemThresh) ? gMemoryManagerThreshold : 0;
 }
 
 void global::printCompilationOptions(stringstream& dst, bool backend)
@@ -3103,10 +3110,11 @@ string global::printHelp()
         << tab
         << "-mem        --memory-manager            allocations done using a custom memory manager."
         << endl;
-    sstr << tab
-         << "-mem-th <n> --memory-manager-threshold <n> with -mem, keep the arrays of at most <n> "
-            "elements in the DSP object (default 0: every array is allocated by the memory manager)."
-         << endl;
+    sstr
+        << tab
+        << "-mem-th <n> --memory-manager-threshold <n> with -mem, keep the arrays of at most <n> "
+           "elements in the DSP object (default 0: every array is allocated by the memory manager)."
+        << endl;
     sstr
         << tab
         << "-mem1       --memory-manager1           allocations done using a custom memory manager,"

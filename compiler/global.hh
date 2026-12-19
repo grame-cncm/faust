@@ -260,10 +260,10 @@ struct global {
     bool gDrawPSSwitch;         // -ps option
     bool gDrawSVGSwitch;        // -svg option
     int  gFPGAMemory;           // -fpga-mem option: FPGA block RAM max size
-    int  gMemoryManagerThreshold;  // -mem-th option: under -mem, the arrays of at most this size
-                                   // (in unit of the memory type) stay in the DSP object
     int  gFPGAMemoryThreshold;  // -fpga-mem-threshold option: FPGA array size threshold, used in
                                 // -mem1/-mem2
+    int gMemoryManagerThreshold;  // -mem-th option: under -mem, the arrays of at most this
+                                  // number of elements stay in the DSP object
     bool gPrintXMLSwitch;       // -xml option
     bool gPrintJSONSwitch;      // -json option
     bool gPrintDocSwitch;       // -mdoc option
@@ -916,6 +916,10 @@ struct global {
     // other options its generator needs ; the generators and compile_options both ask it
     // (global.cpp, which documents the answer and its contract)
     bool optionApplies(ScopedOption option) const;
+    // The -mem-th threshold this compilation applies : arrays of at most this number of elements
+    // stay in the DSP object under -mem ; 0 when the option does not apply (every array is then
+    // allocated by the memory manager)
+    int memoryManagerThreshold() const;
 
     void initTypeSizeMap();
 

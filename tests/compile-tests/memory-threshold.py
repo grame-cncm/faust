@@ -8,19 +8,25 @@ in the DSP object as without -mem. The program below has arrays of 2, 4, 128 and
 elements (the states of a low-pass, a short ring, two delay lines : each delays another
 signal, FAUST would share one line among the delays of one signal) and a static table.
 
-1. The code, in single and double precision, for several thresholds : the arrays declared as
-   pointers are exactly those of more than n elements, memoryInfo() lists them (with the DSP
-   object and the static table), memoryCreate() allocates and memoryDestroy() destroys them,
-   and the object size given to memoryInfo() grows with what stays in it. -mem-th 0 is -mem,
-   and -mem-th without -mem changes nothing ; compile_options names -mem-th only under -mem.
+1. The code, in single and double precision, scalar and -vec (whose _perm arrays are small),
+   for several thresholds : the arrays declared as pointers are exactly those of more than n
+   elements, memoryInfo() lists them (with the DSP object and the static table),
+   memoryCreate() allocates and memoryDestroy() destroys them, and the object size given to
+   memoryInfo() grows with what stays in it. The memory layout of the JSON gives a pointer
+   type to these arrays only, and the type of their elements to the arrays kept in the
+   object. -mem-th 0 is -mem, and -mem-th without -mem changes nothing ; compile_options names
+   -mem-th only under -mem.
 2. The values : the program compiled with -mem and each threshold computes exactly the
-   outputs of the program compiled without -mem, over 6 000 samples (longer than the delay
-   lines), its memory taken from a manager that fills it with garbage first ; the manager is
-   asked for the DSP object, the table and its generator, and the arrays left as pointers
-   (the object sizes of memoryInfo() are estimates, the arrays are exact).
+   outputs of the program compiled without -mem (same loop mode), over 6 000 samples (longer
+   than the delay lines), its memory taken from a manager that fills it with garbage first ;
+   the manager is asked for the DSP object, the table and its generator, and the arrays left
+   as pointers (the object sizes of memoryInfo() are estimates, the arrays are exact). The
+   runner is compiled with -ffp-contract=off : the code with pointers and the code with
+   arrays must not be contracted differently.
 """
 
 import argparse
+import json
 from pathlib import Path
 import re
 import subprocess
@@ -118,6 +124,7 @@ int main()
 """
 
 THRESHOLDS = [0, 2, 4, 100, 128, 5000]
+MODES = [[], ["-vec"]]
 
 
 def faust(args, dsp, extra, out):
@@ -148,6 +155,14 @@ def arrays(text):
     return fields, pointers
 
 
+def layout(args, dsp, extra, work):
+    """the memory layout of the JSON : {name: type}"""
+    out = work / "layout.cpp"
+    faust(args, dsp, extra + ["-json"], out)
+    description = json.loads((dsp.parent / (dsp.name + ".json")).read_text())
+    return {item["name"]: item["type"] for item in description["memory_layout"]}
+
+
 def method(text, name):
     start = text.index(name)
     return text[start:text.index("\n\t}", start)]
@@ -159,7 +174,7 @@ def run(args, work, cpp, prec, mem):
     (d / "generated.cpp").write_text(cpp)
     (d / "runner.cpp").write_text(RUNNER)
     fl = "float" if prec == "single" else "double"
-    cmd = [args.cxx, "-O1", "-std=c++17", f"-DFAUSTFLOAT={fl}", "-I", str(args.arch)]
+    cmd = [args.cxx, "-O1", "-ffp-contract=off", "-std=c++17", f"-DFAUSTFLOAT={fl}", "-I", str(args.arch)]
     cmd += ["-DWITH_MEM"] if mem else []
     c = subprocess.run(cmd + [str(d / "runner.cpp"), "-o", str(d / "runner")], capture_output=True, text=True)
     if c.returncode != 0:
@@ -189,22 +204,24 @@ def main():
         work = Path(temp)
         dsp = work / "prog.dsp"
         dsp.write_text(DSP)
-        for prec in ("single", "double"):
-            plain = faust(args, dsp, ["-" + prec], work / "plain.cpp")
+        for prec, mode in [(p, m) for p in ("single", "double") for m in MODES]:
+            opts = ["-" + prec] + mode
+            what = " ".join([prec] + mode)
+            plain = faust(args, dsp, opts, work / "plain.cpp")
             fields, _ = arrays(plain)
             sizes = sorted(set(fields.values()))
             check(sizes[0] <= 4 and sizes[-1] >= 4096,
-                  f"{prec} : arrays of {sizes} elements without -mem (small ones and a delay line)")
-            check(body(faust(args, dsp, ["-" + prec, "-mem-th", "100"], work / "th.cpp")) == body(plain),
-                  f"{prec} : -mem-th without -mem changes nothing")
-            mem = faust(args, dsp, ["-" + prec, "-mem"], work / "mem.cpp")
-            check(body(faust(args, dsp, ["-" + prec, "-mem", "-mem-th", "0"], work / "th0.cpp")) == body(mem),
-                  f"{prec} : -mem-th 0 is -mem")
+                  f"{what} : arrays of {sizes} elements without -mem (small ones and a delay line)")
+            check(body(faust(args, dsp, opts + ["-mem-th", "100"], work / "th.cpp")) == body(plain),
+                  f"{what} : -mem-th without -mem changes nothing")
+            mem = faust(args, dsp, opts + ["-mem"], work / "mem.cpp")
+            check(body(faust(args, dsp, opts + ["-mem", "-mem-th", "0"], work / "th0.cpp")) == body(mem),
+                  f"{what} : -mem-th 0 is -mem")
             reference, _, _ = run(args, work, plain, prec, False)
             sizes_of_obj = []
             for n in THRESHOLDS:
-                case = f"{prec} -mem -mem-th {n}"
-                code = faust(args, dsp, ["-" + prec, "-mem", "-mem-th", str(n)], work / f"th{n}.cpp")
+                case = f"{what} -mem -mem-th {n}"
+                code = faust(args, dsp, opts + ["-mem", "-mem-th", str(n)], work / f"th{n}.cpp")
                 named = re.search(r"Compilation options: [^\n]*", code).group(0)
                 check(("-mem-th" in named) == (n > 0), f"{case} : compile_options names -mem-th exactly when n > 0")
                 kept, pointers = arrays(code)
@@ -220,6 +237,10 @@ def main():
                 check(want_pointers <= listed and not (want_kept & listed) and created == want_pointers
                       and destroyed == want_pointers,
                       f"{case} : memoryInfo, memoryCreate and memoryDestroy handle the pointers only")
+                types = layout(args, dsp, opts + ["-mem", "-mem-th", str(n)], work)
+                check(all(types.get(k, "").endswith("_ptr") == (k in want_pointers) for k in fields),
+                      f"{case} : the JSON memory layout types the pointers only as pointers "
+                      f"{ {k: types.get(k) for k in sorted(fields)} }")
                 obj = int(re.search(r'info\("mydsp", dsp_memory_manager::kObj_ptr, 0, (\d+)', info).group(1))
                 sizes_of_obj.append(obj)
                 values, infos, allocs = run(args, work, code, prec, True)
@@ -234,7 +255,7 @@ def main():
                       f"{case} : the manager is asked for the object, the table, its generator and "
                       f"{len(array_sizes)} arrays")
             check(sizes_of_obj == sorted(sizes_of_obj) and sizes_of_obj[-1] > sizes_of_obj[0],
-                  f"{prec} : the object size grows with the threshold {sizes_of_obj}")
+                  f"{what} : the object size grows with the threshold {sizes_of_obj}")
     if fails:
         print(f"{len(fails)} failures")
         sys.exit(1)

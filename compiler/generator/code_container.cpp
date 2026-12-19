@@ -707,8 +707,7 @@ void CodeContainer::createMemoryLayout()
             VariableSizeCounter struct_size(Address::kStruct);
             if (gGlobal->gMemoryManager == 0) {
                 // Array fields are transformed in pointers (but those kept by -mem-th)
-                ArrayToPointer array_pointer(
-                    gGlobal->optionApplies(global::ScopedOption::kMemThresh) ? gGlobal->gMemoryManagerThreshold : 0);
+                ArrayToPointer array_pointer(gGlobal->memoryManagerThreshold());
                 array_pointer.getCode(fDeclarationInstructions)->accept(&struct_size);
             } else {
                 // Only "iControl/fControl", "iZone/fZone" are rewritten as pointers
@@ -726,9 +725,15 @@ void CodeContainer::createMemoryLayout()
                                  struct_size.fSizeBytes + 8 + 8, read_access, write_access});
         }
 
-        // Arrays and scalars inside the DSP struct
+        // Arrays and scalars inside the DSP struct. Under -mem, an array is a pointer allocated by
+        // the memory manager, unless -mem-th keeps it in the DSP object : it is then described
+        // with the type of its elements, and memoryInfo/memoryCreate/memoryDestroy (which only
+        // handle pointers) leave it out, as the JSON memory layout shows.
+        const int mem_threshold = gGlobal->memoryManagerThreshold();
         for (const auto& it : struct_visitor.getFieldTable()) {
             if (!it.second.fIsControl) {
+                const bool as_pointer = !it.second.fIsScalar &&
+                                        ArrayToPointer::isExternal(it.second.fSize, mem_threshold);
                 /*
                 std::cout << "it.first " << it.first << std::endl;
                 std::cout << "Typed::gTypeString[it.second.fType] " <<
@@ -738,9 +743,8 @@ void CodeContainer::createMemoryLayout()
                 */
                 fMemoryLayout.push_back(MemoryLayoutItem{
                     it.first,
-                    Typed::gTypeString[(it.second.fIsScalar)
-                                           ? it.second.fType
-                                           : Typed::getPtrFromType(it.second.fType)],
+                    Typed::gTypeString[as_pointer ? Typed::getPtrFromType(it.second.fType)
+                                                  : it.second.fType],
                     it.second.fSize, it.second.fSizeBytes, it.second.fRAccessCount,
                     it.second.fWAccessCount});
             }
