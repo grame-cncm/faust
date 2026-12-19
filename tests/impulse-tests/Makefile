@@ -19,7 +19,11 @@ JAVA ?=
 JAVAC ?=
 # No -fwrapv: the generated code wraps its int32 operations itself (the
 # faust_wrap_* helpers), and the suite must see an operation that does not.
-GCCOPTIONS := -O3 -I../../architecture -I/usr/local/include/ap_fixed -Iarchs -pthread -std=c++14
+# -ffp-contract=off : otherwise the C++ compiler fuses a*b+c into one multiply-add where the
+# target has it (by default on arm64, not on a baseline x86-64), and the response depends on
+# the machine and on the shape of the code, scalar or vectorized (tests/TESTING.md, "The
+# arithmetic of the C++ compiler").
+GCCOPTIONS := -O3 -ffp-contract=off -I../../architecture -I/usr/local/include/ap_fixed -Iarchs -pthread -std=c++14
 outdir ?= float
 arch ?= ./archs/impulsearch.cpp
 FAUSTOPTIONS := -lang cpp -double -i -a $(arch)
