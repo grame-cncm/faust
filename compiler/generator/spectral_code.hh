@@ -38,6 +38,23 @@ static const char* const kFaustSpectralCode = R"FAUSTSPECTRAL(
 // frame runs the units of its slot (the table of the schedule) ; each output frame runs the units
 // of its slot, and adds its samples of the next G instants, windowed, to a ring of G samples, read
 // and cleared at each instant. time is (t + 1) modulo L at the instant t.
+// The loops of the butterflies : their pointers do not alias (__restrict), and the loops are
+// vectorized without the runtime checks after which the compilers keep the short loops scalar.
+#ifndef FAUST_SPEC_IVDEP
+#if defined(__clang__)
+#define FAUST_SPEC_IVDEP _Pragma("clang loop vectorize(assume_safety)")
+#define FAUST_SPEC_INLINE inline __attribute__((always_inline))
+#elif defined(__GNUC__)
+#define FAUST_SPEC_IVDEP _Pragma("GCC ivdep")
+#define FAUST_SPEC_INLINE inline __attribute__((always_inline))
+#elif defined(_MSC_VER)
+#define FAUST_SPEC_IVDEP __pragma(loop(ivdep))
+#define FAUST_SPEC_INLINE __forceinline
+#else
+#define FAUST_SPEC_IVDEP
+#define FAUST_SPEC_INLINE inline
+#endif
+#endif
 template <int N, int H, int G, int DP, int D, int RIN, int FOUT, int L, typename T>
 struct FaustSpectral {
     static const int M = N / 2, RR = N / H, S = N / 2 + 1 + 64;
@@ -104,10 +121,12 @@ struct FaustSpectral {
     }
     // the butterflies of a block of 4Q places, k in [k0, k1) : SG is the sign of the exponent
     template <int SG>
-    static void dif4(T* __restrict r0, T* __restrict i0, T* __restrict r1, T* __restrict i1, T* __restrict r2,
-                     T* __restrict i2, T* __restrict r3, T* __restrict i3, const T* __restrict w, int Q, int k0, int k1)
+    static FAUST_SPEC_INLINE void dif4(T* __restrict r0, T* __restrict i0, T* __restrict r1, T* __restrict i1,
+                                      T* __restrict r2, T* __restrict i2, T* __restrict r3, T* __restrict i3,
+                                      const T* __restrict w, int Q, int k0, int k1)
     {
         const T *c1 = w, *s1 = w + Q, *c2 = w + 2 * Q, *s2 = w + 3 * Q, *c3 = w + 4 * Q, *s3 = w + 5 * Q;
+        FAUST_SPEC_IVDEP
         for (int k = k0; k < k1; k++) {
             const T ar = r0[k] + r2[k], ai = i0[k] + i2[k], br = r0[k] - r2[k], bi = i0[k] - i2[k];
             const T cr = r1[k] + r3[k], ci = i1[k] + i3[k], dr = r1[k] - r3[k], di = i1[k] - i3[k];
@@ -124,10 +143,12 @@ struct FaustSpectral {
         }
     }
     template <int SG>
-    static void dit4(T* __restrict r0, T* __restrict i0, T* __restrict r1, T* __restrict i1, T* __restrict r2,
-                     T* __restrict i2, T* __restrict r3, T* __restrict i3, const T* __restrict w, int Q, int k0, int k1)
+    static FAUST_SPEC_INLINE void dit4(T* __restrict r0, T* __restrict i0, T* __restrict r1, T* __restrict i1,
+                                      T* __restrict r2, T* __restrict i2, T* __restrict r3, T* __restrict i3,
+                                      const T* __restrict w, int Q, int k0, int k1)
     {
         const T *c1 = w, *s1 = w + Q, *c2 = w + 2 * Q, *s2 = w + 3 * Q, *c3 = w + 4 * Q, *s3 = w + 5 * Q;
+        FAUST_SPEC_IVDEP
         for (int k = k0; k < k1; k++) {
             const T x1r = r1[k] * c2[k] - SG * (i1[k] * s2[k]), x1i = i1[k] * c2[k] + SG * (r1[k] * s2[k]);
             const T x2r = r2[k] * c1[k] - SG * (i2[k] * s1[k]), x2i = i2[k] * c1[k] + SG * (r2[k] * s1[k]);
@@ -144,6 +165,82 @@ struct FaustSpectral {
             i3[k] = bi - SG * dr;
         }
     }
+    // the whole blocks [b0, b1) of a stage of small Q, known here : the loop over k has a known
+    // length, the compiler unrolls it, and the same butterflies run on the same values
+    template <int SG, int QC>
+    static void dif4n(T* __restrict R, T* __restrict I, const T* __restrict w, int b0, int b1)
+    {
+        for (int b = b0; b < b1; b++) {
+            T *r = R + b * 4 * QC, *i = I + b * 4 * QC;
+            dif4<SG>(r, i, r + QC, i + QC, r + 2 * QC, i + 2 * QC, r + 3 * QC, i + 3 * QC, w, QC, 0, QC);
+        }
+    }
+    template <int SG, int QC>
+    static void dit4n(T* __restrict R, T* __restrict I, const T* __restrict w, int b0, int b1)
+    {
+        for (int b = b0; b < b1; b++) {
+            T *r = R + b * 4 * QC, *i = I + b * 4 * QC;
+            dit4<SG>(r, i, r + QC, i + QC, r + 2 * QC, i + 2 * QC, r + 3 * QC, i + 3 * QC, w, QC, 0, QC);
+        }
+    }
+#if defined(__GNUC__)
+    // Q = 2 : each quarter of a block is one vector of 2 lanes, the lanes are the two k
+    typedef T V2 __attribute__((vector_size(2 * sizeof(T))));
+    static inline V2 ld2(const T* p)
+    {
+        V2 v;
+        __builtin_memcpy(&v, p, sizeof(V2));
+        return v;
+    }
+    static inline void st2(T* p, V2 v) { __builtin_memcpy(p, &v, sizeof(V2)); }
+    template <int SG>
+    static void dif4v2(T* __restrict R, T* __restrict I, const T* __restrict w, int b0, int b1)
+    {
+        const V2 c1 = ld2(w), s1 = ld2(w + 2), c2 = ld2(w + 4), s2 = ld2(w + 6), c3 = ld2(w + 8), s3 = ld2(w + 10);
+        const T  sg = T(SG);
+        for (int b = b0; b < b1; b++) {
+            T *      r = R + 8 * b, *i = I + 8 * b;
+            const V2 r0 = ld2(r), r1 = ld2(r + 2), r2 = ld2(r + 4), r3 = ld2(r + 6);
+            const V2 i0 = ld2(i), i1 = ld2(i + 2), i2 = ld2(i + 4), i3 = ld2(i + 6);
+            const V2 ar = r0 + r2, ai = i0 + i2, br = r0 - r2, bi = i0 - i2;
+            const V2 cr = r1 + r3, ci = i1 + i3, dr = r1 - r3, di = i1 - i3;
+            const V2 y1r = ar - cr, y1i = ai - ci, y2r = br - sg * di, y2i = bi + sg * dr, y3r = br + sg * di,
+                     y3i = bi - sg * dr;
+            st2(r, ar + cr);
+            st2(i, ai + ci);
+            st2(r + 2, y1r * c2 - sg * (y1i * s2));
+            st2(i + 2, y1i * c2 + sg * (y1r * s2));
+            st2(r + 4, y2r * c1 - sg * (y2i * s1));
+            st2(i + 4, y2i * c1 + sg * (y2r * s1));
+            st2(r + 6, y3r * c3 - sg * (y3i * s3));
+            st2(i + 6, y3i * c3 + sg * (y3r * s3));
+        }
+    }
+    template <int SG>
+    static void dit4v2(T* __restrict R, T* __restrict I, const T* __restrict w, int b0, int b1)
+    {
+        const V2 c1 = ld2(w), s1 = ld2(w + 2), c2 = ld2(w + 4), s2 = ld2(w + 6), c3 = ld2(w + 8), s3 = ld2(w + 10);
+        const T  sg = T(SG);
+        for (int b = b0; b < b1; b++) {
+            T *      r = R + 8 * b, *i = I + 8 * b;
+            const V2 r0 = ld2(r), r1 = ld2(r + 2), r2 = ld2(r + 4), r3 = ld2(r + 6);
+            const V2 i0 = ld2(i), i1 = ld2(i + 2), i2 = ld2(i + 4), i3 = ld2(i + 6);
+            const V2 x1r = r1 * c2 - sg * (i1 * s2), x1i = i1 * c2 + sg * (r1 * s2);
+            const V2 x2r = r2 * c1 - sg * (i2 * s1), x2i = i2 * c1 + sg * (r2 * s1);
+            const V2 x3r = r3 * c3 - sg * (i3 * s3), x3i = i3 * c3 + sg * (r3 * s3);
+            const V2 ar = r0 + x1r, ai = i0 + x1i, br = r0 - x1r, bi = i0 - x1i;
+            const V2 cr = x2r + x3r, ci = x2i + x3i, dr = x2r - x3r, di = x2i - x3i;
+            st2(r, ar + cr);
+            st2(i, ai + ci);
+            st2(r + 4, ar - cr);
+            st2(i + 4, ai - ci);
+            st2(r + 2, br - sg * di);
+            st2(i + 2, bi + sg * dr);
+            st2(r + 6, br + sg * di);
+            st2(i + 6, bi - sg * dr);
+        }
+    }
+#endif
     // the blocks [b0, b1) of 4 places (Q = 1) : no twiddle
     template <int SG>
     static void dif4q1(T* __restrict R, T* __restrict I, int b0, int b1)
@@ -206,6 +303,53 @@ struct FaustSpectral {
         R[p]        = er - oi;
         I[p]        = ei + orr;
     }
+    // the separation and the merge of the places p0 + j, going up, and q0 - j, going down, in the
+    // two halves of an octave : the halves do not alias, and the loop is vectorized ; the same
+    // operations as split1 and merge1
+    static void splitOct(T* __restrict rp, T* __restrict ip, T* __restrict rq, T* __restrict iq, const T* __restrict cp,
+                         const T* __restrict sp, const T* __restrict cq, const T* __restrict sq, int n)
+    {
+        FAUST_SPEC_IVDEP
+        for (int j = 0; j < n; j++) {
+            const T zr = rp[j], zi = ip[j], yr = rq[-j], yi = iq[-j];
+            {
+                const T myi = -yi;
+                const T er = T(0.5) * (zr + yr), ei = T(0.5) * (zi + myi);
+                const T orr = T(0.5) * (zi - myi), oi = T(-0.5) * (zr - yr);
+                rp[j]       = er + (orr * cp[j] + oi * sp[j]);
+                ip[j]       = ei + (oi * cp[j] - orr * sp[j]);
+            }
+            {
+                const T mzi = -zi;
+                const T er = T(0.5) * (yr + zr), ei = T(0.5) * (yi + mzi);
+                const T orr = T(0.5) * (yi - mzi), oi = T(-0.5) * (yr - zr);
+                rq[-j]      = er + (orr * cq[-j] + oi * sq[-j]);
+                iq[-j]      = ei + (oi * cq[-j] - orr * sq[-j]);
+            }
+        }
+    }
+    static void mergeOct(T* __restrict rp, T* __restrict ip, T* __restrict rq, T* __restrict iq, const T* __restrict cp,
+                         const T* __restrict sp, const T* __restrict cq, const T* __restrict sq, int n)
+    {
+        FAUST_SPEC_IVDEP
+        for (int j = 0; j < n; j++) {
+            const T ar = rp[j], ai = ip[j], br = rq[-j], bi = iq[-j];
+            {
+                const T mbi = -bi;
+                const T er = ar + br, ei = ai + mbi, dr = ar - br, di = ai - mbi;
+                const T orr = dr * cp[j] - di * sp[j], oi = di * cp[j] + dr * sp[j];
+                rp[j]       = er - oi;
+                ip[j]       = ei + orr;
+            }
+            {
+                const T mai = -ai;
+                const T er = br + ar, ei = bi + mai, dr = br - ar, di = bi - mai;
+                const T orr = dr * cq[-j] - di * sq[-j], oi = di * cq[-j] + dr * sq[-j];
+                rq[-j]      = er - oi;
+                iq[-j]      = ei + orr;
+            }
+        }
+    }
     // the pairs u in [u0, u1) of the separation (of the merge) : u = 0, the places 0 and M ; u = 1,
     // the place 1 ; then the mirror places p and q of each octave [2^j, 2^(j+1)), p in its first half
     static void octave(int u, int& e, int& o, int& c, int u1)
@@ -234,12 +378,9 @@ struct FaustSpectral {
             }
             int e, o, c;
             octave(u, e, o, c, u1);
-            for (; u < e; u++) {
-                const int p = u + o, q = c - p;
-                const T   zr = R[p], zi = I[p], yr = R[q], yi = I[q];
-                split1(zr, zi, yr, yi, p, R, I);
-                split1(yr, yi, zr, zi, q, R, I);
-            }
+            const int p0 = u + o, q0 = c - p0;
+            splitOct(R + p0, I + p0, R + q0, I + q0, wc + p0, ws + p0, wc + q0, ws + q0, e - u);
+            u = e;
         }
     }
     void merge(T* __restrict R, T* __restrict I, int u0, int u1) const
@@ -258,12 +399,9 @@ struct FaustSpectral {
             }
             int e, o, c;
             octave(u, e, o, c, u1);
-            for (; u < e; u++) {
-                const int p = u + o, q = c - p;
-                const T   ar = R[p], ai = I[p], br = R[q], bi = I[q];
-                merge1(ar, ai, br, bi, p, R, I);
-                merge1(br, bi, ar, ai, q, R, I);
-            }
+            const int p0 = u + o, q0 = c - p0;
+            mergeOct(R + p0, I + p0, R + q0, I + q0, wc + p0, ws + p0, wc + q0, ws + q0, e - u);
+            u = e;
         }
     }
     // one rectangle of a stage : the blocks [b0, b1), k in [k0, k1) in each (the pairs [k0, k1) of
@@ -273,12 +411,36 @@ struct FaustSpectral {
         const int Q = sQ[s];
         switch (sKind[s]) {
             case FWD4:
+                if (k0 == 0 && k1 == Q && Q <= 16) {
+                    switch (Q) {
+#if defined(__GNUC__)
+                        case 2: dif4v2<-1>(R, I, &tw[12], b0, b1); return;
+#else
+                        case 2: dif4n<-1, 2>(R, I, &tw[12], b0, b1); return;
+#endif
+                        case 4: dif4n<-1, 4>(R, I, &tw[24], b0, b1); return;
+                        case 8: dif4n<-1, 8>(R, I, &tw[48], b0, b1); return;
+                        case 16: dif4n<-1, 16>(R, I, &tw[96], b0, b1); return;
+                    }
+                }
                 for (int b = b0; b < b1; b++) {
                     T *r = R + b * 4 * Q, *i = I + b * 4 * Q;
                     dif4<-1>(r, i, r + Q, i + Q, r + 2 * Q, i + 2 * Q, r + 3 * Q, i + 3 * Q, &tw[6 * Q], Q, k0, k1);
                 }
                 break;
             case INV4:
+                if (k0 == 0 && k1 == Q && Q <= 16) {
+                    switch (Q) {
+#if defined(__GNUC__)
+                        case 2: dit4v2<+1>(R, I, &tw[12], b0, b1); return;
+#else
+                        case 2: dit4n<+1, 2>(R, I, &tw[12], b0, b1); return;
+#endif
+                        case 4: dit4n<+1, 4>(R, I, &tw[24], b0, b1); return;
+                        case 8: dit4n<+1, 8>(R, I, &tw[48], b0, b1); return;
+                        case 16: dit4n<+1, 16>(R, I, &tw[96], b0, b1); return;
+                    }
+                }
                 for (int b = b0; b < b1; b++) {
                     T *r = R + b * 4 * Q, *i = I + b * 4 * Q;
                     dit4<+1>(r, i, r + Q, i + Q, r + 2 * Q, i + 2 * Q, r + 3 * Q, i + 3 * Q, &tw[6 * Q], Q, k0, k1);
