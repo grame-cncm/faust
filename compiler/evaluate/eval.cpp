@@ -79,6 +79,7 @@ static Tree evalPatternList(Tree patterns, Tree env);
 static Tree evalPattern(Tree pattern, Tree env);
 
 static Tree patternSimplification(Tree pattern);
+static bool holdsRules(Tree box);
 static bool isBoxNumeric(Tree in, Tree& out);
 
 static Tree vec2list(const vector<Tree>& v);
@@ -854,6 +855,25 @@ static bool getNumericProperty(Tree t, Tree& num)
     return getProperty(t, gGlobal->NUMERICPROPERTY, num);
 }
 
+/**
+ * True when an evaluated box is a function written by rules that still waits
+ * for its arguments, or a list (a parallel composition) that holds one.
+ *
+ * @param box an evaluated box
+ * @return true when a pattern matcher is the box, or one of its elements
+ */
+static bool holdsRules(Tree box)
+{
+    Tree a, b;
+    while (isBoxPar(box, a, b)) {
+        if (holdsRules(a)) {
+            return true;
+        }
+        box = b;
+    }
+    return isBoxPatternMatcher(box);
+}
+
 static bool isBoxNumeric(Tree in, Tree& out)
 {
     int    numInputs, numOutputs;
@@ -865,6 +885,17 @@ static bool isBoxNumeric(Tree in, Tree& out)
         out = in;
         return true;
     } else if (isClosure(in, abstr, genv, vis, lenv) && isBoxAbstr(abstr, var, body)) {
+        return false;
+    } else if (!gGlobal->gSymbolicBoxProperty->get(in, v) && holdsRules(in)) {
+        // Rules that wait for their arguments are a function, like the
+        // abstraction above, and so is a list that holds them: each adds an
+        // input, the box is not a number. a2sb must not be tried on them: it
+        // applies the rules to a slot, which no rule on a number matches
+        // ("pattern matching failed") and on which recursive rules never end
+        // ("stack overflow in eval"), whereas the function is meant to be
+        // applied later, to its real arguments. A box that a2sb has already
+        // transformed needs no such test, its rules accepted a slot: a list
+        // is read once.
         return false;
     } else {
         v = a2sb(in);

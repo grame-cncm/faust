@@ -19,6 +19,7 @@ FAUST=<binary>` runs those that need only faust and a C/C++ compiler
 `family-writable`, `filter-gain`, `hoist-negation`, `llvm-foreign-functions`,
 `mapp-remainders`, `multiplicative-algebra`, `phase-decisions`,
 `infinite-coefficients`, `integer-pow`, `defined-integer-operations`, `power-nature`,
+`rules-as-argument`,
 `svg-inner-process`, `svg-root-name`, `trig-special-angles`) ;
 `make check-scripts-all` runs every one, the others needing Java, Julia,
 Cargo, Node, the Xilinx `ap_fixed.h` header or the static libfaust of the build
@@ -580,6 +581,25 @@ program; a symbol the letrec does not define is an `undefined symbol` error.
 
 ```sh
 python3 tests/compile-tests/empty-letrec.py --faust build/bin/faust
+```
+
+### A function written by rules passed as an argument
+
+`rules-as-argument.py` gives a function written by rules on numbers
+(`D(0, j) = 1; D(1, j) = 2;`) to a function of one definition, to a rule on a
+number followed by a variable, in a list and through an environment; one of
+them is recursive. Before binding an argument, and before a rule on a number,
+the evaluator asks whether the argument is a number, and answered through the
+symbolic box of the rules, built by applying them to a slot: no rule on a number
+matches a slot (`pattern matching failed`), and recursive rules never end on one
+(`stack overflow in eval`). Rules that wait for their arguments are not a
+number, nor is a list that holds them. The script also checks what already
+compiled (rules with a variable everywhere, a lambda, a receiver written by
+rules, rules applied by `:` in a numeric argument), and that rules on numbers
+left unapplied in the diagram are still refused.
+
+```sh
+python3 tests/compile-tests/rules-as-argument.py --faust build/bin/faust
 ```
 
 ### Foreign functions of the LLVM backend
