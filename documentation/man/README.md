@@ -1,4 +1,4 @@
-% man(1) Version 2.97.0 (14-December-2026) | Faust man page
+% man(1) Version 2.97.0 (19-December-2026) | Faust man page
 
 NAME
 ====
@@ -105,6 +105,8 @@ Code generation options:
   **-dlt** \<n>    **--delay-line-threshold** \<n>  use a mask-based ring buffer delays up to max delay \<n> and a select based ring buffers above (default INT_MAX samples).
 
   **-mem**        **--memory-manager**            allocations done using a custom memory manager.
+
+  **-mem**-th \<n> **--memory-manager-threshold** \<n> with -mem, keep the arrays of at most \<n> elements in the DSP object (default 0: every array is allocated by the memory manager).
 
   **-mem1**       **--memory-manager1**           allocations done using a custom memory manager, using the iControl/fControl and iZone/fZone model.
 
