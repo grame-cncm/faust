@@ -40,6 +40,9 @@ With --stagger, the instance k first runs k h / K instants (rounded down to a bl
 run : the ends of the frames of the K instances spread over the hop. Without it, the K instances
 run in phase, and their peaks fall in the same block.
 
+With --trace DIR, the run at the K of the table also writes the time of each counted block, in us, one
+per line, in the order of the blocks : the raw series behind the median, the percentile and the maximum.
+
 With --fixed-k K, there is no search : each form runs K instances once, and the table says whether it
 holds, with the times of its callbacks over the period. With K = 1 and growing --sizes, it gives the
 largest spectral process that each form holds in real time.
@@ -103,6 +106,15 @@ static inline void ftz_here() {
 #endif
 }
 static double now_ns() { timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e9 + t.tv_nsec; }
+// SPECTRAL_TRACE=path : the time of each counted block, in us, in the order of the blocks
+static void dump_trace(const std::vector<float>& t) {
+    const char* p = getenv("SPECTRAL_TRACE");
+    if (!p) return;
+    FILE* f = fopen(p, "w");
+    if (!f) { fprintf(stderr, "cannot write %s\n", p); exit(12); }
+    for (float x : t) fprintf(f, "%.3f\n", x);
+    fclose(f);
+}
 static double input_sample(long n) {
     unsigned long s = (unsigned long)n * 2654435761UL + 12345UL;
     s ^= s >> 13; s *= 0x5bd1e995UL; s ^= s >> 15;
@@ -318,6 +330,7 @@ static int coreaudio(char** argv, std::vector<std::vector<double>>& in, long L)
     std::vector<float> t(h.times.begin(), h.times.begin() + n);
     long over = 0;
     for (float x : t) over += x > period;
+    dump_trace(t);
     std::sort(t.begin(), t.end());
     auto pc = [&](double p) { return t.empty() ? 0.0 : (double)t[std::min(t.size() - 1, (size_t)(p * t.size()))]; };
     printf("%ld %ld %ld %ld %.2f %.2f %.2f %.2f\n", n, over, misses, h.overloads.load(), pc(0.5), pc(0.999), t.empty() ? 0.0 : (double)t.back(), period);
@@ -406,6 +419,7 @@ int main(int argc, char** argv) {
     MISSES
     if (THREADED) worker.finish();
     std::vector<float> t(times.begin() + warm, times.end());
+    dump_trace(t);
     std::sort(t.begin(), t.end());
     auto pc = [&](double p) { return t.empty() ? 0.0 : (double)t[std::min(t.size() - 1, (size_t)(p * t.size()))]; };
     printf("%ld %ld %ld %ld %.2f %.2f %.2f %.2f\n", nb, over, misses, late, pc(0.5), pc(0.999), t.empty() ? 0.0 : (double)t.back(), period / 1000.0);
@@ -450,11 +464,11 @@ def source(form, N, R, d, nin, cs, pbody, state, C):
             .replace("SIZE", str(N)).replace("HOP", str(H)).replace("DELAY", str(d)).replace("RINGS", str(rings)))
 
 
-def run(cwd, form, args, cpus):
+def run(cwd, form, args, cpus, env=None):
     cmd = [f"./{form}", *map(str, args)]
     if cpus:
         cmd = ["taskset", "-c", cpus, *cmd]
-    r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
+    r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, env=env)
     if r.returncode != 0:
         raise SystemExit(f"{cwd / form} {' '.join(map(str, args))} fails ({r.returncode}) : {r.stderr[:500]}")
     return r.stdout
@@ -483,6 +497,9 @@ def main():
     ap.add_argument("--max", type=int, default=4096, help="the largest K tried")
     ap.add_argument("--fixed-k", type=int, default=0,
                     help="no search : each form runs K instances once ; the table says whether it holds (e.g. 1, with growing --sizes)")
+    ap.add_argument("--trace", type=Path, default=None,
+                    help="a directory : the run at the K of the table writes the time of each block, in us, one per line, in"
+                         " <process>-N<N>-R<R>-d<d>-B<block>-K<K>-<form>.txt")
     ap.add_argument("--work", type=Path, required=True)
     args = ap.parse_args()
     if args.host == "paced" and platform.system() != "Linux":
@@ -560,14 +577,19 @@ def main():
                     # at least four hops per run, so that a large N has frames ending in it
                     seconds = max(args.seconds, 4 * (N // R) / args.rate)
 
-                    def trial(form, K):
+                    def trial(form, K, trace=None):
                         exe = "thread" if form.startswith("thread") else form
+                        tenv = None
+                        if trace is not None:
+                            tenv = dict(os.environ)
+                            tenv["SPECTRAL_TRACE"] = str(trace / f"{name.replace(' ', '-')}-N{N}-R{R}-d{d}-B{args.block}-K{K}-{form}.txt")
                         if args.host == "paced":
                             wcpu = args.cpu if form == "thread-same" else args.other_cpu
-                            out = run(cwd, exe, ["pace", K, seconds, args.block, args.rate, wcpu, int(args.stagger), int(args.spin)], args.cpu).split()
+                            out = run(cwd, exe, ["pace", K, seconds, args.block, args.rate, wcpu, int(args.stagger), int(args.spin)], args.cpu,
+                                      tenv).split()
                             return int(out[1]) == 0 and int(out[2]) == 0, out
                         # coreaudio : no callback over its period, no late frame, no overload seen by the device
-                        out = run(cwd, exe, ["coreaudio", K, seconds, args.block, int(args.stagger)], "").split()
+                        out = run(cwd, exe, ["coreaudio", K, seconds, args.block, int(args.stagger)], "", tenv).split()
                         return int(out[1]) == 0 and int(out[2]) == 0 and int(out[3]) == 0, out
 
                     kmax, stats = {}, {}
@@ -584,8 +606,10 @@ def main():
                                 hi = mid
                         kmax[form] = lo
                     k0 = args.fixed_k or max(1, kmax.get("spread", 1))
+                    if args.trace is not None:
+                        args.trace.mkdir(parents=True, exist_ok=True)
                     for form in forms:
-                        ok, out = trial(form, k0)
+                        ok, out = trial(form, k0, args.trace)
                         if args.fixed_k:
                             kmax[form] = "yes" if ok else "no"
                         period = float(out[7])
