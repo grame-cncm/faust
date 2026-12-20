@@ -106,7 +106,15 @@ make -C tests/llvm-tests check-foreign-math FAUST="$(pwd)/build/bin/faust"
   A program compiled in `-single` calls `isnanf` and `isinff`, which the C
   library of macOS does not export: libfaust gives these functions to the JIT
   itself. They stay calls, which LLVM cannot fold on such values.
-- The same through `writeDSPFactoryToMachine` and `readDSPFactoryFromMachine`.
+- The Bessel functions `j0`, `j1`, `jn`, `y0`, `y1` and `yn`, declared on the
+  real type of the program as `maths.lib` does, in `-single` and `-double`:
+  each output must be the C function of the input, computed in double and
+  rounded. They exist in double only (the C library of macOS has no `j0f`):
+  in `-single` the generated code converts the arguments to double and the
+  result back, as C does. Without it, `j0` read a float where it expects a
+  double.
+- The same through `writeDSPFactoryToMachine` and `readDSPFactoryFromMachine`,
+  for `isnan` and for `jn`.
 - A foreign function registered with `registerForeignFunction` that the process
   does not define: the factory is refused with an error naming the symbol.
   Since LLVM 11, MCJIT does not stop on such a symbol; without the check the

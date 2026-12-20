@@ -28,6 +28,7 @@
 
 #include <list>
 #include <map>
+#include <set>
 #include <string>
 
 #include "Text.hh"
@@ -324,6 +325,15 @@ class LLVMInstVisitor : public InstVisitor, public LLVMTypeHelper {
 
     std::list<std::string> fMathLibTable;  // All standard math functions
 
+    // The Bessel functions of <math.h> exist in double only: POSIX has no j0f, and the C
+    // library of macOS none of j0f, j1f, jnf, y0f, y1f, ynf. A program in -single declares
+    // them on floats (float j0(float)); the C and C++ compilers convert the arguments to double
+    // and the result back, and so does this code: the function is declared on doubles and each
+    // call converts. Without it, j0 would read a float where it expects a double.
+    std::set<std::string> fDoubleOnlyMathTable = {"j0", "j1", "jn", "y0", "y1", "yn"};
+    // The functions of fDoubleOnlyMathTable declared on doubles in place of floats
+    std::set<std::string> fWidenedFunctions;
+
 #if LLVM_VERSION_MAJOR >= 8
     std::map<std::string, llvm::Intrinsic::ID> fUnaryIntrinsicTable;   // LLVM unary intrinsic
     std::map<std::string, llvm::Intrinsic::ID> fBinaryIntrinsicTable;  // LLVM binary intrinsic
@@ -556,13 +566,24 @@ class LLVMInstVisitor : public InstVisitor, public LLVMTypeHelper {
                 goto end;
             }
 
+            // A function of <math.h> that exists in double only is declared on doubles
+            bool widen =
+                (inst->fCode->fCode.size() == 0) && (fDoubleOnlyMathTable.count(inst->fName) > 0);
+            auto fun_type_of = [&](Typed::VarType type) {
+                if (widen && type == Typed::kFloat) {
+                    fWidenedFunctions.insert(inst->fName);
+                    return fTypeMap[Typed::kDouble];
+                }
+                return fTypeMap[type];
+            };
+
             // Return type
-            LLVMType return_type = fTypeMap[inst->getResType()];
+            LLVMType return_type = fun_type_of(inst->getResType());
 
             // Prepare vector of LLVM types for args
             LLVMVecTypes fun_args_type;
             for (const auto& it : inst->fType->fArgsTypes) {
-                LLVMType type = fTypeMap[it->getType()];
+                LLVMType type = fun_type_of(it->getType());
                 fun_args_type.push_back(type);
                 // Keep [name, [type, type_pointee]]
                 fVarTypes[it->getName()] = std::make_pair(type, getPtrTy(type, it->getType()));
@@ -1043,11 +1064,25 @@ class LLVMInstVisitor : public InstVisitor, public LLVMTypeHelper {
             LLVMFun function = fModule->getFunction(gGlobal->getMathFunction(inst->fName));
             faustassert(function);
 
+            // A function declared on doubles in place of floats: the float arguments are
+            // converted to double, and the result back to float
+            bool widened = fWidenedFunctions.count(inst->fName) > 0;
+            if (widened) {
+                for (auto& arg : fun_args) {
+                    if (arg->getType()->isFloatTy()) {
+                        arg = fBuilder->CreateFPExt(arg, fTypeMap[Typed::kDouble]);
+                    }
+                }
+            }
+
             // Result is function call
             llvm::CallInst* call_inst = CreateFuncall(function, fun_args);
             AddAttributeAtIndex(call_inst, llvm::AttributeList::FunctionIndex,
                                 llvm::Attribute::Builtin);
             fCurValue = call_inst;
+            if (widened && call_inst->getType()->isDoubleTy()) {
+                fCurValue = fBuilder->CreateFPTrunc(call_inst, fTypeMap[Typed::kFloat]);
+            }
         }
     }
 

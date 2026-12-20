@@ -78,7 +78,7 @@ help:
 	@echo "  check-opt-cache - test JIT optimization levels and factory cache identity"
 	@echo "  check-json-init - test the widget values of the JIT, its JSON and FAUST_LLVM_RELOAD"
 	@echo "  check-parse-double - test the number parser of the JSON decoder"
-	@echo "  check-foreign-math - test isnan and isinf in the JIT, and a foreign function it cannot link"
+	@echo "  check-foreign-math - test isnan, isinf and the Bessel functions in the JIT, and a foreign function it cannot link"
 	@echo "  help         - Display this help message"
 
 # Use the library and compiler from the same build explicitly in regression gates.

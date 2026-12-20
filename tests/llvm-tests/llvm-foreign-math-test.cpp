@@ -19,12 +19,17 @@
  ************************************************************************
  ************************************************************************/
 
-// Check the foreign functions isnan and isinf in the LLVM JIT, and a foreign function the JIT
-// cannot link. isnanf and isinff, the names a program compiled in -single calls, are not
-// symbols of the C library of macOS : a call left unresolved went to address 0. The NaN and
-// infinities come from instructions that carry the fast-math flags of the generated code,
-// which let LLVM fold a test it could see. Each case is printed before it runs, so that a
-// crash names it.
+// Check the foreign functions isnan and isinf in the LLVM JIT, the Bessel functions of
+// <math.h>, and a foreign function the JIT cannot link. isnanf and isinff, the names a program
+// compiled in -single calls, are not symbols of the C library of macOS : a call left unresolved
+// went to address 0. The NaN and infinities come from instructions that carry the fast-math
+// flags of the generated code, which let LLVM fold a test it could see. Each case is printed
+// before it runs, so that a crash names it.
+//
+// The Bessel functions exist in double only (no j0f on macOS), while maths.lib declares them on
+// the real type of the program: in -single the generated code converts the arguments to double
+// and the result back, as C does.
+#include <cmath>
 #include <cstdio>
 #include <iostream>
 #include <stdexcept>
@@ -62,6 +67,27 @@ static const Case kCases[] = {
 
 static const int kFrames = 16;
 
+// The Bessel functions as maths.lib declares them, and the C function of each
+struct BesselCase {
+    const char* fName;
+    bool        fOrder;  // jn and yn take the order 2 first
+    double (*fFun)(double);
+};
+
+static double jn2(double x)
+{
+    return jn(2, x);
+}
+static double yn2(double x)
+{
+    return yn(2, x);
+}
+
+static const BesselCase kBesselCases[] = {
+    {"j0", false, j0}, {"j1", false, j1}, {"jn", true, jn2},
+    {"y0", false, y0}, {"y1", false, y1}, {"yn", true, yn2},
+};
+
 // Renders kFrames frames of a zero input; every frame must be 'expected'
 template <typename REAL>
 static void checkRender(llvm_dsp_factory* factory, int expected, const std::string& label)
@@ -90,6 +116,53 @@ static llvm_dsp_factory* makeFactory(const std::string& process, const char* pre
                                                            error, -1);
     require(factory != nullptr, process + " " + precision + ": " + error);
     return factory;
+}
+
+// Renders kFrames frames of positive inputs: every frame must be the C function of the input,
+// computed in double and rounded to REAL
+template <typename REAL>
+static void checkBesselRender(llvm_dsp_factory* factory, const BesselCase& c,
+                              const std::string& label)
+{
+    dsp* d = factory->createDSPInstance();
+    require(d != nullptr, label + ": no instance");
+    d->init(48000);
+    std::vector<REAL> in(kFrames), out(kFrames, REAL(0));
+    for (int i = 0; i < kFrames; i++) {
+        in[i] = REAL(0.25 + 0.7 * i);
+    }
+    REAL* ins[]  = {in.data()};
+    REAL* outs[] = {out.data()};
+    d->compute(kFrames, reinterpret_cast<FAUSTFLOAT**>(ins), reinterpret_cast<FAUSTFLOAT**>(outs));
+    delete d;
+    for (int i = 0; i < kFrames; i++) {
+        REAL expected = REAL(c.fFun(double(in[i])));
+        require(out[i] == expected, label + ": frame " + std::to_string(i) + " is " +
+                                        std::to_string(double(out[i])) + ", not " +
+                                        std::to_string(double(expected)));
+    }
+}
+
+static std::string besselProcess(const BesselCase& c)
+{
+    std::string fun = std::string("ffunction(float ") + c.fName +
+                      (c.fOrder ? "(int, float)" : "(float)") + ", <math.h>, \"\")";
+    return c.fOrder ? "2, _ : " + fun : "_ : " + fun;
+}
+
+static void checkBesselCase(const BesselCase& c, const char* precision)
+{
+    std::string process = besselProcess(c);
+    std::string label   = std::string(c.fName) + " " + precision;
+    std::cout << "     " << label << std::endl;
+    llvm_dsp_factory* factory = makeFactory(process, precision);
+    if (std::string(precision) == "-double") {
+        checkBesselRender<double>(factory, c, label);
+    } else {
+        checkBesselRender<float>(factory, c, label);
+    }
+    deleteDSPFactory(factory);
+    std::cout << "PASS " << label << "\n";
 }
 
 static void checkCase(const Case& c, const char* precision)
@@ -122,6 +195,18 @@ static void checkThroughMachineCode()
     checkRender<float>(reloaded, 1, "machine code");
     deleteDSPFactory(reloaded);
     std::cout << "PASS machine code " << process << "\n";
+
+    const BesselCase& bessel = kBesselCases[2];  // jn
+    std::cout << "     machine code " << bessel.fName << " -single" << std::endl;
+    factory = makeFactory(besselProcess(bessel), "-single");
+    machine = writeDSPFactoryToMachine(factory, "");
+    deleteDSPFactory(factory);
+    require(!machine.empty(), "No machine code");
+    reloaded = readDSPFactoryFromMachine(machine, "", error);
+    require(reloaded != nullptr, std::string("Machine code not read back: ") + error);
+    checkBesselRender<float>(reloaded, bessel, "machine code jn");
+    deleteDSPFactory(reloaded);
+    std::cout << "PASS machine code " << bessel.fName << " -single\n";
 }
 
 // A host function registered as foreign, which the process does not define: the factory is
@@ -151,6 +236,9 @@ int main()
         for (const char* precision : {"-single", "-double"}) {
             for (const Case& c : kCases) {
                 checkCase(c, precision);
+            }
+            for (const BesselCase& c : kBesselCases) {
+                checkBesselCase(c, precision);
             }
         }
         checkThroughMachineCode();
