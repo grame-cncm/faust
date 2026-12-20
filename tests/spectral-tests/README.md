@@ -272,3 +272,26 @@ make -C tests/spectral-tests check-construct check-construct-plant check-schedul
 python3 tests/spectral-tests/spectral-processes.py --work <dir> --cxxflags "-O3 -march=native -ffp-contract=fast -fno-math-errno" --cpus 2
 python3 tests/spectral-tests/spectral-comeasure.py --work <dir> --cxx g++ --cxxflags "-O3 -march=native -ffp-contract=fast -fno-math-errno" --cpus 2
 ```
+
+## The parts of the cost
+
+`spectral-decompose.py` compiles the spread form, the one-block form and the
+FFTW reference of one process into one binary, and measures each whole and
+with one part of its work switched off at run time (the units of one stage,
+the loop of P, the windowed copies into the frames, the overlap-add): the cost
+of a part is the difference with the whole, in the same session. It then runs
+each stage of the one-block table alone, hot, against FFTW r2c and c2r.
+`--paced` sleeps between blocks, as under an audio driver. The spread form is
+checked bit for bit against the one-block form before any measure.
+
+`spectral-variants.py` measures several generated codes of the same program
+(`name=generated.cpp`, for example the code of two binaries of faust) and the
+FFTW reference in one binary, in alternation. Every variant is checked bit for
+bit against the first one, and the first one against FFTW, before any measure;
+a difference stops the run with the exit code 1. `--cold` sweeps the caches
+before each block.
+
+```sh
+python3 tests/spectral-tests/spectral-decompose.py --repo . --faust <faust> --work <dir> --N 4096 --rounds 5
+python3 tests/spectral-tests/spectral-variants.py --repo . --work <dir> --N 4096 --rounds 7 --cxxflags "-O3 -ffp-contract=off -fno-math-errno" old=<old>.cpp new=<new>.cpp
+```
