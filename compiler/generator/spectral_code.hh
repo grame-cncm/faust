@@ -44,15 +44,19 @@ static const char* const kFaustSpectralCode = R"FAUSTSPECTRAL(
 #if defined(__clang__)
 #define FAUST_SPEC_IVDEP _Pragma("clang loop vectorize(assume_safety)")
 #define FAUST_SPEC_INLINE inline __attribute__((always_inline))
+#define FAUST_SPEC_NOINLINE __attribute__((noinline))
 #elif defined(__GNUC__)
 #define FAUST_SPEC_IVDEP _Pragma("GCC ivdep")
 #define FAUST_SPEC_INLINE inline __attribute__((always_inline))
+#define FAUST_SPEC_NOINLINE __attribute__((noinline))
 #elif defined(_MSC_VER)
 #define FAUST_SPEC_IVDEP __pragma(loop(ivdep))
 #define FAUST_SPEC_INLINE __forceinline
+#define FAUST_SPEC_NOINLINE __declspec(noinline)
 #else
 #define FAUST_SPEC_IVDEP
 #define FAUST_SPEC_INLINE inline
+#define FAUST_SPEC_NOINLINE
 #endif
 #endif
 template <int N, int H, int G, int DP, int D, int RIN, int FOUT, int L, typename T>
@@ -461,11 +465,15 @@ struct FaustSpectral {
     // the instant of P
     int inFrame(int time) const { return ((((time - DP - N) & (L - 1)) / H) & (RIN - 1)) * S; }
     int outFrame(int time) const { return ((((time - DP) & (L - 1)) / H) & (FOUT - 1)) * S; }
-    // a sample of an input, at the instant time - 1
-    void push(T* __restrict ring, T* __restrict R, T* __restrict I, T x, int time) const
+    // a sample of an input, at the instant time - 1 : the store of the sample is inlined in the
+    // loop of compute, the work at the end of a grain is a call
+    FAUST_SPEC_INLINE void push(T* __restrict ring, T* __restrict R, T* __restrict I, T x, int time) const
     {
         ring[(time - 1) & (G - 1)] = x;
-        if ((time & (G - 1)) != 0) return;
+        if ((time & (G - 1)) == 0) pushGrain(ring, R, I, time);
+    }
+    FAUST_SPEC_NOINLINE void pushGrain(T* __restrict ring, T* __restrict R, T* __restrict I, int time) const
+    {
         // the frames that started before this grain : the instant r of the end of the grain in each
         const int base = (time - G) & (L - 1) & ~(H - 1);
         for (int q = 0; q < RIN; q++) {
@@ -485,10 +493,10 @@ struct FaustSpectral {
             if (slot < nPre) run(preStart[slot], preStart[slot + 1], fr, fi);
         }
     }
-    // a sample of an output, at the instant time - 1
-    T pull(T* __restrict R, T* __restrict I, T* __restrict acc, int time) const
+    // the start of a grain of the outputs, at the instant time - 1
+    FAUST_SPEC_NOINLINE void pullGrain(T* __restrict R, T* __restrict I, T* __restrict acc, int time) const
     {
-        if ((time & (G - 1)) == 0) {
+        {
             // the frames whose P took place : the instant r since P in each
             const int base = (time - DP) & (L - 1) & ~(H - 1);
             for (int q = 0; q < FOUT; q++) {
@@ -528,6 +536,12 @@ struct FaustSpectral {
                 }
             }
         }
+    }
+    // a sample of an output, at the instant time - 1 : the load of the sample is inlined in the
+    // loop of compute, the work at the start of a grain is a call
+    FAUST_SPEC_INLINE T pull(T* __restrict R, T* __restrict I, T* __restrict acc, int time) const
+    {
+        if ((time & (G - 1)) == 0) pullGrain(R, I, acc, time);
         // the instant t + i, i in [0, G), has time = i modulo G
         const int k = time & (G - 1);
         const T   y = acc[k];
