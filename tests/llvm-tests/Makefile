@@ -78,6 +78,7 @@ help:
 	@echo "  check-opt-cache - test JIT optimization levels and factory cache identity"
 	@echo "  check-json-init - test the widget values of the JIT, its JSON and FAUST_LLVM_RELOAD"
 	@echo "  check-parse-double - test the number parser of the JSON decoder"
+	@echo "  check-foreign-math - test isnan and isinf in the JIT, and a foreign function it cannot link"
 	@echo "  help         - Display this help message"
 
 # Use the library and compiler from the same build explicitly in regression gates.
@@ -113,3 +114,15 @@ check-parse-double:
 	$(CXX) --version
 	$(CXX) -std=c++11 -O1 -ffp-contract=off -I$(JSON_INIT_INC) parse-double-test.cpp -o $(PARSE_DOUBLE_TEST)
 	$(PARSE_DOUBLE_TEST)
+
+# Linked statically, as check-json-init
+FOREIGN_MATH_LIB ?= ../../build/lib/libfaust.a
+FOREIGN_MATH_INC ?= ../../architecture
+FOREIGN_MATH_TEST ?= /tmp/faust-llvm-foreign-math-test
+
+.PHONY: check-foreign-math
+check-foreign-math:
+	$(FAUST) --version
+	$(CXX) --version
+	$(CXX) -std=c++11 -O1 -ffp-contract=off -I$(FOREIGN_MATH_INC) llvm-foreign-math-test.cpp $(FOREIGN_MATH_LIB) -L$(LIB_OPT) $(LIB_OPT1) -lpthread $(LLVM) $(LDFLAGS) -o $(FOREIGN_MATH_TEST)
+	$(FOREIGN_MATH_TEST)

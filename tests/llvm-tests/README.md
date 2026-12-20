@@ -91,3 +91,25 @@ the build for the regular targets and leaves `libfaust.a` as it is.
 `architecture/faust/gui/SimpleParser.h`: fixed texts, one million round trips of
 normal doubles to the last bit, subnormals, and a comma locale when the host has
 one.
+
+## Foreign math functions
+
+`check-foreign-math` links the static library too:
+
+```sh
+make -C tests/llvm-tests check-foreign-math FAUST="$(pwd)/build/bin/faust"
+```
+
+- `isnan` and `isinf`, declared as foreign functions the way `maths.lib` does,
+  in `-single` and `-double`, on NaN and infinities computed by instructions
+  that carry the fast-math flags of the generated code, and on finite numbers.
+  A program compiled in `-single` calls `isnanf` and `isinff`, which the C
+  library of macOS does not export: libfaust gives these functions to the JIT
+  itself. They stay calls, which LLVM cannot fold on such values.
+- The same through `writeDSPFactoryToMachine` and `readDSPFactoryFromMachine`.
+- A foreign function registered with `registerForeignFunction` that the process
+  does not define: the factory is refused with an error naming the symbol.
+  Since LLVM 11, MCJIT does not stop on such a symbol; without the check the
+  call went to address 0.
+
+Each case is printed before it runs, so that a crash names it.

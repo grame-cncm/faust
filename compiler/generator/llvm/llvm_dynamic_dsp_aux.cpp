@@ -513,7 +513,7 @@ bool llvm_dynamic_dsp_factory_aux::initJIT(string& error_msg)
 
     fObjectCache = new FaustObjectCache();
     fJIT->setObjectCache(fObjectCache);
-    return initJITAux();
+    return initJITAux(error_msg);
 }
 
 // Bitcode <==> string

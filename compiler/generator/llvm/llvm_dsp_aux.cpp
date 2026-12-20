@@ -26,6 +26,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <cstdint>
 #include <fstream>
 #include <iostream>
 #include <list>
@@ -35,6 +36,7 @@
 #include <llvm/Bitcode/BitcodeReader.h>
 #include <llvm/Bitcode/BitcodeWriter.h>
 #include <llvm/ExecutionEngine/MCJIT.h>
+#include <llvm/Support/DynamicLibrary.h>
 #include <llvm/Support/FileSystem.h>
 #include <llvm/Support/TargetSelect.h>
 #if LLVM_VERSION_MAJOR >= 17
@@ -87,6 +89,54 @@ extern "C" LIBFAUST_API void printDouble(double val)
 extern "C" LIBFAUST_API void printPtr(void* val)
 {
     cout << "printPtr : " << val << endl;
+}
+
+// isnan and isinf of <math.h>, given to the code the JIT links. They are foreign functions that
+// every backend supports (gMathForeignFunctions), but the JIT looks a foreign function up among
+// the symbols of the host process: the C library of macOS exports isnan and isinf, in double,
+// but neither isnanf nor isinff, and the MSVC runtime none of the four. They stay calls: written
+// inline, the test would be folded to false by LLVM on a value that an instruction with the
+// fast-math flags of the generated code (nnan, ninf) computed. They read the bits of the
+// number, which no compilation option of libfaust can fold either.
+static int faustIsnanf(float x)
+{
+    uint32_t bits;
+    memcpy(&bits, &x, sizeof(bits));
+    return (bits & 0x7fffffffu) > 0x7f800000u;
+}
+
+static int faustIsinff(float x)
+{
+    uint32_t bits;
+    memcpy(&bits, &x, sizeof(bits));
+    return (bits & 0x7fffffffu) == 0x7f800000u;
+}
+
+static int faustIsnan(double x)
+{
+    uint64_t bits;
+    memcpy(&bits, &x, sizeof(bits));
+    return (bits & 0x7fffffffffffffffull) > 0x7ff0000000000000ull;
+}
+
+static int faustIsinf(double x)
+{
+    uint64_t bits;
+    memcpy(&bits, &x, sizeof(bits));
+    return (bits & 0x7fffffffffffffffull) == 0x7ff0000000000000ull;
+}
+
+// The symbols given with AddSymbol are looked up before those of the process
+static void addMathSymbols()
+{
+    static bool added = [] {
+        sys::DynamicLibrary::AddSymbol("isnanf", reinterpret_cast<void*>(&faustIsnanf));
+        sys::DynamicLibrary::AddSymbol("isinff", reinterpret_cast<void*>(&faustIsinff));
+        sys::DynamicLibrary::AddSymbol("isnan", reinterpret_cast<void*>(&faustIsnan));
+        sys::DynamicLibrary::AddSymbol("isinf", reinterpret_cast<void*>(&faustIsinf));
+        return true;
+    }();
+    (void)added;
 }
 
 // Factories instances management
@@ -249,12 +299,26 @@ bool llvm_dsp_factory_aux::initJIT(string& error_msg)
     }
 
     fJIT->setObjectCache(fObjectCache);
-    fJIT->finalizeObject();
-    return initJITAux();
+    return initJITAux(error_msg);
 }
 
-bool llvm_dsp_factory_aux::initJITAux()
+bool llvm_dsp_factory_aux::initJITAux(string& error_msg)
 {
+    // The functions the code may call that the host process does not export
+    addMathSymbols();
+
+    // Generate and link the code now, before anything runs or is looked up. Since LLVM 11,
+    // MCJIT does not stop on a symbol it cannot resolve (a foreign function the host process
+    // does not export): it keeps the error and leaves the call at address 0.
+    fJIT->finalizeObject();
+#if LLVM_VERSION_MAJOR >= 11
+    if (fJIT->hasError()) {
+        error_msg = "ERROR : cannot link the LLVM JIT code : " + fJIT->getErrorMessage() + "\n";
+        endTiming("initJIT");
+        return false;
+    }
+#endif
+
     // Run static constructors.
     fJIT->runStaticConstructorsDestructors(false);
     fJIT->DisableLazyCompilation(true);
