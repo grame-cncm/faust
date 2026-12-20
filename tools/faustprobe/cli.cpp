@@ -15,6 +15,8 @@
 #include <map>
 
 #include "faust/dsp/llvm-dsp.h"
+#include "json.h"
+#include "provenance.h"
 
 // The text of --help.
 static const char* kHelp = R"(Probe a Faust DSP: set controls, render offline, report samples and statistics.
@@ -45,6 +47,11 @@ Render:
   --skip N                     Exclude the first N frames from dump and statistics
   --every N                    Print one frame out of N [default: 1]
   --fail-above LEVEL           Fail when a sample exceeds LEVEL in magnitude
+  --non-finite fail|report     What a render with a non-finite sample is: an error
+                               that stops the command, or a result whose row says
+                               where (# non-finite: lines, non_finite_frame and
+                               non_finite_out columns, a JSON non_finite object);
+                               exit status 1 at the end [default: fail]
 
 Output:
   --quiet                      Print statistics only, no per-frame dump
@@ -53,11 +60,15 @@ Output:
                                back to the same float, or fixed decimals
   --out FILE                   Write the window to FILE (.npy, .wav, .f64, .f32) and
                                print the statistics only
-  --list-params                List the controls and bargraphs and exit
+  --list-params                List the controls and bargraphs and exit (a JSON
+                               document with --format json)
   --bargraphs                  Add one column per bargraph to the rows
   --protocol NAME              free, or impulse-test: the reference protocol, and
                                the flags that would perturb it refused [default: free]
   --time                       Report what the compilation and compute calls cost
+  --repeat N                   Under --time, render N times and report the fastest
+                               pass, with the min, median and max of the N and
+                               their spread (one render only)
 
 Comparison:
   --compare OTHER              Compare with OTHER, compiled and rendered alike;
@@ -137,7 +148,8 @@ Compiler options (as faust):
                                manager
 
   -h, --help                   Print this help
-  -v, --version                Print the version
+  -v, --version                Print the version (with --format json, the
+                               provenance document)
 )";
 
 // A command line that was not understood: exit status 2, which no measurement gives.
@@ -195,6 +207,7 @@ class Parser {
     void parse(int argc, char* argv[])
     {
         std::vector<std::string> tokens(argv + 1, argv + argc);
+        jsonVersion(tokens);
         bool                     onlyFiles = false;
         std::vector<std::string> files;
         for (size_t i = 0; i < tokens.size(); i++) {
@@ -382,6 +395,33 @@ class Parser {
         });
     }
 
+    // -v --format json, in any order: the provenance document, printed before
+    // anything else is read, as -v prints the version.
+    static void jsonVersion(const std::vector<std::string>& tokens)
+    {
+        bool version = false, json = false;
+        for (size_t i = 0; i < tokens.size(); i++) {
+            const std::string& token = tokens[i];
+            if (token == "--") {
+                break;
+            }
+            if (token == "-v" || token == "--version") {
+                version = true;
+            } else if (token == "--format=json") {
+                json = true;
+            } else if (startsWith(token, "--format=")) {
+                json = false;
+            } else if (token == "--format" && i + 1 < tokens.size()) {
+                json = tokens[++i] == "json";
+            }
+        }
+        if (version && json) {
+            Json document = Json::object().set("schema_version", 1).set("provenance", provenanceJson());
+            puts(document.pretty().c_str());
+            exit(0);
+        }
+    }
+
     // --fd-check takes its value after = only: the next token may be the file.
     void fdWhere(const std::string& value)
     {
@@ -437,6 +477,16 @@ class Parser {
         });
         list("--check", "CHECK", a.checks);
         number("--fail-above", "LEVEL", a.failAbove);
+        valued("--non-finite", "fail|report", [&a](const std::string& value) {
+            if (value == "fail") {
+                a.nonFinite = NonFiniteMode::Fail;
+            } else if (value == "report") {
+                a.nonFinite = NonFiniteMode::Report;
+            } else {
+                usageError("invalid value '" + value +
+                           "' for '--non-finite <fail|report>'\n  [possible values: fail, report]");
+            }
+        });
         valued("--format", "FORMAT", [&a](const std::string& value) {
             if (value == "csv") {
                 a.format = Format::Csv;
@@ -502,6 +552,7 @@ class Parser {
         number("--fd-tolerance", "FD_TOLERANCE", a.fdTolerance);
         flag("--train-verbose", [&a]() { a.trainVerbose = true; });
         flag("--time", [&a]() { a.time = true; });
+        size("--repeat", "N", a.repeat);
         text("--freqresp", "N[:FMIN:FMAX]", a.freqresp);
         size("--settle", "N", a.settle);
         number("--linearity-tolerance", "REL", a.linearityTolerance);
@@ -592,6 +643,7 @@ class Parser {
         needs("--describe-hop", "--describe");
         needs("--describe-fft", "--describe");
         needs("--lufs-weights", "--describe");
+        needs("--repeat", "--time");
         for (const char* name : {"--fold", "--fold-complexity", "--max-name-size", "--simplify-diagrams",
                                  "--scaled-svg", "--shadow-blur", "--draw-route-frame"}) {
             needs(name, "--svg");
@@ -610,7 +662,7 @@ class Parser {
                   "--voice-stop-level", "--train", "--loss-lane",   "--grad-lane",        "--optimizer",
                   "--lr",        "--blocks",       "--reset-per-block", "--fd-check",     "--fd-step",
                   "--fd-tolerance", "--train-verbose", "--time",    "--freqresp",         "--settle",
-                  "--linearity-tolerance"}) {
+                  "--linearity-tolerance", "--non-finite", "--repeat"}) {
                 if (given(name)) {
                     usageError("the argument '" + shown("--svg") + "' cannot be used with '" + name + "'");
                 }
@@ -637,6 +689,34 @@ void refuse(const std::vector<Refusal>& conflicts, const std::string& before, co
         if (conflict.given) {
             throw Failure(before + conflict.flag + after);
         }
+    }
+}
+
+// See cli.h.
+void rejectReportAndRepeatConflicts(const Args& args)
+{
+    std::vector<Refusal> otherModes = {
+        {"--nvoices", args.nvoices > 0},
+        {"--freqresp", args.freqresp.has},
+        {"--train", !args.train.empty()},
+        {"--fd-check", args.fdCheck.has},
+    };
+    if (args.nonFinite == NonFiniteMode::Report) {
+        std::vector<Refusal> conflicts = otherModes;
+        conflicts.push_back({"--compare", args.compare.has});
+        conflicts.push_back({"--ref", args.reference.has});
+        conflicts.push_back({"--check", !args.checks.empty()});
+        conflicts.push_back({"--format ir", args.format == Format::Ir});
+        refuse(conflicts, "--non-finite report cannot be combined with ",
+               ": it reports a plain render, a sweep or --points");
+    }
+    if (args.repeat) {
+        if (*args.repeat == 0) {
+            throw Failure("--repeat takes a number of passes, at least 1");
+        }
+        std::vector<Refusal> conflicts = {{"--sweep", !args.sweeps.empty()}, {"--points", args.points.has}};
+        conflicts.insert(conflicts.end(), otherModes.begin(), otherModes.end());
+        refuse(conflicts, "--repeat cannot be combined with ", ": it times the passes of one render");
     }
 }
 
@@ -675,6 +755,8 @@ void rejectProtocolConflicts(const Args& args)
         {"--compare/--ref/--check", verificationRequested(args)},
         {"--freqresp", args.freqresp.has},
         {"--svg", args.svg.has},
+        {"--non-finite", args.nonFinite != NonFiniteMode::Fail},
+        {"--repeat", args.repeat.has},
     };
     std::vector<std::string> offenders;
     for (const auto& flag : flags) {

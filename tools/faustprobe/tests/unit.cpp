@@ -504,12 +504,35 @@ static void linearityShifts()
     }
 }
 
+// The passes of --time --repeat: the fastest is kept, the first of two equal ones.
+static void passes()
+{
+    auto pass = [](size_t frame, double seconds) {
+        BlockTimer timer(1000.0);
+        timer.record(frame, 100, seconds);
+        return timer.finish();
+    };
+    size_t           fastest = 99;
+    Optional<Passes> three   = Passes::of({pass(0, 600e-6), pass(1, 400e-6), pass(2, 900e-6)}, fastest);
+    near(double(fastest), 1, 0, "fastest of three passes");
+    near(three.value.median, 600e-6, 1e-15, "median of three passes");
+    near(three.value.spread(), 1.25, 1e-9, "spread of three passes");
+    Optional<Passes> four = Passes::of({pass(0, 500e-6), pass(1, 300e-6), pass(2, 300e-6), pass(3, 700e-6)}, fastest);
+    near(double(fastest), 1, 0, "a tie keeps the first pass");
+    near(four.value.median, 400e-6, 1e-15, "median of four passes");
+    if (Passes::of({}, fastest)) {
+        printf("FAIL no pass has passes\n");
+        gFailures++;
+    }
+}
+
 int main()
 {
     numbers();
     json();
     audio();
     analysis();
+    passes();
     linearityShifts();
     bs1770Tests();
     loudnessDescriptors();

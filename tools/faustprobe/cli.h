@@ -25,6 +25,9 @@
 enum class Format { Csv, Ir, Json };
 enum class ProtocolKind { Free, ImpulseTest };
 enum class FdWhere { Start, End, Both };
+// What a render with a non-finite sample is: an error that stops the command,
+// or under --non-finite report a result like any other.
+enum class NonFiniteMode { Fail, Report };
 
 // The compiler options, spelled as faust takes them. Those that differ from
 // their default reach every compilation of the run.
@@ -69,6 +72,7 @@ struct Args {
     std::vector<size_t>      compareOutputs;
     std::vector<std::string> checks;
     Optional<double>         failAbove;
+    NonFiniteMode            nonFinite = NonFiniteMode::Fail;
     Format                   format = Format::Csv;
     std::vector<std::string> sweeps;
     Optional<std::string>    points;
@@ -96,6 +100,7 @@ struct Args {
     double                   fdTolerance = 0.02;
     bool                     trainVerbose = false;
     bool                     time = false;
+    Optional<size_t>         repeat;  // --repeat, the passes of --time
     Optional<std::string>    freqresp;
     size_t                   settle = 0;
     Optional<double>         linearityTolerance;
@@ -125,6 +130,8 @@ void refuse(const std::vector<Refusal>& conflicts, const std::string& before, co
 
 // What --protocol impulse-test does not take.
 void rejectProtocolConflicts(const Args& args);
+// Where --non-finite report and --repeat do not apply, and a --repeat of no pass.
+void rejectReportAndRepeatConflicts(const Args& args);
 // Whether --compare, --ref or --check was given.
 bool verificationRequested(const Args& args);
 

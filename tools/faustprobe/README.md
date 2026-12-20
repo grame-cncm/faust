@@ -33,8 +33,9 @@ whose outputs are known). Neither needs the Faust standard libraries.
 # does it compile, and is it finite?
 faustprobe --double -n 1 --in zero --quiet file.dsp
 
-# what controls does it have?
+# what controls does it have? (a JSON document with --format json)
 faustprobe --list-params file.dsp
+faustprobe --list-params --format json file.dsp
 
 # render, with statistics only
 faustprobe --double --in sine:440 -n 8192 --skip 2048 --quiet --set cutoff=500 file.dsp
@@ -61,6 +62,15 @@ faustprobe --double --in sine:1000 -n 441000 --quiet --describe lufs,lufs-short,
 # fit controls by descent: a program whose outputs are a loss and its gradients
 faustprobe --double --in white:1 --block 256 --train g1,g2 --fd-check=both tests/dsp/gain_fit.dsp
 
+# where does a sweep turn non-finite? every point rendered, the broken ones said
+faustprobe --double --in dc -n 4096 --sweep g=0,1,0.25 --reduce peak --non-finite report file.dsp
+
+# what does it cost? the fastest of 5 passes, and their spread
+faustprobe --double --quiet --time --repeat 5 -n 44100 file.dsp
+
+# which tool, which build, which libfaust?
+faustprobe -v --format json
+
 # block diagrams, into a directory of their own
 faustprobe --svg figures --fold 3 file.dsp
 ```
@@ -83,6 +93,12 @@ faustprobe --svg figures --fold 3 file.dsp
   (bargraphs read at its end, `--time` timing it); the last block has the
   frames left. faust-rs's tool and the TypeScript one (through faustwasm's
   offline renderers) render the same way.
+- **Every JSON document says which tool wrote it**: `provenance` has
+  `implementation` (`"c++"`), `version` (the Faust version of the root
+  `Makefile`), `commit` (the checkout's) and `modified` (whether
+  `tools/faustprobe` differed from it), both read at build time and `null`
+  outside a checkout, `engine` (`"llvm"`) and `libfaust`
+  (`getCLibFaustVersion()`). `-v --format json` prints it alone.
 - **Polyphony is `poly-dsp.h`'s**: one allocation clock for the instrument
   (the oldest voice is stolen), a stolen voice crossfading over the next
   block (faded out, then in, each half on its half of the inputs), a
@@ -104,6 +120,7 @@ faustprobe --svg figures --fold 3 file.dsp
 | `--svg` | the compiler's drawing, moved into DIR and renamed | a file is named after its definition; the title of a sub-diagram is its definition's name |
 | Usage errors | same exit status, not the same wording | no argument-parsing library |
 | `--check determinism` | the program key is `getSHAKey()` | |
+| `provenance` | `implementation` `"c++"`, `engine` `"llvm"`, `libfaust` the linked library's version | faust-rs is its own compiler: `libfaust` is `null` there |
 
 The soundfile a program reads is the in-memory fixture of the impulse tests, as
 in faust-rs: the tool does not load audio files for `soundfile`.
@@ -180,7 +197,13 @@ and Tech 3342 (cases 1 to 4).
 - `--protocol impulse-test --double` against the C++ references of
   `tests/impulse-tests/reference`, compared on the 15000 frames of the scalar pass
   with an absolute tolerance of 1e-3: 99 programs of 99, at `--opt-level` 0 and 3;
-- the same commands under AddressSanitizer and UndefinedBehaviorSanitizer.
+- the same commands under AddressSanitizer and UndefinedBehaviorSanitizer;
+- `--non-finite report`, `--list-params --format json`, the provenance and
+  `--time --repeat` (the short batch of the audit of the test harnesses):
+  29 commands run by the three implementations (faust-rs, this one,
+  `@grame/faustprobe`), the same text, JSON and exit status but for the
+  provenance, the durations, the wording of usage errors and the last digits
+  of two compilers; `tests/run.sh` checks each option.
 
 ## Layout
 
@@ -197,4 +220,5 @@ and Tech 3342 (cases 1 to 4).
 | `bs1770` | BS.1770 loudness, loudness range and true peak: no DSP |
 | `audio` | `.wav`, `.npy`, raw samples |
 | `text`, `json` | how a number and a document are written |
+| `provenance` | the tool, the build and the libfaust a document names |
 | `mode_*.cpp` | one mode each |

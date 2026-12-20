@@ -289,6 +289,18 @@ void runPoly(const Args& args)
     for (const std::string& warning : poly.warnings()) {
         fprintf(stderr, "warning: %s\n", warning.c_str());
     }
+    if (args.listParams && args.format == Format::Json) {
+        Json document = documentJson(args);
+        document.set("nvoices", poly.voiceCount());
+        document.set("voice_inputs", poly.inputs());
+        document.set("outputs", poly.outputs());
+        document.set("effect", poly.hasEffect()
+                                   ? Json::object().set("inputs", poly.busOutputs()).set("outputs", poly.outputs())
+                                   : Json());
+        document.set("controls", controlsJson(poly.voiceControls(), args.compile.isDouble));
+        printJson(document);
+        return;
+    }
     if (args.listParams) {
         writeLine(str(poly.voiceCount()) + " voice(s), " + str(poly.inputs()) + " input(s)/voice, " +
                   str(poly.outputs()) + " output(s), effect: " +

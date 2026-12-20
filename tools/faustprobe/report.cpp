@@ -8,6 +8,7 @@
  ************************************************************************/
 
 #include "report.h"
+#include "provenance.h"
 
 #include <algorithm>
 #include <cmath>
@@ -451,6 +452,29 @@ void printControls(const std::string& title, const ControlMap& controls, const N
     }
 }
 
+// The shortest text at the program's width, read back as a number, whatever --precision says.
+Json controlsJson(const ControlMap& controls, bool isDouble)
+{
+    NumberFormat width;
+    width.isDouble = isDouble;
+    auto number    = [&width](double value) {
+        double parsed;
+        return Json(parseDouble(width.sample(value), parsed) ? parsed : value);
+    };
+    Json list = Json::array();
+    for (const auto& entry : controls.all()) {
+        const Control& control = entry.second;
+        list.push(Json::object()
+                      .set("path", control.path)
+                      .set("kind", controlKindName(control.kind))
+                      .set("init", number(control.init))
+                      .set("min", number(control.min))
+                      .set("max", number(control.max))
+                      .set("step", number(control.step)));
+    }
+    return list;
+}
+
 // peak_at comes after the older fields, for readers keyed on them.
 std::vector<std::string> channelLines(const RenderStats& stats, const NumberFormat& fmt)
 {
@@ -495,7 +519,11 @@ Json windowJson(const RenderStats& stats)
 // The version of the format, what was probed, at what rate.
 Json documentJson(const Args& args)
 {
-    return Json::object().set("schema_version", 1).set("dsp", args.file).set("sr", args.sr);
+    return Json::object()
+        .set("schema_version", 1)
+        .set("provenance", provenanceJson())
+        .set("dsp", args.file)
+        .set("sr", args.sr);
 }
 
 // See report.h.
@@ -570,6 +598,32 @@ Json timingJson(const Timing& timing, const Optional<double>& compileSeconds)
     return json;
 }
 
+// See report.h.
+std::string passesLine(const Passes& passes)
+{
+    return "# time: " + str(passes.count) + " passes: compute min " + humanSeconds(passes.min) + ", median " +
+           humanSeconds(passes.median) + ", max " + humanSeconds(passes.max) + ", spread " +
+           threeDigits(100.0 * passes.spread()) + "%";
+}
+
+// See report.h.
+Json passesJson(const Passes& passes)
+{
+    return Json::object()
+        .set("count", passes.count)
+        .set("min_s", passes.min)
+        .set("median_s", passes.median)
+        .set("max_s", passes.max)
+        .set("spread", passes.spread());
+}
+
+void TotalTiming::addPasses(const Optional<Passes>& passes)
+{
+    if (passes) {
+        fPasses = passes;
+    }
+}
+
 // A render that was not timed adds nothing.
 void TotalTiming::add(const Optional<Timing>& timing)
 {
@@ -594,6 +648,9 @@ std::vector<std::string> TotalTiming::lines(double compileSeconds, size_t render
     }
     for (const std::string& line : renderTimeLines(compileSeconds, *fTotal)) {
         lines.push_back(line);
+    }
+    if (fPasses) {
+        lines.push_back(passesLine(*fPasses));
     }
     return lines;
 }
@@ -647,58 +704,100 @@ Optional<std::string> renderFailure(const RenderStats& stats, const Optional<std
                        context(located.frame));
 }
 
-namespace {
-
-// The value of each written control at a frame, and the last scheduled write
-// before it.
-struct WrittenBy {
-    Assignments           then;
-    Optional<std::string> lastEvent;
-
-    // A write before the first frame; the last value of a control given twice wins.
-    void record(const std::string& path, double value)
-    {
-        for (auto& entry : then) {
-            if (entry.first == path) {
-                entry.second = value;
-                return;
-            }
+// See report.h.
+void WrittenBy::record(const std::string& path, double value)
+{
+    for (auto& entry : then) {
+        if (entry.first == path) {
+            entry.second = value;
+            return;
         }
-        then.push_back(std::make_pair(path, value));
     }
+    then.push_back(std::make_pair(path, value));
+}
 
-    // A write of --at.
-    void scheduled(size_t at, const std::string& path, double value)
-    {
-        record(path, value);
-        lastEvent = "frame " + str(at) + ", " + path + "=" + plainNumber(value);
-    }
+void WrittenBy::scheduled(size_t at, const std::string& path, double value)
+{
+    record(path, value);
+    Event event;
+    event.frame = at;
+    event.path  = path;
+    event.value = value;
+    lastEvent   = event;
+}
 
-    // The lines added to the failure.
-    std::string text() const
-    {
-        std::string out;
-        if (then.empty()) {
-            out = "\n  controls then: all at their initial values";
-        } else {
-            std::vector<std::string> listed;
-            for (const auto& entry : then) {
-                listed.push_back(entry.first + "=" + plainNumber(entry.second));
-            }
-            out = "\n  controls written by then: " + join(listed, " ");
+std::vector<std::string> WrittenBy::lines() const
+{
+    std::vector<std::string> out;
+    if (then.empty()) {
+        out.push_back("controls then: all at their initial values");
+    } else {
+        std::vector<std::string> listed;
+        for (const auto& entry : then) {
+            listed.push_back(entry.first + "=" + plainNumber(entry.second));
         }
-        if (lastEvent) {
-            out += "\n  last scheduled write before it: " + *lastEvent;
-        }
-        return out;
+        out.push_back("controls written by then: " + join(listed, " "));
     }
-};
+    if (lastEvent) {
+        out.push_back("last scheduled write before it: frame " + str(lastEvent.value.frame) + ", " +
+                      lastEvent.value.path + "=" + plainNumber(lastEvent.value.value));
+    }
+    return out;
+}
 
-}  // namespace
+std::string WrittenBy::text() const
+{
+    std::string out;
+    for (const std::string& line : lines()) {
+        out += "\n  " + line;
+    }
+    return out;
+}
+
+// See report.h.
+std::vector<std::string> NonFiniteRender::lines(const std::string& tag) const
+{
+    std::vector<std::string> out = {"# non-finite: " + tag + "frame " + str(first.frame) + ", out" + str(channel) +
+                                    " (" + nonFiniteName(first.value) + "); " + str(frames) + " of " + str(of) +
+                                    " frames affected"};
+    for (const std::string& line : by.lines()) {
+        out.push_back("# non-finite: " + tag + line);
+    }
+    return out;
+}
+
+Json NonFiniteRender::json() const
+{
+    Json controls = Json::object();
+    for (const auto& entry : by.then) {
+        controls.set(entry.first, entry.second);
+    }
+    Json last;
+    if (by.lastEvent) {
+        last = Json::object()
+                   .set("frame", by.lastEvent.value.frame)
+                   .set("path", by.lastEvent.value.path)
+                   .set("value", by.lastEvent.value.value);
+    }
+    return Json::object()
+        .set("frame", first.frame)
+        .set("output", channel)
+        .set("value", nonFiniteName(first.value))
+        .set("frames", frames)
+        .set("controls", controls)
+        .set("last_scheduled_write", last);
+}
 
 // Written controls first, then the scheduled writes up to the frame.
 std::string failureContext(size_t frame, const Assignments& writtenBefore, const Schedule& schedule,
                            const ControlMap& controls)
+{
+    return writtenBy(frame, writtenBefore, schedule, controls).text();
+}
+
+// See report.h.
+WrittenBy writtenBy(size_t frame, const Assignments& writtenBefore, const Schedule& schedule,
+                    const ControlMap& controls)
 {
     WrittenBy by;
     for (const auto& entry : writtenBefore) {
@@ -714,7 +813,7 @@ std::string failureContext(size_t frame, const Assignments& writtenBefore, const
         } catch (const Failure&) {
         }
     }
-    return by.text();
+    return by;
 }
 
 // See report.h.

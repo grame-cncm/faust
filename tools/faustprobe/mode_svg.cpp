@@ -30,6 +30,7 @@
 
 #include "faust/dsp/libfaust.h"
 
+#include "provenance.h"
 #include "report.h"
 
 namespace fs = std::filesystem;
@@ -265,7 +266,11 @@ void runSvg(const Args& args)
     }
 
     if (args.format == Format::Json) {
-        Json document = Json::object().set("schema_version", 1).set("dsp", args.file).set("svg_dir", dir);
+        Json document = Json::object()
+                            .set("schema_version", 1)
+                            .set("provenance", provenanceJson())
+                            .set("dsp", args.file)
+                            .set("svg_dir", dir);
         if (eval != nullptr) {
             document.set("eval", Json::strings(eval->exprs()));
         }

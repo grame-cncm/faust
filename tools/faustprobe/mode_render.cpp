@@ -601,6 +601,8 @@ struct Rendered {
     Assignments              bargraphs;
     Measured                 measured;
     bool                     dumping = false;
+    Optional<NonFiniteRender> nonFinite;  // where it turned non-finite, under --non-finite report
+    Optional<Passes>          passes;  // the passes of --repeat; stats.timing is then the fastest's
 };
 
 // What a run will do, validated before any render.
@@ -682,6 +684,7 @@ class Run {
     void run()
     {
         const Args& args      = fArgs;
+        bool        report    = args.nonFinite == NonFiniteMode::Report;
         bool        rowsAlone = fSweepCsv || args.format == Format::Ir;
         if (fSweepCsv && !args.quiet) {
             writeLine(join(sweepHeader(), ","));
@@ -702,9 +705,14 @@ class Run {
         std::vector<Measured> measured;
         TotalTiming           totalTiming;
         Optional<std::string> verificationFailure;
+        size_t                nonFiniteRenders = 0;  // under --non-finite report
 
-        for (const Point& point : fPoints) {
-            Rendered rendered = renderPoint(point);
+        for (size_t row = 0; row < fPoints.size(); row++) {
+            const Point& point    = fPoints[row];
+            Rendered     rendered = renderPoint(point);
+            if (rendered.nonFinite) {
+                nonFiniteRenders++;
+            }
             if (!rendered.notes.empty()) {
                 silentPoints++;
             }
@@ -714,11 +722,16 @@ class Run {
                 verificationFailure = verdict.failure;
             }
             totalTiming.add(rendered.stats.timing);
+            totalTiming.addPasses(rendered.passes);
             if (args.format == Format::Json) {
                 runs.push(jsonRun(point, rendered, verdict));
             } else if (args.format == Format::Csv) {
                 if (fSweepCsv) {
                     writeLine(join(sweepRow(point, rendered), ","));
+                    if (rendered.nonFinite) {
+                        fflush(stdout);
+                        annotate.sayAll(rendered.nonFinite.value.lines("row " + str(row + 1) + ": "));
+                    }
                 } else {
                     statistics(rendered, verdict);
                 }
@@ -744,6 +757,12 @@ class Run {
             document.set("runs", runs);
             describeProgram(document, args, fCompiled.eval != nullptr ? &fLabels : nullptr, fCompiled.seconds);
             printJson(document);
+        }
+        // every render has its row, the non-finite ones included: the exit status says there were some
+        if (report && nonFiniteRenders > 0) {
+            throw Failure(fPoints.size() == 1 ? std::string("render produced non-finite samples")
+                                             : str(nonFiniteRenders) + " of " + str(fPoints.size()) +
+                                                   " renders produced non-finite samples");
         }
         // the output above carries the details; the verdict is the exit status
         if (verificationFailure) {
@@ -781,6 +800,10 @@ class Run {
         }
         if (fArgs.bargraphs) {
             header.insert(header.end(), fBargraphPaths.begin(), fBargraphPaths.end());
+        }
+        if (fArgs.nonFinite == NonFiniteMode::Report) {
+            header.push_back("non_finite_frame");
+            header.push_back("non_finite_out");
         }
         return header;
     }
@@ -830,6 +853,16 @@ class Run {
     Rendered renderPoint(const Point& point)
     {
         const Args& args = fArgs;
+        // --repeat N: N - 1 passes timed only, before the render that is reported,
+        // each from the same state
+        std::vector<Timing> timings;
+        for (size_t pass = 1; pass < (args.repeat ? *args.repeat : 1); pass++) {
+            prime(fProbe, fFixed, point);
+            RenderStats stats = fProbe.render(fSpec, [](size_t, const std::vector<double>&) {});
+            if (stats.timing) {
+                timings.push_back(*stats.timing);
+            }
+        }
         prime(fProbe, fFixed, point);
 
         std::unique_ptr<SampleWriter> writer;
@@ -873,11 +906,37 @@ class Run {
         if (args.format != Format::Ir) {
             nonFinite = rendered.stats.firstNonFinite();
         }
-        Optional<std::string> failure =
-            renderFailure(rendered.stats, nonFinite, args.failAbove, args.render, fFmt,
-                          [&](size_t frame) { return context(point, frame); });
-        if (failure) {
-            throw Failure(*failure);
+        // under --non-finite report a non-finite render is a result, unless a runaway
+        // that --fail-above sees comes first
+        Optional<std::pair<size_t, Located>> above = rendered.stats.firstAbove();
+        bool runawayFirst = above && (!nonFinite || above.value.second.frame <= nonFinite.value.second.frame);
+        if (nonFinite && args.nonFinite == NonFiniteMode::Report && !runawayFirst) {
+            NonFiniteRender reported;
+            reported.channel   = nonFinite.value.first;
+            reported.first     = nonFinite.value.second;
+            reported.frames    = rendered.stats.nonFiniteFrames;
+            reported.of        = args.render;
+            reported.by        = writtenBy(reported.first.frame, written(fProbe.controls(), fFixed, point), fSchedule,
+                                           fProbe.controls());
+            rendered.nonFinite = reported;
+        } else {
+            Optional<std::string> failure =
+                renderFailure(rendered.stats, nonFinite, args.failAbove, args.render, fFmt,
+                              [&](size_t frame) { return context(point, frame); });
+            if (failure) {
+                throw Failure(*failure);
+            }
+        }
+        // the cost reported is the fastest pass's
+        if (!timings.empty()) {
+            if (rendered.stats.timing) {
+                timings.push_back(*rendered.stats.timing);
+            }
+            size_t fastest = 0;
+            rendered.passes = Passes::of(timings, fastest);
+            if (rendered.passes) {
+                rendered.stats.timing = timings[fastest];
+            }
         }
         // Exact silence is nearly always a gate never pressed or an input never fed.
         if (rendered.stats.isSilent()) {
@@ -912,6 +971,9 @@ class Run {
     Json jsonRun(const Point& point, const Rendered& rendered, const Verdict& verdict) const
     {
         Json entry = verdict.json;
+        if (fArgs.nonFinite == NonFiniteMode::Report) {
+            entry.set("non_finite", rendered.nonFinite ? rendered.nonFinite.value.json() : Json());
+        }
         Json set   = Json::object();
         for (const auto& value : applied(fProbe.controls(), point)) {
             set.set(value.first, value.second);
@@ -942,7 +1004,11 @@ class Run {
             entry.set("bargraphs", shown);
         }
         if (rendered.stats.timing) {
-            entry.set("timing", timingJson(*rendered.stats.timing));
+            Json timing = timingJson(*rendered.stats.timing);
+            if (rendered.passes) {
+                timing.set("passes", passesJson(*rendered.passes));
+            }
+            entry.set("timing", timing);
         }
         return entry;
     }
@@ -963,6 +1029,10 @@ class Run {
                 row.push_back(fFmt.sample(bargraph.second));
             }
         }
+        if (fArgs.nonFinite == NonFiniteMode::Report) {
+            row.push_back(rendered.nonFinite ? str(rendered.nonFinite.value.first.frame) : "");
+            row.push_back(rendered.nonFinite ? str(rendered.nonFinite.value.channel) : "");
+        }
         return row;
     }
 
@@ -978,6 +1048,9 @@ class Run {
                  str(stats.windowLength) + " frames)");
         sink.sayAll(fLegend);
         sink.sayAll(channelLines(stats, fFmt));
+        if (rendered.nonFinite) {
+            sink.sayAll(rendered.nonFinite.value.lines(""));
+        }
         sink.sayAll(fMeasures.lines(rendered.measured, fFmt));
         for (const auto& bargraph : rendered.bargraphs) {
             sink.say("# bargraph " + bargraph.first + "=" + fFmt.sample(bargraph.second));
@@ -992,6 +1065,9 @@ class Run {
         if (stats.timing) {
             sink.sayAll(renderTimeLines(fCompiled.seconds, *stats.timing));
         }
+        if (rendered.passes) {
+            sink.say(passesLine(*rendered.passes));
+        }
     }
 };
 
@@ -1005,6 +1081,14 @@ void runRender(const Args& args, bool impulseTest)
     Probe        probe(compiled.factory, args.sr);
     NumberFormat fmt = numberFormat(args);
     if (args.listParams) {
+        if (args.format == Format::Json) {
+            Json document = documentJson(args);
+            document.set("inputs", probe.inputs());
+            document.set("outputs", probe.outputs());
+            document.set("controls", controlsJson(probe.controls(), args.compile.isDouble));
+            printJson(document);
+            return;
+        }
         printControls("path", probe.controls(), fmt);
         return;
     }

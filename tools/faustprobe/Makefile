@@ -24,7 +24,7 @@ DEADSTRIP := -Wl,--gc-sections
 endif
 
 SOURCES := faustprobe.cpp analysis.cpp audio.cpp bs1770.cpp cli.cpp engine.cpp eval.cpp json.cpp mode_freqresp.cpp \
-           mode_poly.cpp mode_render.cpp mode_svg.cpp mode_train.cpp poly.cpp report.cpp text.cpp train.cpp
+           mode_poly.cpp mode_render.cpp mode_svg.cpp mode_train.cpp poly.cpp provenance.cpp report.cpp text.cpp train.cpp
 OBJECTS := $(SOURCES:%.cpp=build/%.o)
 
 all: faustprobe
@@ -35,6 +35,24 @@ faustprobe: $(OBJECTS) $(LIBFAUST)
 build/%.o: %.cpp $(wildcard *.h)
 	@mkdir -p build
 	$(CXX) -std=c++17 $(CXXFLAGS) -Wall -I$(INCDIR) -c $< -o $@
+
+# The provenance of the JSON documents: the version of the checkout, its commit,
+# and whether git lists a change of the tool's own sources. Rewritten only when
+# it changes, so that provenance.o alone is rebuilt.
+GIT      ?= git
+VERSION  := $(shell sed -n 's/^version := //p' ../../Makefile 2>/dev/null)
+COMMIT   := $(shell $(GIT) rev-parse HEAD 2>/dev/null)
+MODIFIED := $(if $(shell $(GIT) status --porcelain --untracked-files=no -- . 2>/dev/null),true,false)
+
+build/provenance.h: FORCE
+	@mkdir -p build
+	@printf '#define FAUSTPROBE_VERSION "%s"\n#define FAUSTPROBE_COMMIT "%s"\n#define FAUSTPROBE_MODIFIED %s\n' \
+		"$(VERSION)" "$(COMMIT)" "$(MODIFIED)" > $@.new
+	@cmp -s $@.new $@ && rm $@.new || mv $@.new $@
+
+build/provenance.o: build/provenance.h
+
+FORCE:
 
 UNITSOURCES := tests/unit.cpp analysis.cpp audio.cpp bs1770.cpp json.cpp text.cpp
 
@@ -59,4 +77,4 @@ uninstall:
 clean:
 	rm -rf build faustprobe tests/unit tests/out
 
-.PHONY: all test install uninstall clean
+.PHONY: all test install uninstall clean FORCE

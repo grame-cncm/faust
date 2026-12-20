@@ -1055,6 +1055,30 @@ Optional<double> Timing::worstBudgetFraction() const
 }
 
 // A timing without a worst block changes nothing.
+Optional<Passes> Passes::of(const std::vector<Timing>& timings, size_t& fastest)
+{
+    if (timings.empty()) {
+        return Optional<Passes>();
+    }
+    fastest = 0;
+    std::vector<double> seconds;
+    for (size_t i = 0; i < timings.size(); i++) {
+        if (timings[i].computeSeconds < timings[fastest].computeSeconds) {
+            fastest = i;
+        }
+        seconds.push_back(timings[i].computeSeconds);
+    }
+    std::sort(seconds.begin(), seconds.end());
+    size_t count = seconds.size();
+    Passes passes;
+    passes.count  = count;
+    passes.min    = seconds.front();
+    passes.max    = seconds.back();
+    // as Rust's f64::midpoint: halves first, so that no sum overflows
+    passes.median = count % 2 == 1 ? seconds[count / 2] : seconds[count / 2 - 1] / 2 + seconds[count / 2] / 2;
+    return passes;
+}
+
 void Timing::absorb(const Timing& other)
 {
     Optional<double> mine   = worstBudgetFraction();

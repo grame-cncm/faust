@@ -42,7 +42,19 @@ check bargraph_column 0 "frame,out0,out1,/filt/level" --double -n 1 --bargraphs 
 # read once whole, its peak 0.5 decayed by 0.999 seven times
 check bargraph_grid 0 "0,0.5,1.0,0.4965104825174895" --double -n 8 --block 8 --in impulse --bargraphs --at 4 pole=0 $DSP/filt.dsp
 check time_grid 0 "(256 frames in 4 blocks)" --double -n 256 --quiet --time --at 100 gain=1 $DSP/gain.dsp
+check repeat 0 "# time: 3 passes: compute min" --double -n 256 --quiet --time --repeat 3 $DSP/gain.dsp
+check repeat_samples 0 "peak=0.5 rms=0.5 dc=0.5" --double -n 256 --quiet --in dc --time --repeat 3 $DSP/gain.dsp
+check repeat_json 0 '"count": 3' --double -n 256 --format json --time --repeat 3 $DSP/gain.dsp
+check repeat_without_time 2 "--time" --repeat 3 $DSP/gain.dsp
+check repeat_zero 1 "--repeat takes a number of passes, at least 1" --time --repeat 0 $DSP/gain.dsp
+check repeat_sweep 1 "--repeat cannot be combined with --sweep" --time --repeat 2 --sweep gain=0.1,0.2 $DSP/gain.dsp
 check list 0 "/filt/level" --list-params $DSP/filt.dsp
+check list_json 0 '"kind": "bargraph"' --list-params --format json $DSP/filt.dsp
+check list_json_step 0 '"step": 0.01' --list-params --format json $DSP/nan_sqrt.dsp
+check list_json_poly 0 '"voice_inputs": 0' --nvoices 4 --list-params --format json $DSP/synth.dsp
+check provenance 0 '"implementation": "c++"' --double --format json -n 8 $DSP/gain.dsp
+check version_json 0 '"engine": "llvm"' -v --format json
+check version_json_after 0 '"libfaust": "' --format=json --version
 check impulse_channel 0 "0,0.5" --double -n 1 --in impulse:1 $DSP/twice.dsp
 check silence_note 0 "every output is exactly zero" --double --quiet -n 8 --in zero $DSP/gain.dsp
 check ir 0 "     1 :  0.500000" --double --format ir -n 2 --in dc $DSP/gain.dsp
@@ -72,6 +84,23 @@ check protocol_conflict 1 "remove --sr" --protocol impulse-test --sr 48000 $DSP/
 check memory_manager 1 "-mem0 needs a memory manager" -mem0 $DSP/gain.dsp
 check non_finite 1 "render produced non-finite samples" --double --quiet -n 5000 --in dc --set fb=4 $DSP/runaway.dsp
 check fail_above 1 "a sample exceeds --fail-above 100" --double --quiet -n 500 --in dc --fail-above 100 --set fb=2 $DSP/runaway.dsp
+
+# --non-finite report: a non-finite render is a result, and the exit status says there was one
+check report_frame 1 "# non-finite: frame 10, out1 (NaN); 54 of 64 frames affected" --double --quiet -n 64 --in dc --at 10 g=1 --non-finite report $DSP/nan_sqrt.dsp
+check report_write 1 "# non-finite: last scheduled write before it: frame 10, /nan_sqrt/g=1" --double --quiet -n 64 --in dc --at 10 g=1 --non-finite report $DSP/nan_sqrt.dsp
+check report_exit 1 "faustprobe: render produced non-finite samples" --double --quiet -n 64 --in dc --set g=1 --non-finite report $DSP/nan_sqrt.dsp
+check report_finite 0 "finite=yes" --double --quiet -n 8 --in dc --non-finite report $DSP/nan_sqrt.dsp
+check report_sweep_rows 1 "0.25,1.0,1.5,," --double -n 8 --in dc --sweep g=0,1,0.25 --reduce peak --non-finite report $DSP/nan_sqrt.dsp
+check report_sweep_row 1 "1,1.0,0.0,0,1" --double -n 8 --in dc --sweep g=0,1,0.25 --reduce peak --non-finite report $DSP/nan_sqrt.dsp
+check report_sweep_line 1 "# non-finite: row 2: frame 0, out1 (NaN)" --double -n 8 --in dc --sweep g=0,1,0.25 --reduce peak --non-finite report $DSP/nan_sqrt.dsp
+check report_sweep_exit 1 "1 of 3 renders produced non-finite samples" --double -n 8 --in dc --sweep g=0,1,0.25 --reduce peak --non-finite report $DSP/nan_sqrt.dsp
+check report_json 1 '"non_finite": null' --double -n 8 --in dc --sweep g=0,1 --format json --non-finite report $DSP/nan_sqrt.dsp
+check report_json_object 1 '"value": "NaN"' --double -n 8 --in dc --sweep g=0,1 --format json --non-finite report $DSP/nan_sqrt.dsp
+check report_runaway 1 "a sample exceeds --fail-above 0.1" --double --quiet -n 8 --in dc --set g=1 --fail-above 0.1 --non-finite report $DSP/nan_sqrt.dsp
+check report_nvoices 1 "--non-finite report cannot be combined with --nvoices" --nvoices 2 --non-finite report $DSP/nan_sqrt.dsp
+check report_ir 1 "--non-finite report cannot be combined with --format ir" --format ir --non-finite report $DSP/nan_sqrt.dsp
+check report_protocol 1 "remove --non-finite" --protocol impulse-test --non-finite report $DSP/nan_sqrt.dsp
+check report_unknown 2 "invalid value 'skip'" --non-finite skip $DSP/nan_sqrt.dsp
 
 # Comparison
 check compare_same 0 "# compare out0: identical" --double --quiet -n 64 --compare $DSP/gain.dsp $DSP/gain.dsp

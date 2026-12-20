@@ -33,6 +33,7 @@ static void run(Args args)
         }
         rejectProtocolConflicts(args);
     }
+    rejectReportAndRepeatConflicts(args);
     if (args.effect && args.nvoices == 0) {
         throw Failure("--effect requires --nvoices > 0");
     }

@@ -219,6 +219,22 @@ struct Timing {
     void             absorb(const Timing& other);
 };
 
+// The compute times of the passes of one render (--time --repeat N): one run's time
+// is the cost and noise that only adds, so the least is the estimate, and the spread
+// says how much to trust it.
+struct Passes {
+    size_t count  = 0;
+    double min    = 0.0;
+    double median = 0.0;  // the mean of the two middle times for an even count
+    double max    = 0.0;
+
+    // (max - min) / min
+    double spread() const { return (max - min) / min; }
+    // The passes of these timings, and the index of the fastest, the first of two equal
+    // ones; nothing when there are none.
+    static Optional<Passes> of(const std::vector<Timing>& timings, size_t& fastest);
+};
+
 // Accumulates the blocks of a render. The worst block is measured against its own
 // budget: a block of one frame that takes as long as one of sixty-four is closer to
 // its deadline. The first of two equally bad blocks is kept.

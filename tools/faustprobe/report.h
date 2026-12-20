@@ -121,13 +121,15 @@ class Sink {
 
 // A line on stdout.
 void writeLine(const std::string& line);
-// The table of --list-params.
+// The table of --list-params, and its controls for the JSON document: the numbers
+// at the program's width, as the table writes them with --precision full.
 void printControls(const std::string& title, const ControlMap& controls, const NumberFormat& fmt);
+Json controlsJson(const ControlMap& controls, bool isDouble);
 // The # outN: line of each output, and the JSON of the statistics and of the window.
 std::vector<std::string> channelLines(const RenderStats& stats, const NumberFormat& fmt);
 Json channelsJson(const RenderStats& stats);
 Json windowJson(const RenderStats& stats);
-// What every JSON document starts with.
+// What every JSON document starts with: its version, the provenance, the program, the rate.
 Json documentJson(const Args& args);
 // What a document holding several renders says of --eval and of the compilation.
 void describeProgram(Json& document, const Args& args, const std::vector<std::string>* evalLabels,
@@ -144,14 +146,21 @@ Json timingJson(const Timing& timing, const Optional<double>& compileSeconds = O
 // Facts that explain a render whose every output is exactly zero.
 std::vector<std::string> silenceNotes(const Probe& probe, const InputMode& input);
 
+// The # time line of --repeat, and its JSON, the passes of a timing.
+std::string passesLine(const Passes& passes);
+Json        passesJson(const Passes& passes);
+
 // The cost of several renders, for the outputs with no statistics block per render.
 class TotalTiming {
    public:
     void                     add(const Optional<Timing>& timing);
+    // The passes of --repeat, which times one render.
+    void                     addPasses(const Optional<Passes>& passes);
     std::vector<std::string> lines(double compileSeconds, size_t renders) const;
 
    private:
     Optional<Timing> fTotal;
+    Optional<Passes> fPasses;
 };
 
 // ---------------------------------------------------------------- failures
@@ -165,10 +174,45 @@ typedef std::function<std::string(size_t frame)> FrameContext;
 Optional<std::string> renderFailure(const RenderStats& stats, const Optional<std::pair<size_t, Located>>& nonFinite,
                                     const Optional<double>& failAbove, size_t frames, const NumberFormat& fmt,
                                     const FrameContext& context);
+// The value of each written control at a frame, and the last scheduled write before it.
+struct WrittenBy {
+    Assignments then;
+    struct Event {
+        size_t      frame = 0;
+        std::string path;
+        double      value = 0.0;
+    };
+    Optional<Event> lastEvent;
+
+    // A write before the first frame; the last value of a control given twice wins.
+    void record(const std::string& path, double value);
+    // A write of --at.
+    void scheduled(size_t at, const std::string& path, double value);
+    // One line per fact, unindented; and as the end of a failure's message.
+    std::vector<std::string> lines() const;
+    std::string              text() const;
+};
 // The value of each written control at that frame and the last scheduled write before
 // it; for an instrument, the notes held too.
 std::string failureContext(size_t frame, const Assignments& writtenBefore, const Schedule& schedule,
                            const ControlMap& controls);
+WrittenBy   writtenBy(size_t frame, const Assignments& writtenBefore, const Schedule& schedule,
+                      const ControlMap& controls);
+
+// A render that turned non-finite, under --non-finite report: a result, with what a
+// failure would have said.
+struct NonFiniteRender {
+    size_t    channel = 0;
+    Located   first;
+    size_t    frames = 0;  // frames with a non-finite sample on any output
+    size_t    of     = 0;  // frames rendered
+    WrittenBy by;
+
+    // Its # non-finite: lines, each prefixed with 'tag' (row 2: in a sweep).
+    std::vector<std::string> lines(const std::string& tag) const;
+    // Its non_finite object in a JSON run.
+    Json                     json() const;
+};
 // For an instrument: a write lands on the voices, on the effect or on both.
 std::string polyFailureContext(size_t frame, const Assignments& fixed, const Schedule& schedule,
                                const PolyProbe& poly);
