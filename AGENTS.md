@@ -154,6 +154,28 @@ section per gate. Do not stop at the first gate that passes.
 - Do not commit generated files, test outputs or local scratch files.
   Do not push, tag or open pull requests unless asked to.
 
+## tools/faustprobe: one of three implementations
+
+`tools/faustprobe` is the C++ port of the `faustprobe` of
+[faust-rs](https://github.com/grame-cncm/faust-rs) (`crates/cranelift-ffi`),
+which is the reference. A third implementation,
+[`@grame/faustprobe`](https://github.com/grame-cncm/faustprobe), runs on
+faustwasm. So that the three tools do not drift apart, they change together:
+
+- Any change to what the tool does (an option, a mode, a message, the text
+  or JSON output, an exit status, a default) is made in the three
+  implementations in the same batch of work, faust-rs first. A command must
+  give the same result whichever implementation runs it, and a script
+  written against one must work against the others.
+- Check the port with `make -C tools/faustprobe test`, and against faust-rs
+  as the README's "How it was checked" says. Numbers agree up to what two
+  compilers leave in the last digits; any other difference is explained.
+- A fix of a behaviour the three share is checked in the other two, and made
+  there too if they have the same fault.
+- What this port really cannot do goes in the README's "Differences from the
+  faust-rs tool". A change internal to the port that leaves its output
+  unchanged (a refactoring, a workaround for libfaust or LLVM) needs no port.
+
 ## What a report must state
 
 A number without its command is not a measurement. For every gate run:
