@@ -107,6 +107,28 @@ class StatsAccumulator {
     size_t                    fStart;  // first frame of the window
 };
 
+// Statistics of the window cut into segments of 'length' frames (--segment): one
+// RenderStats per segment, the last one shorter when 'length' does not divide the
+// window. Whether a long render grows, drifts or ends in subnormals, and when: each
+// segment is measured as a window is, its first non-finite sample included.
+class Segmenter {
+   public:
+    Segmenter(size_t length, size_t channels, bool isDouble);
+    // One frame of the window, frames coming in order: the first starts the first segment.
+    void                     push(size_t frame, const std::vector<double>& samples);
+    std::vector<RenderStats> finish();
+
+   private:
+    void close();
+
+    size_t                            fLength;
+    size_t                            fChannels;
+    bool                              fDouble;
+    size_t                            fStart = 0;  // first frame of the segment being measured
+    std::unique_ptr<StatsAccumulator> fCurrent;  // that segment, null before the first frame
+    std::vector<RenderStats>          fDone;
+};
+
 // ---------------------------------------------------------------- schedule
 
 // Something to do at a frame: --at, or a note of --note and --chord. path is the
@@ -306,6 +328,10 @@ class Probe {
     // Controls at their defaults and every piece of state zeroed: a sweep does
     // this between points, or a resonant filter rings into the next one.
     void reset();
+    // init(sampleRate) again on this instance, as a host does when the rate changes
+    // (classInit, instanceConstants, instanceResetUserInterface, instanceClear): what
+    // --check reinit=SR0 compares with a fresh instance.
+    void init(int sampleRate);
     // By path or fragment, clamped to the declared range.
     void set(const std::string& query, double value);
     // By exact path, unclamped: what a note writes is written as computed.

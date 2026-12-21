@@ -818,6 +818,39 @@ std::string Factory::shaKey() const
     return fFactory->getSHAKey();
 }
 
+// ---------------------------------------------------------------- segments
+
+Segmenter::Segmenter(size_t length, size_t channels, bool isDouble)
+    : fLength(std::max<size_t>(length, 1)), fChannels(channels), fDouble(isDouble)
+{
+}
+
+void Segmenter::push(size_t frame, const std::vector<double>& samples)
+{
+    if (fCurrent != nullptr && frame >= fStart + fLength) {
+        close();
+    }
+    if (fCurrent == nullptr) {
+        fStart = frame;
+        fCurrent.reset(new StatsAccumulator(fChannels, frame, Optional<double>(), fDouble));
+    }
+    fCurrent->push(frame, samples);
+}
+
+void Segmenter::close()
+{
+    if (fCurrent != nullptr) {
+        fDone.push_back(fCurrent->finish());
+        fCurrent.reset();
+    }
+}
+
+std::vector<RenderStats> Segmenter::finish()
+{
+    close();
+    return fDone;
+}
+
 // ---------------------------------------------------------------- instance
 
 // See engine.h.
@@ -898,6 +931,13 @@ void Probe::reset()
 {
     fDsp->instanceResetUserInterface();
     fDsp->instanceClear();
+}
+
+// See engine.h.
+void Probe::init(int sampleRate)
+{
+    fDsp->init(sampleRate);
+    fSampleRate = sampleRate;
 }
 
 // The value written is the one checkWrite reports as applied: what the command line

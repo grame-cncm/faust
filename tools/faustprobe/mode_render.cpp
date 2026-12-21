@@ -27,6 +27,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 
 #include "report.h"
 
@@ -222,9 +223,9 @@ namespace {
 
 // An invariant --check verifies on the render.
 struct Check {
-    enum class Kind { Block, Reset, Determinism, Width };
+    enum class Kind { Block, Reset, Reinit, Determinism, Width };
     Kind   kind = Kind::Reset;
-    size_t size = 0;
+    size_t size = 0;  // the block size of Block, the first rate of Reinit
 
     // As it heads the lines: block=N, reset...
     std::string name() const
@@ -234,6 +235,8 @@ struct Check {
                 return "block=" + str(size);
             case Kind::Reset:
                 return "reset";
+            case Kind::Reinit:
+                return "reinit=" + str(size);
             case Kind::Determinism:
                 return "determinism";
             default:
@@ -279,10 +282,18 @@ static std::vector<Check> parseChecks(const std::vector<std::string>& specs, siz
             push(Check::Kind::Reset, 0);
             push(Check::Kind::Determinism, 0);
             push(Check::Kind::Width, 0);
+        } else if (startsWith(spec, "reinit=")) {
+            for (const std::string& item : split(spec.substr(7), ',')) {
+                int rate;
+                if (!parseInt(trim(item), rate) || rate <= 0) {
+                    throw Failure("`--check " + spec + "`: `" + item + "` is not a sample rate");
+                }
+                push(Check::Kind::Reinit, size_t(rate));
+            }
         } else {
             if (!startsWith(spec, "block=")) {
                 throw Failure("unknown check `" + spec +
-                              "` (expected block[=N1,N2,...], reset, determinism, width or all)");
+                              "` (expected block[=N1,N2,...], reset, reinit=SR0[,SR1,...], determinism, width or all)");
             }
             for (const std::string& item : split(spec.substr(6), ',')) {
                 size_t size;
@@ -297,9 +308,9 @@ static std::vector<Check> parseChecks(const std::vector<std::string>& specs, siz
 }
 
 // See report.h.
-Samples renderForComparison(Probe& probe, const RenderSpec& spec, const Assignments& sets, const std::string& what)
+// The same on the instance as it is, not reset first.
+static Samples renderAsItIs(Probe& probe, const RenderSpec& spec, const Assignments& sets, const std::string& what)
 {
-    probe.reset();
     for (const auto& set : sets) {
         probe.set(set.first, set.second);
     }
@@ -313,10 +324,29 @@ Samples renderForComparison(Probe& probe, const RenderSpec& spec, const Assignme
     return samples;
 }
 
+// See report.h.
+Samples renderForComparison(Probe& probe, const RenderSpec& spec, const Assignments& sets, const std::string& what)
+{
+    probe.reset();
+    return renderAsItIs(probe, spec, sets, what);
+}
+
+// max_rel in decibels, rounded to 0.01 dB (half away from zero, as std::round): the
+// three faustprobes compute a logarithm with three math libraries, which may part in
+// the last bit, never in the second decimal. Minus infinity for identical renders,
+// plus infinity against a silent reference.
+static double maxDb(double maxRel)
+{
+    if (maxRel == 0.0) {
+        return -std::numeric_limits<double>::infinity();
+    }
+    return std::round(20.0 * std::log10(maxRel) * 100.0) / 100.0;
+}
+
 // One comparison as lines. 'gate' says whether a disagreement fails the command or is
-// only reported, as --check width is without a tolerance.
+// only reported, as --check width is without a tolerance; 'inDb' adds max_db.
 static std::vector<std::string> comparisonLines(const std::string& tag, const Comparison& comparison, bool gate,
-                                                const NumberFormat& fmt)
+                                                bool inDb, const NumberFormat& fmt)
 {
     std::vector<std::string> lines;
     for (const auto& entry : comparison.channels) {
@@ -337,14 +367,16 @@ static std::vector<std::string> comparisonLines(const std::string& tag, const Co
         } else {
             verdict = "within tolerance";
         }
+        std::string db = inDb ? ", max_db=" + fmt.computed(maxDb(diff.maxRel)) : "";
         lines.push_back(output + "max_abs=" + fmt.computed(diff.maxAbs) + " at " + at +
-                        ", max_rel=" + fmt.computed(diff.maxRel) + ", " + verdict);
+                        ", max_rel=" + fmt.computed(diff.maxRel) + db + ", " + verdict);
     }
     return lines;
 }
 
-// One comparison for the JSON document.
-static Json comparisonJson(const Comparison& comparison)
+// One comparison for the JSON document; max_db with each output when the tolerance was
+// given in decibels (null when infinite).
+static Json comparisonJson(const Comparison& comparison, bool inDb)
 {
     Json channels = Json::array();
     for (const auto& entry : comparison.channels) {
@@ -354,13 +386,17 @@ static Json comparisonJson(const Comparison& comparison)
             const Disagreement& d = *diff.firstBeyond;
             beyond = Json::object().set("frame", d.frame).set("value", d.value).set("reference", d.reference);
         }
-        channels.push(Json::object()
-                          .set("output", entry.first)
-                          .set("identical", diff.identical)
-                          .set("max_abs", diff.maxAbs)
-                          .set("max_abs_at", diff.maxAbsAt)
-                          .set("max_rel", diff.maxRel)
-                          .set("first_beyond", beyond));
+        Json channel = Json::object()
+                           .set("output", entry.first)
+                           .set("identical", diff.identical)
+                           .set("max_abs", diff.maxAbs)
+                           .set("max_abs_at", diff.maxAbsAt)
+                           .set("max_rel", diff.maxRel)
+                           .set("first_beyond", beyond);
+        if (inDb) {
+            channel.set("max_db", maxDb(diff.maxRel));
+        }
+        channels.push(channel);
     }
     return Json::object().set("agrees", comparison.agrees()).set("channels", channels);
 }
@@ -412,6 +448,12 @@ class Verification {
         };
         nonNegative("--tolerance", args.tolerance);
         nonNegative("--rel-tolerance", args.relTolerance);
+        if (args.toleranceDb && !std::isfinite(*args.toleranceDb)) {
+            throw Failure("--tolerance-db must be a number of decibels");
+        }
+        if (args.toleranceDb && args.relTolerance) {
+            throw Failure("--rel-tolerance and --tolerance-db both give the relative tolerance: give one");
+        }
         for (size_t output : args.compareOutputs) {
             if (output >= probe.outputs()) {
                 throw Failure("--compare-outputs " + str(output) + ": the program has " + str(probe.outputs()) +
@@ -435,8 +477,11 @@ class Verification {
             fHasReference       = true;
         }
         fTolerance.abs     = args.tolerance.has ? *args.tolerance : 0.0;
-        fTolerance.rel     = args.relTolerance.has ? *args.relTolerance : 0.0;
-        fExplicitTolerance = args.tolerance.has || args.relTolerance.has;
+        fTolerance.rel     = args.relTolerance.has  ? *args.relTolerance
+                             : args.toleranceDb.has ? std::pow(10.0, *args.toleranceDb / 20.0)
+                                                    : 0.0;
+        fExplicitTolerance = args.tolerance.has || args.relTolerance.has || args.toleranceDb.has;
+        fToleranceDb       = args.toleranceDb;
         fOutputs           = args.compareOutputs.empty() ? nullptr : &args.compareOutputs;
     }
 
@@ -477,11 +522,12 @@ class Verification {
                 throw Failure("cannot compare with `" + name + "`: " + failure.what());
             }
             verdict.lines.push_back("# compare: against " + name + ", tolerance abs=" + plainNumber(fTolerance.abs) +
-                                    " rel=" + plainNumber(fTolerance.rel));
-            for (const std::string& line : comparisonLines("compare", comparison, true, fmt)) {
+                                    (fToleranceDb ? " db=" + plainNumber(*fToleranceDb)
+                                                  : " rel=" + plainNumber(fTolerance.rel)));
+            for (const std::string& line : comparisonLines("compare", comparison, true, fToleranceDb.has, fmt)) {
                 verdict.lines.push_back(line);
             }
-            verdict.json.set("compare", comparisonJson(comparison).set("reference", name));
+            verdict.json.set("compare", comparisonJson(comparison, fToleranceDb.has).set("reference", name));
             if (!comparison.agrees()) {
                 failed("the render differs from `" + name + "` beyond the tolerance", comparison);
             }
@@ -499,10 +545,10 @@ class Verification {
             } catch (const Failure& failure) {
                 throw Failure(tag + ": " + failure.what());
             }
-            for (const std::string& line : comparisonLines(tag, comparison, gate, fmt)) {
+            for (const std::string& line : comparisonLines(tag, comparison, gate, fToleranceDb.has, fmt)) {
                 verdict.lines.push_back(line);
             }
-            checksJson.push(comparisonJson(comparison).set("check", check.name()).set("gate", gate));
+            checksJson.push(comparisonJson(comparison, fToleranceDb.has).set("check", check.name()).set("gate", gate));
             if (gate && !comparison.agrees()) {
                 failed("--" + tag + " failed: the render is not the same", comparison);
             }
@@ -514,8 +560,9 @@ class Verification {
     }
 
    private:
-    Tolerance                  fTolerance;  // --tolerance, --rel-tolerance
+    Tolerance                  fTolerance;  // --tolerance, --rel-tolerance or --tolerance-db
     bool                       fExplicitTolerance = false;  // makes --check width a gate
+    Optional<double>           fToleranceDb;  // --tolerance-db, as given
     const std::vector<size_t>* fOutputs           = nullptr;  // --compare-outputs; null for all
     std::vector<Check>         fChecks;  // --check
     std::unique_ptr<Probe>     fOther;  // --compare: the second program
@@ -569,6 +616,22 @@ class Verification {
             case Check::Kind::Reset:
                 samples = renderForComparison(subject.probe, subject.spec, subject.fixed, tag);
                 break;
+            case Check::Kind::Reinit: {
+                // a first life at the first rate, under the same writes and schedule,
+                // whatever it gives; then init at the render's rate, and the writes again,
+                // as a host does
+                const int firstRate = int(check.size);
+                Probe     again(subject.factory, firstRate);
+                for (const auto& set : subject.fixed) {
+                    again.set(set.first, set.second);
+                }
+                again.render(subject.spec, [](size_t, const std::vector<double>&) {});
+                again.init(args.sr);
+                lines.push_back("# " + tag + ": " + str(subject.spec.frames) + " frames at " + str(firstRate) +
+                                " Hz, then init(" + str(args.sr) + ") on the same instance");
+                samples = renderAsItIs(again, subject.spec, subject.fixed, tag);
+                break;
+            }
             case Check::Kind::Determinism: {
                 std::string key = determinismRender(args, samples);
                 lines.push_back("# " + tag + ": a second compilation gives " +
@@ -603,6 +666,7 @@ struct Rendered {
     bool                     dumping = false;
     Optional<NonFiniteRender> nonFinite;  // where it turned non-finite, under --non-finite report
     Optional<Passes>          passes;  // the passes of --repeat; stats.timing is then the fastest's
+    std::vector<RenderStats>  segments;  // the statistics of each segment of --segment
 };
 
 // What a run will do, validated before any render.
@@ -676,6 +740,18 @@ class Run {
         }
         if (args.describe && args.format == Format::Ir) {
             throw Failure("--describe cannot be combined with --format ir");
+        }
+        if (args.segment) {
+            double seconds = *args.segment;
+            if (!(seconds > 0.0 && std::isfinite(seconds))) {
+                throw Failure("--segment takes a positive number of seconds");
+            }
+            double frames = std::round(seconds * double(args.sr));
+            if (frames < 1.0) {
+                throw Failure("--segment " + plainNumber(seconds) + ": shorter than a frame at " +
+                              std::to_string(args.sr) + " Hz");
+            }
+            fSegment = size_t(frames);
         }
         fSweepCsv = sweeping && args.format == Format::Csv;
     }
@@ -787,6 +863,7 @@ class Run {
     Verification      fVerification;
     RenderSpec        fSpec;
     bool              fSweepCsv = false;  // a sweep printed as CSV: the rows are the output, no per-frame dump
+    Optional<size_t>  fSegment;  // --segment, in frames
 
     // The swept controls, the measures, the bargraphs.
     std::vector<std::string> sweepHeader() const
@@ -881,8 +958,15 @@ class Run {
         if (wantSamples) {
             rendered.collected.assign(fProbe.outputs(), std::vector<double>());
         }
-        size_t every = std::max<size_t>(args.every, 1);
+        size_t                     every = std::max<size_t>(args.every, 1);
+        std::unique_ptr<Segmenter> segmenter;
+        if (fSegment) {
+            segmenter.reset(new Segmenter(*fSegment, fProbe.outputs(), args.compile.isDouble));
+        }
         rendered.stats = fProbe.render(fSpec, [&](size_t frame, const std::vector<double>& samples) {
+            if (segmenter != nullptr) {
+                segmenter->push(frame, samples);
+            }
             if (wantSamples) {
                 for (size_t ch = 0; ch < samples.size(); ch++) {
                     rendered.collected[ch].push_back(samples[ch]);
@@ -897,6 +981,9 @@ class Run {
         });
         if (writer != nullptr) {
             writer->finish();
+        }
+        if (segmenter != nullptr) {
+            rendered.segments = segmenter->finish();
         }
         // A non-finite sample invalidates a measurement, so the free path
         // fails on it. The .ir path must not: the reference corpus holds DSPs
@@ -995,6 +1082,9 @@ class Run {
         if (!fMeasures.addReduced(entry, rendered.measured)) {
             entry.set("channels", channelsJson(rendered.stats));
         }
+        if (fSegment) {
+            entry.set("segments", segmentsJson(rendered.segments));
+        }
         fMeasures.addDescribed(entry, rendered.measured);
         if (!rendered.bargraphs.empty()) {
             Json shown = Json::object();
@@ -1051,6 +1141,7 @@ class Run {
         if (rendered.nonFinite) {
             sink.sayAll(rendered.nonFinite.value.lines(""));
         }
+        sink.sayAll(segmentLines(rendered.segments, fFmt));
         sink.sayAll(fMeasures.lines(rendered.measured, fFmt));
         for (const auto& bargraph : rendered.bargraphs) {
             sink.say("# bargraph " + bargraph.first + "=" + fFmt.sample(bargraph.second));

@@ -510,6 +510,53 @@ Json channelsJson(const RenderStats& stats)
     return channels;
 }
 
+// See report.h.
+std::vector<std::string> segmentLines(const std::vector<RenderStats>& segments, const NumberFormat& fmt)
+{
+    std::vector<std::string> lines;
+    for (size_t k = 0; k < segments.size(); k++) {
+        const RenderStats&       segment  = segments[k];
+        std::string              head     = "# segment " + str(k) + " " + str(segment.windowStart) + ".." +
+                               str(segment.windowStart + segment.windowLength) + " ";
+        std::vector<std::string> channels = channelLines(segment, fmt);
+        for (size_t ch = 0; ch < channels.size(); ch++) {
+            const ChannelStats& channel = segment.channels[ch];
+            lines.push_back(head + channels[ch].substr(2) +
+                            (channel.firstNonFinite ? " non_finite_at=" + str(channel.firstNonFinite.value.frame) : ""));
+        }
+    }
+    return lines;
+}
+
+// See report.h.
+Json segmentsJson(const std::vector<RenderStats>& segments)
+{
+    Json all = Json::array();
+    for (const RenderStats& segment : segments) {
+        Json channels = Json::array();
+        for (const ChannelStats& c : segment.channels) {
+            Optional<size_t> firstNonFinite;
+            if (c.firstNonFinite) {
+                firstNonFinite = c.firstNonFinite.value.frame;
+            }
+            channels.push(Json::object()
+                              .set("peak", c.peak)
+                              .set("rms", c.rms)
+                              .set("dc", c.dc)
+                              .set("peak_at", c.peakAt)
+                              .set("subnormal", c.subnormal)
+                              .set("subnormal_at", c.subnormalAt)
+                              .set("first_non_finite", firstNonFinite));
+        }
+        all.push(Json::object()
+                     .set("start", segment.windowStart)
+                     .set("frames", segment.windowLength)
+                     .set("non_finite_frames", segment.nonFiniteFrames)
+                     .set("channels", channels));
+    }
+    return all;
+}
+
 // The window the statistics are over.
 Json windowJson(const RenderStats& stats)
 {

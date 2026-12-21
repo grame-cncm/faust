@@ -147,6 +147,29 @@ check not_invariant 1 "time invariance" --double --freqresp 8 $DSP/lfo.dsp
 # a 0.5 Hz LFO on a one-pole: at its crest after 24000 frames, where 37 frames do not see it move
 check slow_lfo 1 "a shift of 37 frames did not see it change" --sr 48000 -n 48000 --settle 24000 --freqresp 4 $DSP/slow_lfo.dsp
 
+# --check reinit=SR0: initialized at SR0 and run, then initialized again at --sr, the
+# instance gives what a fresh one gives: the phase step 440 / SR is the second rate's
+check reinit 0 "# check reinit=192000 out0: identical" --double --quiet -n 512 --sr 48000 --check reinit=44100,192000 $DSP/rate.dsp
+check reinit_line 0 "# check reinit=44100: 512 frames at 44100 Hz, then init(48000) on the same instance" --double --quiet -n 512 --sr 48000 --check reinit=44100 $DSP/rate.dsp
+check reinit_not_a_rate 1 "\`--check reinit=0\`: \`0\` is not a sample rate" --quiet --check reinit=0 $DSP/rate.dsp
+
+# --tolerance-db: -60 dB is 1e-3 of the reference's peak; 0.5 against 0.5005 is 0.000999 of it
+check tolerance_db 0 "max_rel=0.000999000999000889, max_db=-60.01, within tolerance" --double --quiet -n 4 --in dc --compare $DSP/gain.dsp --set-a gain=0.5 --set-b gain=0.5005 --tolerance-db -60 $DSP/gain.dsp
+check tolerance_db_beyond 1 "max_db=-58.43, first beyond tolerance: frame 0" --double --quiet -n 4 --in dc --compare $DSP/gain.dsp --set-a gain=0.5 --set-b gain=0.5006 --tolerance-db=-60 $DSP/gain.dsp
+check tolerance_db_line 0 "# compare: against tests/dsp/gain.dsp, tolerance abs=0 db=-60" --double --quiet -n 4 --in dc --set-b gain=0.5005 --compare $DSP/gain.dsp --tolerance-db -60 $DSP/gain.dsp
+check tolerance_db_json 1 '"max_db": -58.43' --double --format json -n 4 --in dc --compare $DSP/gain.dsp --set-b gain=0.5006 --tolerance-db -60 $DSP/gain.dsp
+check tolerance_db_and_rel 1 "--rel-tolerance and --tolerance-db both give the relative tolerance: give one" --compare $DSP/gain.dsp --tolerance-db -60 --rel-tolerance 1e-3 $DSP/gain.dsp
+
+# --segment: per segment of the window, its statistics; 0.004 s at 1 kHz is 4 frames
+check segment 0 "# segment 2 8..10 out0: peak=0.5 rms=0.5 dc=0.5 finite=yes peak_at=8" --double --quiet -n 10 --sr 1000 --in dc --segment 0.004 $DSP/gain.dsp
+check segment_skip 0 "# segment 0 3..7 out0: peak=0.5 rms=0.5 dc=0.5 finite=yes peak_at=3" --double --quiet -n 10 --skip 3 --sr 1000 --in dc --segment 0.004 $DSP/gain.dsp
+# out1 is 1 until g = 1 at frame 5, then NaN: in frames 4..8, one 1 and three NaN
+check segment_non_finite 1 "# segment 1 4..8 out1: peak=1.0 rms=0.5 dc=0.25 finite=no peak_at=4 non_finite_at=5" --double --quiet -n 8 --sr 1000 --in dc --at 5 g=1 --non-finite report --segment 0.004 $DSP/nan_sqrt.dsp
+check segment_json 1 '"non_finite_frames": 3' --double --format json -n 8 --sr 1000 --in dc --at 5 g=1 --non-finite report --segment 0.004 $DSP/nan_sqrt.dsp
+check segment_zero 1 "--segment takes a positive number of seconds" --quiet --segment 0 $DSP/gain.dsp
+check segment_sweep 1 "--segment cannot be combined with --sweep: it measures one render" --quiet --segment 1 --sweep gain=0.1,0.2 $DSP/gain.dsp
+check segment_protocol 1 "remove --segment" --protocol impulse-test --segment 1 $DSP/gain.dsp
+
 # Polyphony: the outputs are what the note wrote
 check poly_note 0 "0,440.0,1.0,1.0" --double --nvoices 1 -n 1 --note 69:127@0 $DSP/synth.dsp
 check poly_key_off 0 "4,440.0,1.0,0.0" --double --nvoices 1 -n 5 --note 69:127@0..4 $DSP/synth.dsp

@@ -68,6 +68,15 @@ faustprobe --double --in dc -n 4096 --sweep g=0,1,0.25 --reduce peak --non-finit
 # what does it cost? the fastest of 5 passes, and their spread
 faustprobe --double --quiet --time --repeat 5 -n 44100 file.dsp
 
+# does init() at a new rate give what a fresh instance gives? (a host that changes rate)
+faustprobe --quiet -n 44100 --sr 48000 --check reinit=44100,192000 file.dsp
+
+# within -60 dB of a saved render, the gap printed in decibels
+faustprobe --double --quiet -n 44100 --ref old.f64 --tolerance-db -60 file.dsp
+
+# a long render measured second by second: level, drift, subnormals, first NaN
+faustprobe --quiet -n 441000 --segment 1 --non-finite report file.dsp
+
 # which tool, which build, which libfaust?
 faustprobe -v --format json
 
@@ -203,7 +212,12 @@ and Tech 3342 (cases 1 to 4).
   29 commands run by the three implementations (faust-rs, this one,
   `@grame/faustprobe`), the same text, JSON and exit status but for the
   provenance, the durations, the wording of usage errors and the last digits
-  of two compilers; `tests/run.sh` checks each option.
+  of two compilers; `tests/run.sh` checks each option;
+- `--check reinit=SR0`, `--tolerance-db` and `--segment` (step 4 of the audit):
+  the 31 commands of their faust-rs snapshots run by the three implementations,
+  the same text, JSON and exit status but for the last digits of the compilers
+  (the last digits of an RMS or a DC in 5 runs, and in one the gaps
+  `--check width` measures in single precision); `tests/run.sh` checks each option.
 
 ## Layout
 

@@ -47,6 +47,10 @@ Render:
   --skip N                     Exclude the first N frames from dump and statistics
   --every N                    Print one frame out of N [default: 1]
   --fail-above LEVEL           Fail when a sample exceeds LEVEL in magnitude
+  --segment SECONDS            Also measure the window in segments of SECONDS: per
+                               segment and output, the statistics and the first
+                               non-finite sample (# segment lines, a JSON
+                               segments array); one plain render only
   --non-finite fail|report     What a render with a non-finite sample is: an error
                                that stops the command, or a result whose row says
                                where (# non-finite: lines, non_finite_frame and
@@ -78,9 +82,13 @@ Comparison:
   --set-b PATH=VALUE           --set for OTHER only, under --compare (repeatable)
   --tolerance ABS              Largest accepted |a - b| (0, bit equality, by default)
   --rel-tolerance REL          Tolerance relative to the reference's peak
+  --tolerance-db DB            --rel-tolerance in decibels (-60 is 1e-3); every
+                               comparison then reports max_db, to 0.01 dB
   --compare-outputs N,...      Outputs a comparison or a check looks at
   --check CHECK                Check an invariant (repeatable): block[=N1,N2,...],
-                               reset, determinism, width, all
+                               reset, reinit=SR0[,SR1,...] (initialized at SR0, run,
+                               initialized again at --sr), determinism, width,
+                               all (but reinit)
 
 Sweeps and measures:
   --sweep PATH=V1,V2,...       Sweep a control (repeatable: cartesian product)
@@ -466,6 +474,7 @@ class Parser {
         list("--set-b", "PATH=VALUE", a.setB);
         number("--tolerance", "ABS", a.tolerance);
         number("--rel-tolerance", "REL", a.relTolerance);
+        number("--tolerance-db", "DB", a.toleranceDb);
         valued("--compare-outputs", "N,...", [this, &a](const std::string& value) {
             for (const std::string& item : split(value, ',')) {
                 size_t output;
@@ -477,6 +486,7 @@ class Parser {
         });
         list("--check", "CHECK", a.checks);
         number("--fail-above", "LEVEL", a.failAbove);
+        number("--segment", "SECONDS", a.segment);
         valued("--non-finite", "fail|report", [&a](const std::string& value) {
             if (value == "fail") {
                 a.nonFinite = NonFiniteMode::Fail;
@@ -662,7 +672,7 @@ class Parser {
                   "--voice-stop-level", "--train", "--loss-lane",   "--grad-lane",        "--optimizer",
                   "--lr",        "--blocks",       "--reset-per-block", "--fd-check",     "--fd-step",
                   "--fd-tolerance", "--train-verbose", "--time",    "--freqresp",         "--settle",
-                  "--linearity-tolerance", "--non-finite", "--repeat"}) {
+                  "--linearity-tolerance", "--non-finite", "--repeat", "--segment", "--tolerance-db"}) {
                 if (given(name)) {
                     usageError("the argument '" + shown("--svg") + "' cannot be used with '" + name + "'");
                 }
@@ -718,6 +728,13 @@ void rejectReportAndRepeatConflicts(const Args& args)
         conflicts.insert(conflicts.end(), otherModes.begin(), otherModes.end());
         refuse(conflicts, "--repeat cannot be combined with ", ": it times the passes of one render");
     }
+    if (args.segment) {
+        std::vector<Refusal> conflicts = {{"--sweep", !args.sweeps.empty()},
+                                          {"--points", args.points.has},
+                                          {"--format ir", args.format == Format::Ir}};
+        conflicts.insert(conflicts.end(), otherModes.begin(), otherModes.end());
+        refuse(conflicts, "--segment cannot be combined with ", ": it measures one render");
+    }
 }
 
 // See cli.h.
@@ -757,6 +774,7 @@ void rejectProtocolConflicts(const Args& args)
         {"--svg", args.svg.has},
         {"--non-finite", args.nonFinite != NonFiniteMode::Fail},
         {"--repeat", args.repeat.has},
+        {"--segment", args.segment.has},
     };
     std::vector<std::string> offenders;
     for (const auto& flag : flags) {

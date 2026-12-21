@@ -69,9 +69,11 @@ struct Args {
     Optional<std::string>    reference;
     std::vector<std::string> setA, setB;
     Optional<double>         tolerance, relTolerance;
+    Optional<double>         toleranceDb;  // --tolerance-db: --rel-tolerance in decibels
     std::vector<size_t>      compareOutputs;
     std::vector<std::string> checks;
     Optional<double>         failAbove;
+    Optional<double>         segment;  // --segment SECONDS
     NonFiniteMode            nonFinite = NonFiniteMode::Fail;
     Format                   format = Format::Csv;
     std::vector<std::string> sweeps;
@@ -130,7 +132,7 @@ void refuse(const std::vector<Refusal>& conflicts, const std::string& before, co
 
 // What --protocol impulse-test does not take.
 void rejectProtocolConflicts(const Args& args);
-// Where --non-finite report and --repeat do not apply, and a --repeat of no pass.
+// Where --non-finite report, --repeat and --segment do not apply, and a --repeat of no pass.
 void rejectReportAndRepeatConflicts(const Args& args);
 // Whether --compare, --ref or --check was given.
 bool verificationRequested(const Args& args);

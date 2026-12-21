@@ -129,6 +129,10 @@ Json controlsJson(const ControlMap& controls, bool isDouble);
 std::vector<std::string> channelLines(const RenderStats& stats, const NumberFormat& fmt);
 Json channelsJson(const RenderStats& stats);
 Json windowJson(const RenderStats& stats);
+// --segment: per segment and output, the line of channelLines after the segment's
+// number and frames, with the first non-finite sample when there is one; and for JSON.
+std::vector<std::string> segmentLines(const std::vector<RenderStats>& segments, const NumberFormat& fmt);
+Json segmentsJson(const std::vector<RenderStats>& segments);
 // What every JSON document starts with: its version, the provenance, the program, the rate.
 Json documentJson(const Args& args);
 // What a document holding several renders says of --eval and of the compilation.
