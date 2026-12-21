@@ -109,6 +109,10 @@ class FAUST_API DecoratorUI : public UI
         virtual void addSoundfile(const char* label, const char* filename, Soundfile** sf_zone) { fUI->addSoundfile(label, filename, sf_zone); }
     
         virtual void declare(FAUSTFLOAT* zone, const char* key, const char* val) { fUI->declare(zone, key, val); }
+
+        // -- convolutions
+        virtual void addConvolve(const char* label, const char* url, int channels, int length, size_t bytes, Convolve* zone)
+        { fUI->addConvolve(label, url, channels, length, bytes, zone); }
     
 };
 

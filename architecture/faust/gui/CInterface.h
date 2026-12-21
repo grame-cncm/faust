@@ -37,6 +37,16 @@ extern "C" {
     
 struct Soundfile;
 
+/* the responses of convolve("label", N, M), shared with UI.h : see there */
+#ifndef FAUST_CONVOLVE_STRUCT
+#define FAUST_CONVOLVE_STRUCT
+struct Convolve {
+    int   fCurrent;
+    int   fCount;
+    void* fData;
+};
+#endif
+
 /*******************************************************************************
  * UI, Meta and MemoryManager structures for C code.
  ******************************************************************************/
@@ -67,6 +77,10 @@ typedef void (* addSoundfileFun) (void* ui_interface, const char* label, const c
 
 typedef void (* declareFun) (void* ui_interface, FAUSTFLOAT* zone, const char* key, const char* value);
 
+// -- convolutions : the element of convolve("label", N, M), the bytes of one prepared response
+
+typedef void (* addConvolveFun) (void* ui_interface, const char* label, const char* url, int channels, int length, size_t bytes, struct Convolve* zone);
+
 typedef struct {
 
     void* uiInterface;
@@ -84,6 +98,7 @@ typedef struct {
     addVerticalBargraphFun addVerticalBargraph;
     addSoundfileFun addSoundfile;
     declareFun declare;
+    addConvolveFun addConvolve;  /* last, so that the older fields keep their places ; may be null */
 
 } UIGlue;
 

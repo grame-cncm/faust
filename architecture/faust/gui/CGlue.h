@@ -74,6 +74,13 @@ class UIFloat
         // -- metadata declarations
 
         virtual void declare(float* zone, const char* key, const char* val) {}
+
+        // the places of UIReal<float> after declare, so that the glue reaches addConvolve
+        virtual int sizeOfFAUSTFLOAT() { return sizeof(float); }
+
+        // -- convolutions
+
+        virtual void addConvolve(const char* label, const char* url, int channels, int length, size_t bytes, Convolve* zone) {}
 };
 
 static void openTabBoxGlueFloat(void* cpp_interface, const char* label)
@@ -154,6 +161,12 @@ static void declareGlueFloat(void* cpp_interface, float* zone, const char* key, 
     ui_interface->declare(zone, key, value);
 }
 
+static void addConvolveGlueFloat(void* cpp_interface, const char* label, const char* url, int channels, int length, size_t bytes, Convolve* zone)
+{
+    UIFloat* ui_interface = static_cast<UIFloat*>(cpp_interface);
+    ui_interface->addConvolve(label, url, channels, length, bytes, zone);
+}
+
 class UIDouble
 {
 
@@ -190,6 +203,13 @@ class UIDouble
         // -- metadata declarations
 
         virtual void declare(double* zone, const char* key, const char* val) {}
+
+        // the places of UIReal<double> after declare, so that the glue reaches addConvolve
+        virtual int sizeOfFAUSTFLOAT() { return sizeof(double); }
+
+        // -- convolutions
+
+        virtual void addConvolve(const char* label, const char* url, int channels, int length, size_t bytes, Convolve* zone) {}
 };
 
 static void openTabBoxGlueDouble(void* cpp_interface, const char* label)
@@ -270,6 +290,12 @@ static void declareGlueDouble(void* cpp_interface, double* zone, const char* key
     ui_interface->declare(zone, key, value);
 }
 
+static void addConvolveGlueDouble(void* cpp_interface, const char* label, const char* url, int channels, int length, size_t bytes, Convolve* zone)
+{
+    UIDouble* ui_interface = static_cast<UIDouble*>(cpp_interface);
+    ui_interface->addConvolve(label, url, channels, length, bytes, zone);
+}
+
 static void buildUIGlue(UIGlue* glue, UI* ui_interface, bool is_double)
 {
     glue->uiInterface = ui_interface;
@@ -288,6 +314,7 @@ static void buildUIGlue(UIGlue* glue, UI* ui_interface, bool is_double)
         glue->addVerticalBargraph = reinterpret_cast<addVerticalBargraphFun>(addVerticalBargraphGlueDouble);
         glue->addSoundfile = reinterpret_cast<addSoundfileFun>(addSoundfileGlueDouble);
         glue->declare = reinterpret_cast<declareFun>(declareGlueDouble);
+        glue->addConvolve = addConvolveGlueDouble;
     } else {
         glue->openTabBox = reinterpret_cast<openTabBoxFun>(openTabBoxGlueFloat);
         glue->openHorizontalBox = reinterpret_cast<openHorizontalBoxFun>(openHorizontalBoxGlueFloat);
@@ -302,6 +329,7 @@ static void buildUIGlue(UIGlue* glue, UI* ui_interface, bool is_double)
         glue->addVerticalBargraph = reinterpret_cast<addVerticalBargraphFun>(addVerticalBargraphGlueFloat);
         glue->addSoundfile = reinterpret_cast<addSoundfileFun>(addSoundfileGlueFloat);
         glue->declare = reinterpret_cast<declareFun>(declareGlueFloat);
+        glue->addConvolve = addConvolveGlueFloat;
     }
 }
     
@@ -362,6 +390,10 @@ struct UIInterface
     // -- metadata declarations
     
     virtual void declare(double* zone, const char* key, const char* val) = 0;
+
+    // -- convolutions
+
+    virtual void addConvolve(const char* label, const char* url, int channels, int length, size_t bytes, Convolve* zone) {}
     
 };
     
@@ -497,6 +529,13 @@ struct UITemplate : public UIInterface
         declareGlueDouble(fCPPInterface, zone, key, val);
     }
 
+    // -- convolutions
+
+    void addConvolve(const char* label, const char* url, int channels, int length, size_t bytes, Convolve* zone)
+    {
+        addConvolveGlueFloat(fCPPInterface, label, url, channels, length, bytes, zone);
+    }
+
 };
     
 // EXT_REAL is the FAUSTFLOAT of the code that uses the glue, the type of the zones and values of the
@@ -625,6 +664,13 @@ struct UIGlueTemplateReal : public UIInterface
     void declare(double* zone, const char* key, const char* val)
     {
         fGlue->declare(fGlue->uiInterface, reinterpret_cast<EXT_REAL*>(zone), key, val);
+    }
+
+    // -- convolutions : a glue without the field leaves it null
+
+    void addConvolve(const char* label, const char* url, int channels, int length, size_t bytes, Convolve* zone)
+    {
+        if (fGlue->addConvolve) fGlue->addConvolve(fGlue->uiInterface, label, url, channels, length, bytes, zone);
     }
     
 };

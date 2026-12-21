@@ -55,13 +55,17 @@ struct itemInfo {
     std::string address;
     std::string url;
     int index;
+    bool indexed;                // "index" was given
+    int channels;                // convolve : N
+    int length;                  // convolve : M
+    unsigned long long dataBytes; // convolve : the bytes of one prepared response
     double init;
     double fmin;
     double fmax;
     double step;
     std::vector<std::pair<std::string, std::string> > meta;
     
-    itemInfo():index(0), init(0.), fmin(0.), fmax(0.), step(0.)
+    itemInfo():index(0), indexed(false), channels(0), length(0), dataBytes(0), init(0.), fmin(0.), fmax(0.), step(0.)
     {}
 };
 
@@ -516,6 +520,25 @@ static bool parseUI(const char*& p, std::vector<itemInfo>& uiItems, int& numItem
                 else if (label == "index") {
                     if (parseChar(p, ':') && parseDouble(p, dbl)) {
                         uiItems[numItems].index = int(dbl);
+                        uiItems[numItems].indexed = true;
+                    }
+                }
+                
+                else if (label == "channels") {
+                    if (parseChar(p, ':') && parseDouble(p, dbl)) {
+                        uiItems[numItems].channels = int(dbl);
+                    }
+                }
+                
+                else if (label == "length") {
+                    if (parseChar(p, ':') && parseDouble(p, dbl)) {
+                        uiItems[numItems].length = int(dbl);
+                    }
+                }
+                
+                else if (label == "data_bytes") {
+                    if (parseChar(p, ':') && parseDouble(p, dbl)) {
+                        uiItems[numItems].dataBytes = (unsigned long long)dbl;
                     }
                 }
                 

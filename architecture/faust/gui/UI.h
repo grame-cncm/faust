@@ -52,11 +52,14 @@ struct Soundfile;
  * is silent. A response may be rewritten in place while the DSP plays.
  ******************************************************************************/
 
+#ifndef FAUST_CONVOLVE_STRUCT
+#define FAUST_CONVOLVE_STRUCT
 struct Convolve {
     int   fCurrent;
     int   fCount;
     void* fData;
 };
+#endif
 
 template <typename REAL>
 struct FAUST_API UIReal {
@@ -88,11 +91,6 @@ struct FAUST_API UIReal {
     
     virtual void addSoundfile(const char* label, const char* filename, Soundfile** sf_zone) = 0;
 
-    // -- convolutions : the element of convolve("label", N, M), the bytes of one prepared response
-
-    virtual void addConvolve(const char* /*label*/, const char* /*url*/, int /*channels*/, int /*length*/,
-                             size_t /*bytes*/, Convolve* /*zone*/) {}
-    
     // -- metadata declarations
     
     virtual void declare(REAL* /*zone*/, const char* /*key*/, const char* /*val*/) {}
@@ -101,6 +99,13 @@ struct FAUST_API UIReal {
     // compiled with its own FAUSTFLOAT, also defines UIReal<float> and UIReal<double>, and the client
     // can get the libfaust definition of this function.
     virtual int sizeOfFAUSTFLOAT() { return sizeof(REAL); }
+
+    // -- convolutions : the element of convolve("label", N, M), the bytes of one prepared response.
+    // Last in the class, so that the places of the older methods in the table of virtual functions,
+    // which libfaust and the C glue rely on, do not move.
+
+    virtual void addConvolve(const char* /*label*/, const char* /*url*/, int /*channels*/, int /*length*/,
+                             size_t /*bytes*/, Convolve* /*zone*/) {}
 };
 
 struct FAUST_API UI : public UIReal<FAUSTFLOAT> {

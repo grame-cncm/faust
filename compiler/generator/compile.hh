@@ -142,6 +142,10 @@ class Compiler : public virtual Garbageable {
 
     // Analyze delay type
     virtual DelayType analyzeDelayType(Tree sig) = 0;
+
+    // the bytes of one prepared response of a convolve of n channels of m coefficients, for the
+    // description of its element (0 for a compiler that does not emit the construction)
+    virtual size_t convolveDataBytes(int n, int m) { return 0; }
 };
 
 #define generateEquivRecGroup generateRecGroup

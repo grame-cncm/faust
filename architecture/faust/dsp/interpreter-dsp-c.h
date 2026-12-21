@@ -269,6 +269,18 @@ extern "C"
     LIBFAUST_API void computeCInterpreterDSPInstance(interpreter_dsp* dsp, int count, FAUSTFLOAT** input, FAUSTFLOAT** output);
     
     /**
+     * Write one prepared response of a convolve("label", N, M) element (see dsp::prepare).
+     *
+     * @param dsp - the DSP instance
+     * @param zone - the zone given by addConvolve
+     * @param coefficients - the N channels of M coefficients, the channel c at c * M
+     * @param data - the bytes given by addConvolve, 64-aligned
+     *
+     * @return false when the zone is not an element of this DSP
+     */
+    LIBFAUST_API bool prepareCInterpreterDSPInstance(interpreter_dsp* dsp, struct Convolve* zone, const double* coefficients, void* data);
+    
+    /**
      * Create a Faust DSP instance.
      *
      * @param factory - the Faust DSP factory

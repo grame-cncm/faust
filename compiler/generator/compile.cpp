@@ -775,6 +775,9 @@ void Compiler::generateWidgetCode(Tree fulllabel, Tree varname, Tree sig)
         fClass->addUICode(subst("ui_interface->addConvolve(\"$0\", \"$1\", $2, $3, size_t($2) * FaustConvolveM$3::CBYTES, &$4);",
                                 checkNullLabel(varname, label), ((url == "") ? prepareURL(label).c_str() : url.c_str()),
                                 T(cn), T(cm), tree2str(varname)));
+        fJSON.addConvolve(checkNullLabel(varname, label).c_str(),
+                          ((url == "") ? prepareURL(label).c_str() : url.c_str()), cn, cm, convolveDataBytes(cn, cm),
+                          nullptr);
     } else if (isSigSoundfile(sig, path)) {
         fClass->incUIActiveCount();
         fClass->incUISoundfileCount();

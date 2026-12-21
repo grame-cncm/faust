@@ -58,6 +58,7 @@
 #define REAL_ADR(index)      reinterpret_cast<REAL*>(&memory_block[index])
 #define REAL_EXT_ADR(index)  reinterpret_cast<EXT_REAL*>(&memory_block[index])
 #define SOUNDFILE_ADR(index) reinterpret_cast<Soundfile**>(&memory_block[index])
+#define CONVOLVE_ADR(index) reinterpret_cast<Convolve*>(&memory_block[index])
 
 typedef std::function<void(FAUSTFLOAT)> ReflectFunction;
 typedef std::function<FAUSTFLOAT()> ModifyFunction;
@@ -392,6 +393,8 @@ struct FAUST_API JSONUIDecoderReal : public JSONUIDecoderBase {
                 ui_interface->addCheckButton(it.label.c_str(), &static_cast<ZoneParam*>(fPathInputTable[countIn])->fZone);
             } else if (type == "soundfile") {
                 // Nothing
+            } else if (type == "convolve") {
+                // Nothing : a proxy has no zone to prepare
             } else if (type == "hbargraph") {
                 ui_interface->addHorizontalBargraph(it.label.c_str(), &static_cast<ZoneParam*>(fPathOutputTable[countOut])->fZone, min, max);
             } else if (type == "vbargraph") {
@@ -468,6 +471,12 @@ struct FAUST_API JSONUIDecoderReal : public JSONUIDecoderBase {
                 REAL_UI(ui_interface)->addCheckButton(it.label.c_str(), REAL_ADR(index));
             } else if (type == "soundfile") {
                 REAL_UI(ui_interface)->addSoundfile(it.label.c_str(), it.url.c_str(), SOUNDFILE_ADR(index));
+            } else if (type == "convolve") {
+                // the zone is in the memory of the DSP only when the description gives its index
+                if (it.indexed) {
+                    REAL_UI(ui_interface)->addConvolve(it.label.c_str(), it.url.c_str(), it.channels, it.length,
+                                                       size_t(it.dataBytes), CONVOLVE_ADR(index));
+                }
             } else if (type == "hbargraph") {
                 REAL_UI(ui_interface)->addHorizontalBargraph(it.label.c_str(), REAL_ADR(index), min, max);
             } else if (type == "vbargraph") {
@@ -538,6 +547,11 @@ struct FAUST_API JSONUIDecoderReal : public JSONUIDecoderBase {
                 ui_interface->addCheckButton(ui_interface->uiInterface, it.label.c_str(), REAL_EXT_ADR(index));
             } else if (type == "soundfile") {
                 ui_interface->addSoundfile(ui_interface->uiInterface, it.label.c_str(), it.url.c_str(), SOUNDFILE_ADR(index));
+            } else if (type == "convolve") {
+                if (it.indexed && ui_interface->addConvolve) {
+                    ui_interface->addConvolve(ui_interface->uiInterface, it.label.c_str(), it.url.c_str(), it.channels,
+                                              it.length, size_t(it.dataBytes), CONVOLVE_ADR(index));
+                }
             } else if (type == "hbargraph") {
                 ui_interface->addHorizontalBargraph(ui_interface->uiInterface, it.label.c_str(), REAL_EXT_ADR(index), min, max);
             } else if (type == "vbargraph") {

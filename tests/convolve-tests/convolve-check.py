@@ -18,7 +18,13 @@ The judges, per program :
   cleared    the same samples, bit for bit, in a second run after instanceClear ;
   bounds     a number K + 4 gives the samples of K - 1, a number -3 those of 0 ;
   silence    without data (fCount = 0), every sample is +0 ;
-  run        prepare recognizes each zone, and returns false without writing for a foreign zone.
+  run        prepare recognizes each zone, and returns false without writing for a foreign zone ;
+  poly, polyvoices, par, glue
+             through mydsp_poly (4 voices, all computed, with grouped or individual voice UIs), a
+             dsp_parallelizer and the C glue : one zone per element, the voices of a polyphony sharing
+             theirs, prepared once ; the output of the voices is the sum of 4 instances in the order of
+             the mix, and two instances side by side give the output of one, bit for bit (for M up to
+             4096 and the programs of several elements).
 
 The programs are one element per length and number of channels, and two programs of two elements
 of different lengths. The instance is a clone, seen through a decorator_dsp.
@@ -26,7 +32,11 @@ of different lengths. The instance is a clone, seen through a decorator_dsp.
 Each planted fault (a mutation of the generated code) must make one of the judges fail : that the
 judges can fail is checked before they are trusted.
 
+Planted faults of the architecture (--plant-architecture), on a copy of it, must make one of the
+compositions judges fail.
+
   python3 convolve-check.py [--faust build/bin/faust] [--cxx c++] [--options -double] [--plant]
+                            [--plant-architecture] [--architecture <dir>]
 """
 
 import argparse
@@ -145,6 +155,112 @@ int main(int argc, char** argv) {
 }
 """
 
+COMPOSE = r"""
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
+#include "faust/dsp/dsp.h"
+#include "faust/gui/UI.h"
+#include "faust/gui/meta.h"
+#include "faust/gui/CGlue.h"
+#include "generated.cpp"
+#include "faust/dsp/poly-dsp.h"
+#include "faust/dsp/dsp-combiner.h"
+std::list<GUI*> GUI::fGuiList;
+ztimedmap GUI::gTimedZoneMap;
+struct Element {
+    Convolve* zone;
+    int       n, m;
+    size_t    bytes;
+};
+struct CUI : public GenericUI {
+    std::vector<Element> elements;
+    void addConvolve(const char*, const char*, int channels, int length, size_t b, Convolve* z) override
+    {
+        elements.push_back(Element{z, channels, length, b});
+    }
+};
+static double input_sample(long n) {
+    unsigned long s = (unsigned long)n * 2654435761UL + 12345UL;
+    s ^= s >> 13; s *= 0x5bd1e995UL; s ^= s >> 15;
+    long v = (long)(s & 0xFFFFFFUL) - 0x800000L;
+    return (double)v / 8388608.0;
+}
+static double coefficient(long k, int r) {
+    unsigned long s = (unsigned long)k * 2246822519UL + 977UL + (unsigned long)r * 7919UL;
+    s ^= s >> 13; s *= 0x5bd1e995UL; s ^= s >> 15;
+    return (double)((long)(s & 2047UL) - 1024L) / 1024.0;
+}
+// argv : total, K, force, file, mode : poly (4 voices, all computed, grouped controls), polyvoices (the
+// same, with the UI of each voice), par (two instances side by side), glue (the C glue only)
+int main(int argc, char** argv) {
+    const long total = atol(argv[1]); const int K = atoi(argv[2]); const int force = atoi(argv[3]);
+    const std::string mode = argv[5];
+    // the element count of one instance
+    CUI one; { mydsp m; m.buildUserInterface(&one); }
+    if (mode == "glue") {
+        // a C glue made from a C++ UI reaches its addConvolve
+        CUI ui; UIGlue glue; buildUIGlue(&glue, &ui, sizeof(FAUSTFLOAT) == 8);
+        Convolve z = {0, 0, nullptr};
+        glue.addConvolve(glue.uiInterface, "x", "u", 2, 3, 128, &z);
+        if (ui.elements.size() != 1 || ui.elements[0].zone != &z || ui.elements[0].n != 2 || ui.elements[0].m != 3 || ui.elements[0].bytes != 128) {
+            fprintf(stderr, "the C glue does not reach addConvolve\n"); return 1;
+        }
+        FILE* f = fopen(argv[4], "wb"); fclose(f);
+        return 0;
+    }
+    dsp* d = nullptr; int copies = 1;
+    if (mode == "poly" || mode == "polyvoices") {
+        d = new mydsp_poly(new mydsp(), 4, false, mode == "poly");
+    } else if (mode == "par") {
+        d = new dsp_parallelizer(new mydsp(), new mydsp()); copies = 2;
+    } else { fprintf(stderr, "unknown mode\n"); return 1; }
+    CUI ui; d->init(48000); d->buildUserInterface(&ui);
+    // one zone per element and per copy : the voices of a polyphony share theirs
+    if (ui.elements.size() != one.elements.size() * copies) {
+        fprintf(stderr, "%d convolve zones published, %d expected\n", int(ui.elements.size()), int(one.elements.size() * copies)); return 1;
+    }
+    const int N = d->getNumInputs();
+    std::vector<void*> data(ui.elements.size(), nullptr);
+    for (size_t z = 0; z < ui.elements.size(); z++) {
+        const Element& e = ui.elements[z];
+        // the seeds of one instance : a second copy repeats them
+        int g0 = 0;
+        for (size_t w = 0; w < z % one.elements.size(); w++) g0 += one.elements[w].n;
+        if (posix_memalign(&data[z], 64, e.bytes * K) != 0) { fprintf(stderr, "no memory\n"); return 1; }
+        std::vector<double> h((size_t)e.n * e.m);
+        for (int q = 0; q < K; q++) {
+            for (int c = 0; c < e.n; c++) for (long k = 0; k < e.m; k++) h[(size_t)c * e.m + k] = coefficient(k, 16 * q + g0 + c);
+            if (!d->prepare(e.zone, h.data(), (char*)data[z] + e.bytes * q)) { fprintf(stderr, "prepare refuses a zone\n"); return 1; }
+        }
+        Convolve other = {0, 0, nullptr};
+        std::vector<char> probe(e.bytes, 0);
+        if (d->prepare(&other, h.data(), probe.data())) { fprintf(stderr, "prepare accepts a foreign zone\n"); return 1; }
+        for (char ch : probe) if (ch != 0) { fprintf(stderr, "prepare writes for a foreign zone\n"); return 1; }
+        e.zone->fData = data[z]; e.zone->fCount = K; e.zone->fCurrent = force;
+    }
+    // the inputs of one instance, repeated for a second copy
+    const int N1 = N / copies;
+    std::vector<std::vector<FAUSTFLOAT>> in(N, std::vector<FAUSTFLOAT>(total)), out(d->getNumOutputs(), std::vector<FAUSTFLOAT>(total));
+    for (int c = 0; c < N; c++) for (long n = 0; n < total; n++) in[c][n] = (FAUSTFLOAT)input_sample(n + 1000003L * (c % N1));
+    std::vector<FAUSTFLOAT*> ip(N), op(d->getNumOutputs());
+    for (long n = 0; n < total; n += 64) {
+        const int b = (int)std::min<long>(64, total - n);
+        for (int c = 0; c < N; c++) ip[c] = &in[c][n];
+        for (int c = 0; c < d->getNumOutputs(); c++) op[c] = &out[c][n];
+        d->compute(b, ip.data(), op.data());
+    }
+    FILE* f = fopen(argv[4], "wb");
+    for (int c = 0; c < d->getNumOutputs(); c++) for (long i = 0; i < total; i++) { double v = (double)out[c][i]; fwrite(&v, sizeof v, 1, f); }
+    fclose(f);
+    delete d;
+    for (void* p : data) free(p);
+    return 0;
+}
+"""
+
 # The planted faults : (name, the text of the generated code, its mutation, needs switching)
 PLANTS = [
     ("drop a part", "hr[p] = p <= M ? R[p] / T(2 * L) : T(0);", "hr[p] = (p <= M && m != P - 1) ? R[p] / T(2 * L) : T(0);", False),
@@ -156,6 +272,19 @@ PLANTS = [
     ("number bounded one below", "Count - 1 : ", "Count - 2 : ", False),
     ("clock not cleared", "hp = 0;\n\t\tnow = 0;", "hp = 0;\n\t\t(void)0;", False),
     ("foreign zone accepted", "\treturn false;\n", "\treturn true;\n", False),
+]
+
+
+# The planted faults of the architecture : (name, file, text, mutation) ; $T is the FAUSTFLOAT of the leg
+ARCH_PLANTS = [
+    ("voices not updated", "faust/dsp/poly-dsp.h", "            updateConvolveZones();\n", ""),
+    ("voice zone published", "faust/dsp/poly-dsp.h", "                        zone = it->second;\n", ""),
+    ("voice UIs not filtered", "faust/dsp/poly-dsp.h", "fVoiceTable[i]->buildUserInterface(&voice_ui);",
+     "fVoiceTable[i]->buildUserInterface(ui_interface);"),
+    ("combiner forwards to one", "faust/dsp/dsp-combiner.h",
+     "return fDSP1->prepare(zone, coefficients, data) || fDSP2->prepare(zone, coefficients, data);",
+     "return fDSP1->prepare(zone, coefficients, data);"),
+    ("glue slot misplaced", "faust/gui/CGlue.h", "        virtual int sizeOfFAUSTFLOAT() { return sizeof($T); }\n", ""),
 ]
 
 
@@ -241,6 +370,7 @@ class Program:
         text = ", ".join(f'convolve("e{i}", {n}, {m})' for i, (n, m) in enumerate(elements))
         (self.dir / "t.dsp").write_text(f"process = {text};\n")
         (self.dir / "main.cpp").write_text(HARNESS)
+        (self.dir / "compose.cpp").write_text(COMPOSE)
         self.code = {}
         for variant, opt in (("sched", ""), ("one", "FAUST_CONV_ONE_BLOCK")):
             r = subprocess.run([str(args.faust), "-lang", "ocpp", *args.options.split(), "t.dsp", "-o", f"{variant}.cpp"],
@@ -257,11 +387,11 @@ class Program:
     def name(self):
         return " + ".join(f"N {n} M {m}" for n, m in self.elements)
 
-    def build(self, name, text):
+    def build(self, name, text, main="main.cpp"):
         (self.dir / "generated.cpp").write_text(text)
         precision = "-DFAUSTFLOAT=double" if "-double" in self.args.options else "-DFAUSTFLOAT=float"
         b = subprocess.run([self.args.cxx, "-std=c++17", *self.args.cxxflags.split(), precision, "-I",
-                            str(self.repo / "architecture"), "main.cpp", "-o", name],
+                            str(self.args.architecture), main, "-o", name],
                            cwd=self.dir, capture_output=True, text=True, timeout=600)
         if b.returncode != 0:
             raise RuntimeError(f"the code does not build : {b.stderr.strip()[:600]}")
@@ -274,6 +404,36 @@ class Program:
         if r.returncode != 0 or r.stderr.strip():
             raise RuntimeError(f"the run fails ({r.returncode}) : {r.stderr.strip()[:300]}")
         return np.fromfile(f, dtype=np.float64).reshape(self.N, total)
+
+
+    def compose(self, exe, total, K, force, mode):
+        f = self.dir / f"{exe}-{mode}-{force}.bin"
+        r = subprocess.run([f"./{exe}", str(total), str(K), str(force), str(f), mode],
+                           cwd=self.dir, capture_output=True, text=True, timeout=600)
+        if r.returncode != 0 or r.stderr.strip():
+            raise RuntimeError(f"the {mode} run fails ({r.returncode}) : {r.stderr.strip()[:300]}")
+        return np.fromfile(f, dtype=np.float64)
+
+
+def judge_compositions(p, exe, total, K):
+    """prepare and addConvolve through mydsp_poly, a combiner and the C glue : one zone per element, the
+    voices sharing theirs ; the output of 4 voices, all computed, is the sum of 4 instances in the order
+    of the mix, and two instances side by side give the output of one, bit for bit"""
+    y = p.run("sched", total, 64, 0, K, K, force=1)
+    ftype = np.float64 if "-double" in p.args.options else np.float32
+    yf = y.astype(ftype)
+    s = np.zeros_like(yf)
+    for _ in range(4):
+        s = (s + yf).astype(ftype)
+    out = []
+    for mode in ("poly", "polyvoices"):
+        z = p.compose(exe, total, K, 1, mode).reshape(p.N, total)
+        out.append((mode,) + bits(z, s.astype(np.float64)))
+    z = p.compose(exe, total, K, 1, "par").reshape(2 * p.N, total)
+    out.append(("par",) + bits(z, np.concatenate([y, y])))
+    p.compose(exe, total, K, 1, "glue")
+    out.append(("glue", True, "addConvolve reached"))
+    return out
 
 
 def db(err, ref):
@@ -322,12 +482,16 @@ def main():
     parser.add_argument("--switch", type=int, default=5003)
     parser.add_argument("--plant", action="store_true", help="also check that each planted fault is caught")
     parser.add_argument("--keep", action="store_true", help="keep the working directory")
+    parser.add_argument("--architecture", type=Path, default=repo / "architecture", help="the architecture files")
+    parser.add_argument("--plant-architecture", action="store_true",
+                        help="also check that each planted fault of the architecture is caught by the compositions")
     args = parser.parse_args()
     args.faust = args.faust.resolve()
+    args.architecture = args.architecture.resolve()
     v = subprocess.run([str(args.faust), "--version"], capture_output=True, text=True).stdout.splitlines()
     cv = subprocess.run([args.cxx, "--version"], capture_output=True, text=True).stdout.splitlines()
     print(f"# {args.faust}\n# {v[1] if len(v) > 1 else v}\n# {cv[0] if cv else args.cxx} ; {args.cxxflags}")
-    print(f"# options : {args.options or '(float)'} ; K = {args.responses}, switch every {args.switch} instants")
+    print(f"# options : {args.options or '(float)'} ; K = {args.responses}, switch every {args.switch} instants ; architecture {args.architecture}")
     threshold = -280.0 if "-double" in args.options else -120.0
     work = Path(tempfile.mkdtemp(prefix="convolve-check-"))
     K, sw = args.responses, args.switch
@@ -349,6 +513,9 @@ def main():
                 sched_ref = p.run(one, total, 64, 0, K, K)
                 exe = p.build("sched", p.code["sched"])
                 verdicts = judge(p, exe, total, K, sw, threshold, ref_sw, ref_fixed, sched_ref)
+                if Mx <= 4096 or len(elements) > 1:
+                    cexe = p.build("compose", p.code["sched"], "compose.cpp")
+                    verdicts += judge_compositions(p, cexe, total, K)
             except RuntimeError as err:
                 verdicts = [("run", False, str(err))]
             ok = all(v[1] for v in verdicts)
@@ -371,14 +538,43 @@ def main():
                     caught = [j for j, g, d in pv if not g]
                     plants_caught += bool(caught)
                     print(f"    plant '{pname}' : " + (f"caught by {', '.join(caught)}" if caught else "NOT CAUGHT"), flush=True)
+        if args.plant_architecture:
+            # one program, its compositions judged on a mutated copy of the architecture
+            elements = [(2, 1000)]
+            total = 6 * 8192 + 1000
+            p = Program(args, repo, work / "arch-plants", elements)
+            p.build("sched", p.code["sched"])
+            ftype = "double" if "-double" in args.options else "float"
+            for pname, fname, old, new in ARCH_PLANTS:
+                plants_total += 1
+                old = old.replace("$T", ftype)
+                arch = work / "arch"
+                shutil.rmtree(arch, ignore_errors=True)
+                shutil.copytree(args.architecture, arch)
+                text = (arch / fname).read_text()
+                if text.count(old) != 1:
+                    print(f"    architecture plant '{pname}' : its text is {text.count(old)} times in {fname}, NOT PLANTED")
+                    continue
+                (arch / fname).write_text(text.replace(old, new))
+                saved, args.architecture = args.architecture, arch
+                try:
+                    cexe = p.build("compose", p.code["sched"], "compose.cpp")
+                    pv = judge_compositions(p, cexe, total, K)
+                except RuntimeError as err:
+                    pv = [("run", False, str(err))]
+                finally:
+                    args.architecture = saved
+                caught = [j for j, g, d in pv if not g]
+                plants_caught += bool(caught)
+                print(f"    architecture plant '{pname}' : " + (f"caught by {', '.join(caught)}" if caught else "NOT CAUGHT"), flush=True)
     finally:
         if args.keep:
             print(f"# kept : {work}")
         else:
             shutil.rmtree(work, ignore_errors=True)
     print(f"# {programs} programs, {programs - failures} pass, {failures} fail" +
-          (f" ; {plants_caught} of {plants_total} planted faults caught" if args.plant else ""))
-    sys.exit(1 if failures or (args.plant and plants_caught != plants_total) else 0)
+          (f" ; {plants_caught} of {plants_total} planted faults caught" if args.plant or args.plant_architecture else ""))
+    sys.exit(1 if failures or plants_caught != plants_total else 0)
 
 
 if __name__ == "__main__":

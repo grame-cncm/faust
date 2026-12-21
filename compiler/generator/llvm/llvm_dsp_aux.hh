@@ -472,6 +472,9 @@ LIBFAUST_API llvm_dsp* cloneCDSPInstance(llvm_dsp* dsp);
 LIBFAUST_API void computeCDSPInstance(llvm_dsp* dsp, int count, FAUSTFLOAT** input,
                                       FAUSTFLOAT** output);
 
+LIBFAUST_API bool prepareCDSPInstance(llvm_dsp* dsp, struct Convolve* zone, const double* coefficients,
+                                      void* data);
+
 LIBFAUST_API void setCMemoryManager(llvm_dsp_factory* factory, MemoryManagerGlue* manager);
 
 LIBFAUST_API llvm_dsp* createCDSPInstance(llvm_dsp_factory* factory);

@@ -126,6 +126,7 @@ class ScalarCompiler : public Compiler {
     };
     std::map<Tree, ConvolveZone, treeorder> fConvolveZones;
     std::set<int>                           fConvolveKinds;
+    std::map<int, size_t>                   fConvolveChannelBytes;  // m -> CBYTES, as the emitted code computes it
     std::vector<std::string>                fConvolvePrepare;
     // The bins 1 .. N/2 - 1 of an output of P computed the same way : one loop over their places
     // c, the bins of the template read at the place c, the states of the bins in arrays of N/2 + 1
@@ -351,6 +352,7 @@ class ScalarCompiler : public Compiler {
     std::string generateSpecHelper(Tree clk, int n, int r, int d);
     void        generateSpecTables();
     std::string generateConvolveKind(int m);
+    size_t      convolveDataBytes(int n, int m) override;
     std::string generateConvolveZone(Tree sig, Tree path, int n, int m);
     std::string generateConvolve(Tree sig);
     void        generateConvolvePrepare();

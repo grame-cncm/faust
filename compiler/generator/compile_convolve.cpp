@@ -113,6 +113,17 @@ string ScalarCompiler::generateConvolveKind(int m)
         code << "\tstatic const long OFF" << k + 1 << " = OFF" << k << " + S" << k << "::BYTES;\n";
     }
     code << "\tstatic const long CBYTES = (OFF" << ns << " + 63) / 64 * 64;\n";
+    // the same places, computed here for the description of the element : the segment's BYTES of
+    // convolve_code.hh, in exact integer arithmetic
+    {
+        const size_t tsize = (gGlobal->gFloatSize == 1) ? 4 : 8;
+        auto         up64  = [](size_t v) { return (v + 63) / 64 * 64; };
+        size_t       off   = up64(tsize * size_t(sch.head));
+        for (const ConvolveSegment& sg : sch.segs) {
+            off += up64(tsize * 2 * size_t(sg.P) * size_t(sg.L + 1 + 64));
+        }
+        fConvolveChannelBytes[m] = up64(off);
+    }
     for (int k = 0; k < ns; k++) {
         const ConvolveSegment& sg = sch.segs[k];
         vector<int>            tab;
@@ -326,4 +337,15 @@ void ScalarCompiler::generateConvolvePrepare()
         }
     }
     fClass->addPublicCode(out);
+}
+
+/**
+ * The bytes of one prepared response of a convolve of n channels of m coefficients, once the struct of
+ * the length m is emitted.
+ */
+size_t ScalarCompiler::convolveDataBytes(int n, int m)
+{
+    auto it = fConvolveChannelBytes.find(m);
+    faustassert(it != fConvolveChannelBytes.end());
+    return size_t(n) * it->second;
 }

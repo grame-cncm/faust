@@ -35,6 +35,7 @@ architecture section is not modified.
 #include <functional>
 #include <ostream>
 #include <sstream>
+#include <map>
 #include <utility>
 #include <vector>
 #include <limits.h>
@@ -186,6 +187,7 @@ class PolyphonicUI : public GenericUI {
         UI* fUI;
         Mode fMode;
         std::vector<std::pair<std::string, std::string>> fMetadata;
+        const std::map<Convolve*, Convolve*>* fConvolveGroups;  // the zone of a voice -> the zone of its group
 
         void clearMetadata()
         {
@@ -202,8 +204,8 @@ class PolyphonicUI : public GenericUI {
 
     public:
 
-        PolyphonicUI(UI* ui, Mode mode)
-        : fUI(ui), fMode(mode)
+        PolyphonicUI(UI* ui, Mode mode, const std::map<Convolve*, Convolve*>* convolve_groups = nullptr)
+        : fUI(ui), fMode(mode), fConvolveGroups(convolve_groups)
         {}
 
         void openTabBox(const char* label) { fUI->openTabBox(label); }
@@ -286,6 +288,22 @@ class PolyphonicUI : public GenericUI {
             clearMetadata();
             if (fMode == Mode::kControls) {
                 fUI->addSoundfile(label, filename, sf_zone);
+            }
+        }
+
+        // A convolution is published once, in the pass of a real voice, through the zone of its group:
+        // the proxy DSP of the first pass has no zone to prepare
+        void addConvolve(const char* label, const char* url, int channels, int length, size_t bytes, Convolve* zone)
+        {
+            clearMetadata();
+            if (fMode == Mode::kBargraphs) {
+                if (fConvolveGroups) {
+                    auto it = fConvolveGroups->find(zone);
+                    if (it != fConvolveGroups->end()) {
+                        zone = it->second;
+                    }
+                }
+                fUI->addConvolve(label, url, channels, length, bytes, zone);
             }
         }
 
@@ -480,6 +498,35 @@ struct dsp_voice_group {
     bool fVoiceControl; // Voice control mode
     bool fGroupControl; // Group control mode
 
+    /*
+        The convolutions of the voices. Each convolve element of a voice has its zone, and the
+        architecture sees one zone per element, the zone of its group: prepared once, through the
+        first voice, since the voices are clones of one class and a prepared block is read only;
+        copied to the zone of every voice at the start of each block.
+    */
+    struct ConvolveGroup {
+        Convolve fZone;                 // the zone published to the architecture
+        std::vector<Convolve*> fVoices; // the zone of this element in each voice
+    };
+    std::vector<ConvolveGroup*> fConvolveGroups;
+    std::map<Convolve*, Convolve*> fConvolveOfVoice;  // the zone of the first voice -> the zone of its group
+
+    // The convolve zones of a DSP, in the order of its buildUserInterface
+    struct ConvolveCollector : public GenericUI {
+        std::vector<Convolve*> fZones;
+        void addConvolve(const char* label, const char* url, int channels, int length, size_t bytes, Convolve* zone)
+        {
+            fZones.push_back(zone);
+        }
+    };
+
+    // Forwards the UI of one voice without its convolutions, which are published by their group
+    struct NoConvolveUI : public DecoratorUI {
+        NoConvolveUI(UI* ui):DecoratorUI(ui) {}
+        virtual ~NoConvolveUI() { fUI = nullptr; }  // the decorated UI is not owned
+        void addConvolve(const char* label, const char* url, int channels, int length, size_t bytes, Convolve* zone) {}
+    };
+
     dsp_voice_group(uiCallback cb, void* arg, bool control, bool group)
         :fGroups(&fPanic, cb, arg),
         fVoiceGroup(0), fPanic(FAUSTFLOAT(0)),
@@ -492,6 +539,9 @@ struct dsp_voice_group {
             delete fVoiceTable[i];
         }
         delete fVoiceGroup;
+        for (size_t i = 0; i < fConvolveGroups.size(); i++) {
+            delete fConvolveGroups[i];
+        }
     }
 
     // Add a voice to the group
@@ -526,6 +576,44 @@ struct dsp_voice_group {
         for (size_t i = 0; i < fVoiceTable.size(); i++) {
             fVoiceTable[i]->buildUserInterface(&fGroups);
         }
+        // Groups the convolutions, when several voices share them
+        if (fVoiceTable.size() > 1) {
+            std::vector<ConvolveCollector> zones(fVoiceTable.size());
+            for (size_t i = 0; i < fVoiceTable.size(); i++) {
+                fVoiceTable[i]->buildUserInterface(&zones[i]);
+            }
+            for (size_t k = 0; k < zones[0].fZones.size(); k++) {
+                ConvolveGroup* group = new ConvolveGroup();
+                group->fZone = {0, 0, nullptr};
+                for (size_t i = 0; i < fVoiceTable.size(); i++) {
+                    group->fVoices.push_back(zones[i].fZones[k]);
+                }
+                fConvolveGroups.push_back(group);
+                fConvolveOfVoice[zones[0].fZones[k]] = &group->fZone;
+            }
+        }
+    }
+
+    // Copies the zone of each group to its voices, once per block
+    void updateConvolveZones()
+    {
+        for (size_t k = 0; k < fConvolveGroups.size(); k++) {
+            const Convolve zone = fConvolveGroups[k]->fZone;
+            for (Convolve* voice : fConvolveGroups[k]->fVoices) {
+                *voice = zone;
+            }
+        }
+    }
+
+    // Prepares a response of a group through the first voice : false when the zone is not a group's
+    bool prepareConvolveGroup(Convolve* zone, const double* coefficients, void* data)
+    {
+        for (size_t k = 0; k < fConvolveGroups.size(); k++) {
+            if (zone == &fConvolveGroups[k]->fZone) {
+                return fVoiceTable[0]->prepare(fConvolveGroups[k]->fVoices[0], coefficients, data);
+            }
+        }
+        return false;
     }
     
     // Reset the user interface for each voice instance
@@ -553,7 +641,7 @@ struct dsp_voice_group {
 
             // Second pass: publish passive widgets through one real voice.
             // Its bargraph zones are updated by compute(); proxy zones are not.
-            PolyphonicUI bargraphs(ui_interface, PolyphonicUI::Mode::kBargraphs);
+            PolyphonicUI bargraphs(ui_interface, PolyphonicUI::Mode::kBargraphs, &fConvolveOfVoice);
             fVoiceTable[0]->buildUserInterface(&bargraphs);
             ui_interface->closeBox();
 
@@ -567,7 +655,8 @@ struct dsp_voice_group {
                     char buffer[32];
                     snprintf(buffer, 32, ((fVoiceTable.size() < 8) ? "Voice%ld" : "V%ld"), long(i+1));
                     ui_interface->openHorizontalBox(buffer);
-                    fVoiceTable[i]->buildUserInterface(ui_interface);
+                    NoConvolveUI voice_ui(ui_interface);
+                    fVoiceTable[i]->buildUserInterface(&voice_ui);
                     ui_interface->closeBox();
                 }
             }
@@ -1054,6 +1143,20 @@ class mydsp_poly : public dsp_voice_group, public dsp_poly {
             return new mydsp_poly(fDSP->clone(), int(fVoiceTable.size()), fVoiceControl, fGroupControl, fStopLevel);
         }
 
+        // A zone of a group, then a zone of one voice, then a zone of the DSP the voices are cloned from
+        bool prepare(Convolve* zone, const double* coefficients, void* data)
+        {
+            if (prepareConvolveGroup(zone, coefficients, data)) {
+                return true;
+            }
+            for (size_t i = 0; i < fVoiceTable.size(); i++) {
+                if (fVoiceTable[i]->prepare(zone, coefficients, data)) {
+                    return true;
+                }
+            }
+            return decorator_dsp::prepare(zone, coefficients, data);
+        }
+
         /*
             Blocks longer than the mixing buffers are computed in slices of at most MIX_BUFFER_SIZE
             frames. A legato transition then crossfades over the first slice, not over the whole block.
@@ -1065,6 +1168,7 @@ class mydsp_poly : public dsp_voice_group, public dsp_poly {
             if (count <= 0) {
                 return;
             }
+            updateConvolveZones();
             if (count <= MIX_BUFFER_SIZE) {
                 computeBlock(count, inputs, outputs);
                 return;

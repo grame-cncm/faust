@@ -202,6 +202,12 @@ class dsp_binary_combiner : public ::dsp {
             fDSP2->control();
         }
 
+        // A zone belongs to one of the two DSP : the other one does not recognize it and writes nothing
+        virtual bool prepare(Convolve* zone, const double* coefficients, void* data)
+        {
+            return fDSP1->prepare(zone, coefficients, data) || fDSP2->prepare(zone, coefficients, data);
+        }
+
 };
 
 /**

@@ -476,6 +476,12 @@ LIBFAUST_API void computeCInterpreterDSPInstance(interpreter_dsp* dsp, int count
     }
 }
 
+LIBFAUST_API bool prepareCInterpreterDSPInstance(interpreter_dsp* dsp, struct Convolve* zone,
+                                                 const double* coefficients, void* data)
+{
+    return dsp && dsp->prepare(zone, coefficients, data);
+}
+
 LIBFAUST_API interpreter_dsp* cloneCInterpreterDSPInstance(interpreter_dsp* dsp)
 {
     return (dsp) ? dsp->clone() : nullptr;

@@ -937,6 +937,12 @@ LIBFAUST_API void computeCDSPInstance(llvm_dsp* dsp, int count, FAUSTFLOAT** inp
     }
 }
 
+LIBFAUST_API bool prepareCDSPInstance(llvm_dsp* dsp, struct Convolve* zone, const double* coefficients,
+                                      void* data)
+{
+    return dsp && dsp->prepare(zone, coefficients, data);
+}
+
 LIBFAUST_API llvm_dsp* cloneCDSPInstance(llvm_dsp* dsp)
 {
     return (dsp) ? dsp->clone() : nullptr;

@@ -627,6 +627,43 @@ class FAUST_API JSONUIReal : public PathBuilder, public Meta, public UIReal<REAL
             addGenericSoundfile(label, varname, url, zone);
         }
 
+        // -- convolutions : the element of convolve("label", N, M), its channels N, its length M and
+        // the bytes of one prepared response
+
+        virtual void addConvolve(const char* label, const char* url, int channels, int length, size_t bytes, Convolve* zone)
+        {
+            std::string path = buildPath(label);
+            fFullPaths.push_back(path);
+
+            fUI << fCloseUIPar;
+            tab(fTab, fUI); fUI << "{";
+            fTab += 1;
+            tab(fTab, fUI); fUI << "\"type\": \"" << "convolve" << "\",";
+            tab(fTab, fUI); fUI << "\"label\": \"" << label << "\"" << ",";
+
+            // Generate 'shortname' entry
+            tab(fTab, fUI); fUI << "\"shortname\": \"";
+
+            // Add fUI section
+            fAllUI.push_back(fUI.str());
+            fUI.str("");
+
+            tab(fTab, fUI); fUI << "\"url\": \"" << escapeJSON(url) << "\"" << ",";
+            tab(fTab, fUI); fUI << "\"channels\": " << channels << ",";
+            tab(fTab, fUI); fUI << "\"length\": " << length << ",";
+            tab(fTab, fUI); fUI << "\"data_bytes\": " << (unsigned long long)bytes << ",";
+            if (fPathTable.size() > 0) {
+                tab(fTab, fUI); fUI << "\"address\": \"" << escapeJSON(path) << "\",";
+                tab(fTab, fUI); fUI << "\"index\": " << getAddressIndex(path) << ((fMetaAux.size() > 0) ? "," : "");
+            } else {
+                tab(fTab, fUI); fUI << "\"address\": \"" << escapeJSON(path) << "\"" << ((fMetaAux.size() > 0) ? "," : "");
+            }
+            addMeta(fTab, false);
+            fTab -= 1;
+            tab(fTab, fUI); fUI << "}";
+            fCloseUIPar = ',';
+        }
+
         // -- metadata declarations
 
         virtual void declare(REAL* zone, const char* key, const char* val)
@@ -928,6 +965,13 @@ struct FAUST_API JSONUIExt : public JSONUIReal<EXT_REAL>, public UI, public JSON
     void addSoundfileVarname(const char* label, const char* varname, const char* url, Soundfile** sf_zone)
     {
         JSONUIReal<EXT_REAL>::addSoundfileVarname(label, varname, url, sf_zone);
+    }
+
+    // -- convolutions
+
+    virtual void addConvolve(const char* label, const char* url, int channels, int length, size_t bytes, Convolve* zone)
+    {
+        JSONUIReal<EXT_REAL>::addConvolve(label, url, channels, length, bytes, zone);
     }
     
     // -- metadata declarations
