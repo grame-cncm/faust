@@ -301,7 +301,7 @@ static int classifyPropagateBox(Tree box)
                isBoxHSlider(box, label, cur, min, max, step) ||
                isBoxNumEntry(box, label, cur, min, max, step) ||
                isBoxVBargraph(box, label, min, max) || isBoxHBargraph(box, label, min, max) ||
-               isBoxSoundfile(box, label, chan)) {
+               isBoxSoundfile(box, label, chan) || isBoxConvolve(box)) {
         return kPropUI;
     } else if (isBoxVGroup(box, label, t1) || isBoxHGroup(box, label, t1) ||
                isBoxTGroup(box, label, t1)) {
@@ -817,6 +817,25 @@ static siglist realPropagate(Tree clk, Tree slotenv, Tree path, Tree box, const 
             lsig2[i1 + 2] = sigSoundfileBuffer(soundfile, sigInt(i1), part, ridx);
         }
         return lsig2;
+    }
+
+    else if (Tree cm; isBoxConvolve(box, label, chan, cm)) {
+        // channel c of the input convolved with channel c of the current response ; the n
+        // channels share the path of the element
+        const int n = tree2int(chan);
+        const int m = tree2int(cm);
+        faustassert(int(lsig.size()) == n);
+        if (clk != clkSamples()) {
+            throw faustexception("ERROR : convolve(\"" + std::string(tree2str(label)) +
+                                 "\", ...) is used inside a clock region (ondemand, upsampling, "
+                                 "downsampling, interleaved, spectral) : it must be outside every region\n");
+        }
+        Tree    where = normalizePath(cons(label, path));
+        siglist out(n);
+        for (int c = 0; c < n; c++) {
+            out[c] = sigConvolve(where, c, n, m, lsig[c]);
+        }
+        return out;
     }
 
     // User Interface Groups

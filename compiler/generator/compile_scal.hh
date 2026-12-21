@@ -118,6 +118,15 @@ class ScalarCompiler : public Compiler {
         int         loopWeight = 0;  // the weight per place of the loops of the bins of P (0 : none)
     };
     std::map<Tree, SpecHelper, treeorder> fSpecHelpers;  // the clock of a spectral processing -> its transforms
+    // convolve(label, N, M) (compile_convolve.cpp) : the element of a path, the lengths whose struct is
+    // written, the cases of the method prepare
+    struct ConvolveZone {
+        std::string name;
+        int         n, m;
+    };
+    std::map<Tree, ConvolveZone, treeorder> fConvolveZones;
+    std::set<int>                           fConvolveKinds;
+    std::vector<std::string>                fConvolvePrepare;
     // The bins 1 .. N/2 - 1 of an output of P computed the same way : one loop over their places
     // c, the bins of the template read at the place c, the states of the bins in arrays of N/2 + 1
     // cells (planSpecLoops, emitSpecLoop in compile_fam.cpp)
@@ -341,6 +350,10 @@ class ScalarCompiler : public Compiler {
     bool inSpectral(Tree sig) const { return fZones && fZones->inSpectral(sig); }
     std::string generateSpecHelper(Tree clk, int n, int r, int d);
     void        generateSpecTables();
+    std::string generateConvolveKind(int m);
+    std::string generateConvolveZone(Tree sig, Tree path, int n, int m);
+    std::string generateConvolve(Tree sig);
+    void        generateConvolvePrepare();
     std::string generateSpecIn(Tree key);
     std::string generateSpecBin(Tree sig);
     std::string generateSpecHoldKey(Tree key);

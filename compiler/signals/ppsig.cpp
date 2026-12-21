@@ -317,6 +317,15 @@ ostream& ppsig::print(ostream& fout) const
         fout << "SpecBin(" << clockText(sclk, text) << ", " << text(sx) << ", " << sn << ", " << sr << ", " << sd << ", " << sb << ")";
     }
 
+    else if (isSigConvolve(fSig)) {
+        Tree path, x;
+        int  c, n, m;
+        isSigConvolve(fSig, path, c, n, m, x);
+        fout << "convolve(";
+        printlabel(fout, path);
+        fout << ", " << c << ", " << n << ", " << m << ", " << ppsig(x, fEnv, 0, fMaxSize, fNames) << ")";
+    }
+
     else if (isSigSpecHold(fSig)) {
         Tree sclk, stime, sx;
         int  sn, sr, sd;

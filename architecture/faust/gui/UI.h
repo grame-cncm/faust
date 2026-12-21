@@ -25,6 +25,8 @@
 #ifndef __UI_H__
 #define __UI_H__
 
+#include <cstddef>
+
 #include "faust/export.h"
 
 #ifndef FAUSTFLOAT
@@ -39,6 +41,22 @@
  ******************************************************************************/
 
 struct Soundfile;
+
+/*******************************************************************************
+ * Convolve : the responses of convolve("label", N, M)
+ * The architecture writes the fields ; the DSP reads them once, at the start of
+ * each block. fData holds fCount responses, each one the number of bytes given
+ * by addConvolve, 64-aligned, written by dsp::prepare from N channels of M
+ * coefficients. fCurrent is the number of the response to use, bounded by the
+ * DSP to [0, fCount - 1] ; without data (fData null or fCount <= 0) the output
+ * is silent. A response may be rewritten in place while the DSP plays.
+ ******************************************************************************/
+
+struct Convolve {
+    int   fCurrent;
+    int   fCount;
+    void* fData;
+};
 
 template <typename REAL>
 struct FAUST_API UIReal {
@@ -69,6 +87,11 @@ struct FAUST_API UIReal {
     // -- soundfiles
     
     virtual void addSoundfile(const char* label, const char* filename, Soundfile** sf_zone) = 0;
+
+    // -- convolutions : the element of convolve("label", N, M), the bytes of one prepared response
+
+    virtual void addConvolve(const char* /*label*/, const char* /*url*/, int /*channels*/, int /*length*/,
+                             size_t /*bytes*/, Convolve* /*zone*/) {}
     
     // -- metadata declarations
     

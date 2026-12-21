@@ -45,6 +45,8 @@ void BoxVisitor::visit(Tree box)
         return;
     } else if (isBoxSoundfile(box)) {
         return;
+    } else if (isBoxConvolve(box)) {
+        return;
     }
 
     // ROUTING

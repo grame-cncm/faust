@@ -237,6 +237,10 @@ class SIGS_API TransformAlgebra : public SignalDispatch<XSig> {
         }
         return o(fBuild.SpecOut(outOf(clk), time.out, n, r, d, outs));
     }
+    XSig Convolve(const XSig& path, int c, int n, int m, const XSig& x) const override
+    {
+        return o(fBuild.Convolve(path.out, c, n, m, x.out));
+    }
     XSig SpecHold(const Clock<XSig>& clk, const XSig& time, const XSig& x, int n, int r, int d) const override
     {
         return o(fBuild.SpecHold(outOf(clk), time.out, x.out, n, r, d));

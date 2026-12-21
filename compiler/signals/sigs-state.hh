@@ -231,6 +231,7 @@ struct State {
     Sym                                         SIGSPECBIN{};
     Sym                                         SIGSPECOUT{};
     Sym                                         SIGSPECHOLD{};
+    Sym                                         SIGCONVOLVE{};
     // the computation form (computeSignals.hh), its own signature
     Sym                                         CFPHASE{};
     Sym                                         CFMIX{};

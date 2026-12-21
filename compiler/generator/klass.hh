@@ -77,6 +77,7 @@ class Klass {
     std::list<std::string> fInitUICode;
     std::list<std::string> fClearCode;
     std::list<std::string> fUICode;
+    std::list<std::string> fPublicCode;
     std::list<std::string> fUIMacro;
 
 #if 0
@@ -228,6 +229,8 @@ class Klass {
     void setConstantTable(Tree tbl, const std::string& vname) { fConstantTables[tbl] = vname; }
 
     void addUICode(const std::string& str) { fUICode.push_back(str); }
+    // a public method of the class, printed after buildUserInterface
+    void addPublicCode(const std::string& str) { fPublicCode.push_back(str); }
 
     void addUIMacro(const std::string& str) { fUIMacro.push_back(str); }
 

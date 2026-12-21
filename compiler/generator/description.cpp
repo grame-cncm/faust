@@ -365,6 +365,7 @@ void Description::tab(int n, ostream& fout)
 int Description::addWidget(Tree label, Tree varname, Tree sig)
 {
     Tree path, c, x, y, z;
+    int  cc, cn, cm;
 
     // add an active widget description
 
@@ -431,6 +432,18 @@ int Description::addWidget(Tree label, Tree varname, Tree sig)
         addSFLine(subst("<widget type=\"soundfile\" id=\"$0\">", T(fWidgetID)));
         addSFLine(subst("\t<label>$0</label>", checkNullLabel(sig, xmlize(tree2str(label)))));
         addSFLine(subst("\t<varname>$0</varname>", tree2str(varname)));
+        addSFMetadata(label);
+        addSFLine("</widget>");
+
+    } else if (Tree cx; isSigConvolve(sig, path, cc, cn, cm, cx)) {
+        // the responses of a convolution are given by the architecture, as a soundfile
+        fWidgetID++;
+        fSFWidgetCount++;
+        addSFLine(subst("<widget type=\"convolve\" id=\"$0\">", T(fWidgetID)));
+        addSFLine(subst("\t<label>$0</label>", checkNullLabel(sig, xmlize(tree2str(label)))));
+        addSFLine(subst("\t<varname>$0</varname>", tree2str(varname)));
+        addSFLine(subst("\t<channels>$0</channels>", T(cn)));
+        addSFLine(subst("\t<length>$0</length>", T(cm)));
         addSFMetadata(label);
         addSFLine("</widget>");
 

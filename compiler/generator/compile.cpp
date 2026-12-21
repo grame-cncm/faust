@@ -687,8 +687,9 @@ void Compiler::generateWidgetCode(Tree fulllabel, Tree varname, Tree sig)
 
     extractMetadata(tree2str(fulllabel), label, metadata);
 
-    // Extract "url" metadata to be given as parameter to 'addSoundfile' function
-    if (isSigSoundfile(sig, path)) {
+    // Extract "url" metadata to be given as parameter to 'addSoundfile' or 'addConvolve'
+    int ci, cn, cm;
+    if (isSigSoundfile(sig, path) || isSigConvolve(sig)) {
         for (map<string, set<string>>::iterator i = metadata.begin(); i != metadata.end(); i++) {
             string      key    = i->first;
             set<string> values = i->second;
@@ -768,6 +769,12 @@ void Compiler::generateWidgetCode(Tree fulllabel, Tree varname, Tree sig)
         fJSON.addHorizontalBargraph(checkNullLabel(varname, label).c_str(), NULL,
                                     (float)tree2double(x), (float)tree2double(y));
 
+    } else if (Tree cx; isSigConvolve(sig, path, ci, cn, cm, cx)) {
+        // the element of a convolution : its channels, its length, the bytes of a response, its zone
+        fClass->incUIActiveCount();
+        fClass->addUICode(subst("ui_interface->addConvolve(\"$0\", \"$1\", $2, $3, size_t($2) * FaustConvolveM$3::CBYTES, &$4);",
+                                checkNullLabel(varname, label), ((url == "") ? prepareURL(label).c_str() : url.c_str()),
+                                T(cn), T(cm), tree2str(varname)));
     } else if (isSigSoundfile(sig, path)) {
         fClass->incUIActiveCount();
         fClass->incUISoundfileCount();
@@ -862,6 +869,9 @@ void Compiler::generateWidgetMacro(const string& pathname, Tree fulllabel, Tree 
 
     } else if (isSigSoundfile(sig, path)) {
         fClass->addUIMacro(subst("FAUST_ADDSOUNDFILE(\"$0\", $1);", pathlabel, tree2str(varname)));
+
+    } else if (isSigConvolve(sig)) {
+        // no macro : the architecture reaches a convolution through addConvolve
 
     } else {
         cerr << "ASSERT in generating widget macro\n";

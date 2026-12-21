@@ -63,6 +63,8 @@ Tree BoxIdentity::transformation(Tree box)
         return box;
     } else if (isBoxSoundfile(box)) {
         return box;
+    } else if (isBoxConvolve(box)) {
+        return box;
     }
 
     // ROUTING

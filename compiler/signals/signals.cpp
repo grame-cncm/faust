@@ -356,6 +356,29 @@ SIGS_API bool isSigSpecHold(Tree s, Tree& clk, Tree& time, Tree& x, int& n, int&
     return true;
 }
 
+SIGS_API Tree sigConvolve(Tree path, int c, int n, int m, Tree x)
+{
+    return A().Convolve(path, c, n, m, x);
+}
+
+SIGS_API bool isSigConvolve(Tree s)
+{
+    return s->node() == Node(sigs::g.SIGCONVOLVE);
+}
+
+SIGS_API bool isSigConvolve(Tree s, Tree& path, int& c, int& n, int& m, Tree& x)
+{
+    if (!isSigConvolve(s)) {
+        return false;
+    }
+    path = s->branch(0);
+    c    = tree2int(s->branch(1));
+    n    = tree2int(s->branch(2));
+    m    = tree2int(s->branch(3));
+    x    = s->branch(4);
+    return true;
+}
+
 SIGS_API SpectralLayout spectralLayout(int n, int r, int d)
 {
     auto pow2 = [](int v) {

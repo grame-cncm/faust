@@ -157,6 +157,12 @@ int getSubSignals(Tree sig, tvec& vsigs, bool visitgen)
         return 2;
     }
 
+    else if (isSigConvolve(sig)) {
+        // a convolution reads its input only : the path names the user interface element
+        vsigs.push_back(sig->branch(4));
+        return 1;
+    }
+
     else if (isSigSpecHold(sig)) {
         // a control held by a spectral processing reads its time and the control
         vsigs.push_back(sig->branch(1));

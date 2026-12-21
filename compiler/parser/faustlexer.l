@@ -230,6 +230,7 @@ NSID     {ID}("::"{ID})*
 "interleaved"  return INTERLEAVED;
 "oneof"        return ONEOF;
 "spectral"     return SPECTRAL;
+"convolve"     return CONVOLVE;
 "enable"      return ENABLE;
 "control"     return CONTROL;
 

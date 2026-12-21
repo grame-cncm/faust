@@ -37,6 +37,7 @@
 
 struct FAUST_API UI;
 struct FAUST_API Meta;
+struct Convolve;
 
 /**
  * DSP memory manager.
@@ -216,6 +217,16 @@ class FAUST_API dsp {
          * @param outputs - the output audio buffers as an array of non-interleaved FAUSTFLOAT samples (either float, double or quad)
          */
         virtual void compute(double /*date_usec*/, int count, FAUSTFLOAT** inputs, FAUSTFLOAT** outputs) { compute(count, inputs, outputs); }
+
+        /**
+         * Write the data of one response of a convolve("label", N, M) element : the zone given by
+         * addConvolve, the N channels of M coefficients (the channel c at c * M), and the bytes
+         * given by addConvolve at data, 64-aligned. It reads nothing of the instance and may run
+         * in another thread than compute, on a block that compute does not read.
+         *
+         * @return false when the zone is not an element of this DSP
+         */
+        virtual bool prepare(Convolve* /*zone*/, const double* /*coefficients*/, void* /*data*/) { return false; }
        
 };
 
@@ -250,6 +261,7 @@ class FAUST_API decorator_dsp : public ::dsp {
         virtual void frame(FAUSTFLOAT* inputs, FAUSTFLOAT* outputs) override { fDSP->frame(inputs, outputs); }
         virtual void compute(int count, FAUSTFLOAT** inputs, FAUSTFLOAT** outputs) override { fDSP->compute(count, inputs, outputs); }
         virtual void compute(double date_usec, int count, FAUSTFLOAT** inputs, FAUSTFLOAT** outputs) override { fDSP->compute(date_usec, count, inputs, outputs); }
+        virtual bool prepare(Convolve* zone, const double* coefficients, void* data) override { return fDSP->prepare(zone, coefficients, data); }
     
 };
 

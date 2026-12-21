@@ -628,6 +628,7 @@ struct global {
     Sym BOXINPUTS;
     Sym BOXOUTPUTS;
     Sym BOXSOUNDFILE;
+    Sym BOXCONVOLVE;
     Sym BOXMETADATA;
     Sym DOCEQN;
     Sym DOCDGM;

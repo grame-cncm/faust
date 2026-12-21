@@ -395,6 +395,7 @@ global::global()
     BOXINPUTS        = symbol("BoxInputs");
     BOXOUTPUTS       = symbol("BoxOutputs");
     BOXSOUNDFILE     = symbol("boxSoundfile");
+    BOXCONVOLVE      = symbol("boxConvolve");
     BOXMETADATA      = symbol("boxMetadata");
 
     DOCEQN      = symbol("DocEqn");

@@ -286,6 +286,10 @@ static bool inferBoxType(Tree box, int* inum, int* onum)
     } else if (isBoxSoundfile(box, l, c)) {
         *inum = 2;
         *onum = 2 + tree2int(c);
+    } else if (Tree cm; isBoxConvolve(box, l, c, cm)) {
+        // N channels convolved each by its response
+        *inum = tree2int(c);
+        *onum = tree2int(c);
     } else if (isBoxSeq(box, a, b)) {
         int u, v, x, y;
         if (!getBoxType(a, &u, &v)) {

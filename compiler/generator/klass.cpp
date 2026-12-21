@@ -1222,6 +1222,7 @@ void Klass::println(int n, ostream& fout)
     printlines(n + 2, fUICode, fout);
     tab(n + 1, fout);
     fout << "}";
+    printlines(n + 1, fPublicCode, fout);
 
     printComputeMethod(n, fout);
 

@@ -169,6 +169,20 @@ class FaustAlgebra : public FaustCoreAlgebra<T>
     // held until the end of the next one. Its meaning for an analysis : a past value of x on the
     // parent, x itself before the first frame (P never reads it there). An algebra that builds
     // terms overrides it.
+    // A partitioned convolution, channel c of a response of m samples chosen through the user
+    // interface element at path. Its meaning for an analysis : a real signal of the rate of the
+    // samples, without a bound, as an input is : the response is not known at compilation. An
+    // algebra that builds terms overrides it.
+    virtual T Convolve(const T& path, int c, int n, int m, const T& x) const
+    {
+        (void)path;
+        (void)c;
+        (void)n;
+        (void)m;
+        (void)x;
+        return this->Input(this->IntNum(0));
+    }
+
     virtual T SpecHold(const Clock<T>& clk, const T& time, const T& x, int n, int r, int d) const
     {
         (void)time;

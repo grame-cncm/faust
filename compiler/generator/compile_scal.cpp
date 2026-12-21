@@ -2459,6 +2459,10 @@ static bool isConditionBoundary(Tree t)
     if (isSigSoundfileBuffer(t, x, y, u, v) || isSigWaveform(t)) {
         return true;
     }
+    // a convolution keeps the past of its input and counts the instants
+    if (isSigConvolve(t)) {
+        return true;
+    }
     if (isSigHBargraph(t, lbl, mn, mx, x) || isSigVBargraph(t, lbl, mn, mx, x) ||
         isSigAttach(t, x, y) || isSigEnable(t, x, y) || isSigControl(t, x, y)) {
         return true;
@@ -5208,6 +5212,9 @@ void LoopSplitEmitter::emit(Tree L, const std::vector<Tree>& sched, int nouts)
                 if (isSigSoundfile(t, wpath)) {
                     return 1;
                 }
+                if (isSigConvolve(t)) {
+                    return 1 + tailOps(t->branch(4), seen);  // the path is not a signal
+                }
                 long n = 1;
                 for (int k = 0; k < t->arity(); k++) {
                     n += tailOps(t->branch(k), seen);
@@ -7534,6 +7541,7 @@ void ScalarCompiler::compileMultiSignalAux(Tree L)
     }
 
     generateSpecTables();  // the schedules of the spectral processings, their inputs and outputs counted
+    generateConvolvePrepare();
     generateMetaData();
     generateUserInterfaceTree(fUITree.prepareUserInterfaceTree(), true);
     generateMacroInterfaceTree("", fUITree.prepareUserInterfaceTree());
@@ -7713,6 +7721,8 @@ string ScalarCompiler::generateCode(Tree sig)
         return generateCacheCode(sig, subst("$0[$1]", frame, T((uj + 1) % uk)));
     } else if (isSigSpecBin(sig)) {
         return generateSpecBin(sig);
+    } else if (isSigConvolve(sig)) {
+        return generateConvolve(sig);
     } else if (isSigSpecHold(sig)) {
         return generateSpecHold(sig);
     } else if (isSigSpecOut(sig)) {

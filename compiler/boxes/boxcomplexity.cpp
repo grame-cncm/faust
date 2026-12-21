@@ -185,6 +185,8 @@ static int computeBoxComplexity(Tree box)
         return 1;
     } else if (isBoxSoundfile(box, label, chan)) {
         return 1;
+    } else if (Tree cm; isBoxConvolve(box, label, chan, cm)) {
+        return 1;
     } else if (isBoxNumEntry(box, label, cur, min, max, step)) {
         return 1;
     }

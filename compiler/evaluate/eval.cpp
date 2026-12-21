@@ -546,6 +546,25 @@ static Tree realeval(Tree exp, Tree visited, Tree localValEnv)
         Tree ch  = tree(eval2int(chan, visited, localValEnv));
         return boxSoundfile(lab, ch);
 
+    } else if (Tree cm; isBoxConvolve(exp, label, chan, cm)) {
+        // N channels, a response of M samples : constants
+        const char* l1 = tree2str(label);
+        string      l2 = evalLabel(l1, visited, localValEnv);
+        int         n  = eval2int(chan, visited, localValEnv);
+        int         m  = eval2int(cm, visited, localValEnv);
+        if (n < 1 || n > 256 || m < 1 || m > (1 << 22)) {
+            stringstream error;
+            error << "convolve(\"" << l2 << "\"," << n << "," << m
+                  << ") : the number of channels N must be between 1 and 256, the length of the "
+                     "responses M between 1 and "
+                  << (1 << 22) << ", in";
+            evalerror(FAUSTfilename, FAUSTlineno, error.str().c_str(), exp);
+        }
+        Tree lab = tree(l2.c_str());
+        Tree bn  = tree(n);
+        Tree bm  = tree(m);
+        return boxConvolve(lab, bn, bm);
+
     } else if (isBoxVGroup(exp, label, arg)) {
         const char* l1 = tree2str(label);
         string      l2 = evalLabel(l1, visited, localValEnv);

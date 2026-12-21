@@ -1003,6 +1003,22 @@ LIBFAUST_API bool isBoxSoundfile(Tree s, Tree& label, Tree& chan)
     return isTree(s, gGlobal->BOXSOUNDFILE, label, chan);
 }
 
+Tree boxConvolve(Tree lbl, Tree n, Tree m)
+{
+    return tree(gGlobal->BOXCONVOLVE, lbl, n, m);
+}
+
+bool isBoxConvolve(Tree s)
+{
+    Tree label, n, m;
+    return isTree(s, gGlobal->BOXCONVOLVE, label, n, m);
+}
+
+bool isBoxConvolve(Tree s, Tree& label, Tree& n, Tree& m)
+{
+    return isTree(s, gGlobal->BOXCONVOLVE, label, n, m);
+}
+
 /*****************************************************************************
                              Metadata (pattern matching)
 *****************************************************************************/

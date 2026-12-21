@@ -442,6 +442,18 @@ LIBFAUST_API Tree boxSoundfile(Tree label, Tree chan);
 LIBFAUST_API bool isBoxSoundfile(Tree s);
 LIBFAUST_API bool isBoxSoundfile(Tree s, Tree& label, Tree& chan);
 
+/*****************************************************************************
+                                Partitioned convolution
+    convolve("label", N, M)
+    N inputs and N outputs : output c is input c convolved with channel c of a response of M
+    samples. The responses are a user interface element : the architecture gives the data and
+    the number of the current response, read at the start of each block. N >= 1, M >= 1.
+*****************************************************************************/
+
+Tree boxConvolve(Tree lbl, Tree n, Tree m);
+bool isBoxConvolve(Tree s);
+bool isBoxConvolve(Tree s, Tree& label, Tree& n, Tree& m);
+
 LIBFAUST_API Tree boxAttach();
 LIBFAUST_API Tree boxEnable();
 LIBFAUST_API Tree boxControl();

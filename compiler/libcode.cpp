@@ -32,6 +32,7 @@
 #include <list>
 #include <sstream>
 #include <string>
+#include <set>
 #include <vector>
 
 #include "Text.hh"
@@ -1284,9 +1285,44 @@ static void checkCadences(Tree L)
     });
 }
 
+// True when one of the signals is a partitioned convolution, convolve(label, N, M)
+static bool hasConvolve(Tree L)
+{
+    std::set<Tree>    seen;
+    std::vector<Tree> work{L};
+    while (!work.empty()) {
+        Tree t = work.back();
+        work.pop_back();
+        if (!seen.insert(t).second) {
+            continue;
+        }
+        if (isSigConvolve(t)) {
+            return true;
+        }
+        Tree var, body;
+        if (isRec(t, var, body)) {
+            if (body != nullptr) {
+                work.push_back(body);
+            }
+            continue;
+        }
+        for (int k = 0; k < t->arity(); k++) {
+            work.push_back(t->branch(k));
+        }
+    }
+    return false;
+}
+
 static void generateCode(Tree signals, int numInputs, int numOutputs, bool generate)
 {
     startTiming("generateCode");
+
+    // A partitioned convolution is compiled by the scalar code of -lang ocpp only
+    if (hasConvolve(signals) &&
+        (gGlobal->gOutputLang != "ocpp" || gGlobal->gVectorSwitch || gGlobal->gSchedulerSwitch)) {
+        throw faustexception("ERROR : convolve(label, N, M) is not compiled yet by this backend : only the "
+                             "scalar code of -lang ocpp knows it (without -vec and -sch)\n");
+    }
 
     // The signals of a clock region have their clocks, their normal form and their types ;
     // the scalar code of -lang ocpp is the only one that compiles them.

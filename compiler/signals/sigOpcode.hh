@@ -101,6 +101,8 @@ enum class SignalOpcode : std::uint8_t {
     SpecOut,
     // a control read by a spectral processing, its value at the end of each frame
     SpecHold,
+    // a partitioned convolution of a channel by a response set through the user interface
+    Convolve,
     Count
 };
 

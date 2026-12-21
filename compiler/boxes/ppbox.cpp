@@ -421,6 +421,8 @@ ostream& boxpp::print(ostream& fout) const
              << ", " << boxpp(max) << ", " << boxpp(step) << ')';
     } else if (isBoxSoundfile(fBox, label, chan)) {
         fout << "soundfile(" << tree2quotedstr(label) << ", " << boxpp(chan) << ')';
+    } else if (Tree cm; isBoxConvolve(fBox, label, chan, cm)) {
+        fout << "convolve(" << tree2quotedstr(label) << ", " << boxpp(chan) << ", " << boxpp(cm) << ')';
     }
 
     else if (isNil(fBox)) {
@@ -716,6 +718,9 @@ ostream& boxppShared::print(ostream& fout) const
     } else if (isBoxSoundfile(fBox, label, chan)) {
         BOX_INSERT_ID(s << "soundfile(" << tree2quotedstr(label) << ", " << boxppShared(chan)
                         << ')');
+    } else if (Tree cm; isBoxConvolve(fBox, label, chan, cm)) {
+        BOX_INSERT_ID(s << "convolve(" << tree2quotedstr(label) << ", " << boxppShared(chan) << ", "
+                        << boxppShared(cm) << ')');
     }
 
     else if (isNil(fBox)) {

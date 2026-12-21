@@ -133,6 +133,8 @@ void initSignalSymbols()
     g.SIGSPECOUT         = signal_signature.add("SigSpecOut", kAudioRate);
     // a value held from the end of a frame : at the rate of the samples whatever its operand
     g.SIGSPECHOLD        = signal_signature.add("SigSpecHold", kAudioRate);
+    // a convolution keeps the past of its input : at the rate of the samples
+    g.SIGCONVOLVE        = signal_signature.add("SigConvolve", kAudioRate);
 
     initComputeSymbols();
     initClockSymbols();

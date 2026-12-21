@@ -663,6 +663,12 @@ static schema* generateInsideSchema(Tree t, const StepContext* ctx)
                        userInterfaceDescription(t));
     } else if (isBoxSoundfile(t)) {
         return stepped(generateSoundfileSchema(t), t, ctx, kStepBlock, userInterfaceDescription(t));
+    } else if (Tree cl, cn, cm; isBoxConvolve(t, cl, cn, cm)) {
+        // the schema and its description in separate statements, left to right
+        const int n    = tree2int(cn);
+        schema*   blk  = makeBlockSchema(n, n, userInterfaceDescription(t), uicolor, "");
+        string    desc = userInterfaceDescription(t);
+        return stepped(blk, t, ctx, kStepBlock, desc);
     }
 
     else if (isBoxMetadata(t, a, b)) {
@@ -932,6 +938,8 @@ static string userInterfaceDescription(Tree box)
              << boxpp(max) << ", " << boxpp(step) << ')';
     } else if (isBoxSoundfile(box, label, chan)) {
         fout << "soundfile(" << extractName(label) << ", " << boxpp(chan) << ')';
+    } else if (Tree cm; isBoxConvolve(box, label, chan, cm)) {
+        fout << "convolve(" << extractName(label) << ", " << boxpp(chan) << ", " << boxpp(cm) << ')';
     } else {
         throw faustexception("ERROR : unknown user interface element\n");
     }

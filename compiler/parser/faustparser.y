@@ -225,6 +225,7 @@ inline Tree unquote(char* str)
 %token INTERLEAVED
 %token ONEOF
 %token SPECTRAL
+%token CONVOLVE
 %token ENABLE
 %token CONTROL
 
@@ -643,6 +644,7 @@ primitive       : INT                           { $$ = boxInt(str2int(FAUSTtext)
                 | vbargraph                     { $$ = $1; }
                 | hbargraph                     { $$ = $1; }
                 | soundfile                     { $$ = $1; }
+                | CONVOLVE LPAR uqstring PAR argument PAR argument RPAR  { $$ = boxConvolve($3, $5, $7); }
 
                 | fpar                          { $$ = $1; }
                 | fseq                          { $$ = $1; }
