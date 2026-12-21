@@ -79,12 +79,6 @@ std::string defaultSoundfilesDirectory1()
 
 using namespace std;
 
-#if defined(__GNUC__) && __GNUC__ >= 4
-    #define FAUST_EXPORT __attribute__((visibility("default")))
-#else
-    #define FAUST_EXPORT  SC_API_EXPORT
-#endif
-
 #ifdef WIN32
     #define STRDUP _strdup
 #else
@@ -405,10 +399,6 @@ static std::string normalizeClassName(const std::string& name)
 
 extern "C"
 {
-#ifdef SC_API_EXPORT
-    FAUST_EXPORT int api_version(void);
-#endif
-    FAUST_EXPORT void load(InterfaceTable*);
     void Faust_next(Faust*, int);
     void Faust_next_copy(Faust*, int);
     void Faust_next_clear(Faust*, int);
@@ -650,11 +640,14 @@ void Faust_Dtor(Faust* unit)  // Module destructor
     RTFree(unit->mWorld, unit->mControlOutputs);
 }
 
-#ifdef SC_API_EXPORT
-FAUST_EXPORT int api_version(void) { return sc_api_version; }
-#endif
+// The entry points ('load', 'api_version', 'server_type', and 'plugin_info'
+// since SuperCollider 3.15) are defined by the PluginLoad macro of the SDK,
+// whose signatures and API version constants change between SDK versions.
+// The indirection expands FAUSTCLASS (the class name given by -Dmydsp=...)
+// before PluginLoad turns it into the plugin name.
+#define FAUST_PLUGIN_LOAD(name) PluginLoad(name)
 
-FAUST_EXPORT void load(InterfaceTable* inTable)
+FAUST_PLUGIN_LOAD(FAUSTCLASS)
 {
     ft = inTable;
 
@@ -679,10 +672,6 @@ FAUST_EXPORT void load(InterfaceTable* inTable)
     g_SoundInterface = new SoundUI(soundfile_dirs);
     // Force soundfile loading at UGen load time
     tmp_dsp->buildUserInterface(g_SoundInterface);
-#endif
-
-#if defined(F2SC_DEBUG_MES) & defined(SC_API_EXPORT)
-    Print("Faust: supercollider.cpp: sc_api_version = %d\n", sc_api_version);
 #endif
 
     if (name.empty()) {
@@ -722,12 +711,6 @@ FAUST_EXPORT void load(InterfaceTable* inTable)
     Print("Faust: %s numControls=%d\n", name.c_str(), g_numControls);
 #endif // F2SC_DEBUG_MES
 }
-
-#ifdef SUPERNOVA 
-extern "C" FAUST_EXPORT int server_type(void) { return sc_server_supernova; }
-#else
-extern "C" FAUST_EXPORT int server_type(void) { return sc_server_scsynth; }
-#endif
 
 /******************* END supercollider.cpp ****************/
 
