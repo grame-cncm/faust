@@ -20,6 +20,7 @@
  ************************************************************************/
 
 #include "spectral_schedule.hh"
+#include "unit_weights.hh"
 #include "exception.hh"
 #include "signals.hh"
 
@@ -33,9 +34,6 @@
 using namespace std;
 
 namespace {
-
-// the weight of a unit of each kind of stage, in arithmetic operations
-const int kWeight[] = {34, 16, 4, 28, 28, 34, 16, 0};
 
 // a unit : (stage, natural index) ; an input of the frame : stage -1, index m for z[m]
 typedef pair<int, int> Unit;
@@ -325,8 +323,11 @@ SpectralSchedule spectralSchedule(int N, int R, int d, int k, int l, bool oneBlo
         aUnits.clear();
         for (int s = 0; s < S; s++) {
             atomUnit[s].assign(stages[s].units.size(), -1);
-            const int w = stages[s].kind == SpectralSchedule::kP ? pWeight
-                                                                 : kWeight[stages[s].kind] * (isPre(stages, s) ? max(k, 1) : l);
+            // the kinds of the transforms are those of the table (the stages of FaustFFT)
+            const int w = stages[s].kind == SpectralSchedule::kP
+                              ? pWeight
+                              : UnitWeights::unit(UnitWeights::Kind(stages[s].kind), N / 2, stages[s].Q) *
+                                    (isPre(stages, s) ? max(k, 1) : l);
             for (size_t i = 0; i < order[s].size(); i += chunk) {
                 const int   a = int(aStage.size());
                 vector<int> us;

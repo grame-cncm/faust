@@ -24,8 +24,8 @@ for each size of --loop-sizes ; the harness calls the methods of its loops (fSpe
 their slots, on the frame 0, the inputs drawn in [-1, 1] ; the unit is a place of the loop. The
 processes : synthetic ones that differ by the number of operations of one class (poly, div, sqrt,
 max, sin, exp), one call of each function of the libm and of maths.lib (fn-*, against the bases
-of their arguments, base-*), and those of spectral-processes.py. The report gives, per process, the counts of
-the compiler (the comment before each loop) and those of the operations in the emitted body, by
+of their arguments, base-*), and those of spectral-processes.py. The report gives, per process, the weight and
+the counts of the compiler (the comment before each loop) and those of the operations in the emitted body, by
 class and the calls by function, for the fit of the weight of a place.
 
 The C++ compiler and its options : --cxx and --cxxflags, the execution contract by default.
@@ -437,7 +437,7 @@ def main():
                     # loops do not take (erf)
                     sys.stderr.write(f"{name} : no loop of the bins at M = {M}, left out\n")
                     continue
-                comp = [tuple(int(x) for x in m) for m in re.findall(r"// a place : (\d+) nodes of its own, and (\d+) divisions", code)]
+                comp = re.findall(r"// a place weighs (\d+) : (.*)", code)  # the weight and the counts of the compiler
                 bodies = re.findall(r"for \(int c = lo; c < hi; c\+\+\) \{(.*)\}", code)
                 ops = {c: sum(len(re.findall(rx, b)) for b in bodies) for c, rx in OP_CLASSES}
                 fns = {}
@@ -454,7 +454,7 @@ def main():
                                  f"tasks.push_back(Task{{\"loop\", \"{name}\", {M}, -1, 0, placesOf({cls}::fSpec0Places()), {{}}, "
                                  f"[](void* c) {{ {cls}* d = ({cls}*)c; const int* t = {cls}::fSpec0Places(); for (int s = 0; s < t[0]; s++) {{ {calls} }} }}, "
                                  f"[](void*) {{}}, &d}}); }}")
-                loopInfo[(name, M)] = dict(nodes=sum(a for a, _ in comp), calls=sum(b for _, b in comp), loops=len(loops), **ops)
+                loopInfo[(name, M)] = dict(place_weight=sum(int(w) for w, _ in comp), compiler=" + ".join(c for _, c in comp), loops=len(loops), **ops)
 
     # one harness per program (two emitted programs do not compile in one translation unit) ; the
     # trials run the harnesses in turn, so that every kind is measured once per trial
@@ -496,11 +496,11 @@ def main():
     lrows = [r for r in rows if r["cons"] == "loop"]
     if lrows:
         cl = [c for c, _ in OP_CLASSES] + ["functions"]
-        print("\nprocess\tM\tplaces\tloops\tcompiler nodes\tcompiler calls\t" + "\t".join(cl) + "\tns per place\tweight\tspread")
+        print("\nprocess\tM\tplaces\tloops\t" + "\t".join(cl) + "\tns per place\tweight\tspread\tweight in the compiler\tcounts of the compiler")
         for r in lrows:
             w = f"{r['ns'] / unit:.1f}" if unit else "-"
-            print(f"{r['kind']}\t{r['size']}\t{r['units']}\t{r['loops']}\t{r['nodes']}\t{r['calls']}\t" + "\t".join(str(r[c]) for c in cl)
-                  + f"\t{r['ns']:.4f}\t{w}\t{r['spread']:.3f}")
+            print(f"{r['kind']}\t{r['size']}\t{r['units']}\t{r['loops']}\t" + "\t".join(str(r[c]) for c in cl)
+                  + f"\t{r['ns']:.4f}\t{w}\t{r['spread']:.3f}\t{r['place_weight']}\t{r['compiler']}")
     if args.json:
         Path(args.json).write_text(json.dumps(dict(faust=str(faust), commit=commit, cxx=cxxv, cxxflags=args.cxxflags + " -include ftz.h",
                                                    min_ms=args.min_ms, trials=args.trials, unit_ns=unit, rows=rows), indent=1))

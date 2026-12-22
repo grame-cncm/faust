@@ -20,6 +20,7 @@
  ************************************************************************/
 
 #include "convolve_schedule.hh"
+#include "unit_weights.hh"
 #include "exception.hh"
 
 #include <algorithm>
@@ -37,8 +38,11 @@ namespace {
 typedef long long i64;
 const i64 kInf = i64(1) << 40;
 
-// the weights of the units, in operations (the kinds of ConvolveSegment)
-const int kWeight[9] = {34, 16, 4, 28, 8, 28, 4, 34, 16};
+// the kinds of the table of the weights, for the kinds of ConvolveSegment (a product : cmac, or
+// cmul for the first one of an accumulator)
+const UnitWeights::Kind kUnitKind[9] = {UnitWeights::kFwd4,  UnitWeights::kFwd4Q1, UnitWeights::kR2,
+                                        UnitWeights::kSplit, UnitWeights::kCmac,   UnitWeights::kMerge,
+                                        UnitWeights::kR2,    UnitWeights::kInv4,   UnitWeights::kInv4Q1};
 
 const int    kHead    = 128;  // H
 const double kAlpha   = 0.5;  // the margin of a segment, alpha L
@@ -412,7 +416,8 @@ Instants schedule(std::vector<Segment>& segs, bool oneBlock, double& capacity, d
                 }
             }
         }
-        const int w = (st.kind == ConvolveSegment::kProd && st.m == sg.P - 1) ? 6 : kWeight[st.kind];
+        const int w = UnitWeights::unit(
+            (st.kind == ConvolveSegment::kProd && st.m == sg.P - 1) ? UnitWeights::kCmul : kUnitKind[st.kind], sg.L, st.Q);
         acost[a]    = i64(w) * i64(at_.units.size());
     }
     for (int a = n - 1; a >= 0; a--) {

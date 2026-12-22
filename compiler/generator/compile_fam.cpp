@@ -30,6 +30,8 @@
 #include "sumLayout.hh"
 #include "global.hh"
 #include "ppsig.hh"
+#include "prim2.hh"
+#include "unit_weights.hh"
 #include "xtendedCodegen.hh"
 
 namespace {
@@ -1706,6 +1708,18 @@ void ScalarCompiler::specLoopSetup(FamCtx& g, const SpecLoop& sl, bool dry)
     }
 }
 
+// the exponent of a power that powprim.hh writes as products : an integer constant from 0 to 8,
+// integer or real
+static bool smallPower(Tree e, int& k)
+{
+    double r;
+    if (isSigReal(e, &r) && r >= 0 && r <= 8 && r == int(r)) {
+        k = int(r);
+        return true;
+    }
+    return isSigInt(e, &k) && k >= 0 && k <= 8;
+}
+
 void ScalarCompiler::emitSpecLoop(Tree out, const std::string& base, const std::string& helper,
                                   const std::string& time)
 {
@@ -1733,19 +1747,52 @@ void ScalarCompiler::emitSpecLoop(Tree out, const std::string& base, const std::
                   << std::endl;
         faustassert(false);
     }
-    // the weight of a place for the schedule : its reads and writes, and its operations, a division
-    // or a call of the libm as several
-    int nodes = 0, calls = 0;
+    // the weight of a place for the schedule, from its operations by class (unit_weights.hh)
+    UnitWeights::PlaceOps      ops;
+    std::map<std::string, int> calls;  // the functions called -> the number of calls
+    ops.access = 2 + int(sl.bins.size());
+    for (const auto& kv : g.need) {
+        ops.access += 2 * kv.second;
+    }
     for (Tree t : sl.plan.priv) {
-        int  op;
-        Tree x, y;
-        if ((isSigBinOp(t, &op, x, y) && (op == kDiv || op == kRem)) || getUserData(t)) {
-            calls++;
+        int    op, ne = 0;
+        double base2 = 0;
+        Tree   x, y, ff, largs;
+        tvec   V;
+        if (isSigBinOp(t, &op, x, y) && (op == kDiv || op == kRem)) {
+            if (op == kRem && getCertifiedSigType(t)->nature() == kReal) {
+                calls["fmod"]++;
+            } else {
+                ops.div++;
+            }
+        } else if (xtended* f = (xtended*)getUserData(t)) {
+            const std::string name = f->name();
+            if (name == "sqrt") {
+                ops.sqrt++;
+            } else if (name == "min" || name == "max" || name == "abs") {
+                ops.arith++;
+            } else if (name == "pow" && smallPower(t->branch(1), ne)) {
+                ops.arith += std::max(1, ne - 1);  // x^k, k from 0 to 8 : products (powprim.hh)
+            } else if (name == "pow" && (isSigInt(t->branch(0), &ne) || isSigReal(t->branch(0), &base2)) &&
+                       (ne == 2 || base2 == 2.0)) {
+                calls["exp"]++;  // 2^x : exp2 (powprim.hh), at the weight of exp
+            } else {
+                calls[name]++;
+            }
+        } else if (isSigFFun(t, ff, largs)) {
+            calls[ffname(ff)]++;
+        } else if (isSigFIR(t, V) || isSigIIR(t, V)) {
+            ops.arith += 2 * int(V.size());
         } else {
-            nodes++;
+            ops.arith++;
         }
     }
-    const int weight = 4 + 2 * nodes + 8 * calls;
+    std::ostringstream names;
+    for (const auto& f : calls) {
+        ops.calls += f.second * UnitWeights::function(f.first);
+        names << (names.tellp() > 0 ? "," : "") << f.first << ":" << f.second;
+    }
+    const int weight = UnitWeights::place(ops);
     fSpecHelpers[clk].loopWeight += weight;
     // the states : arrays of N/2 + 1 cells, the cell c the bin at the place c
     std::ostringstream shifts;
@@ -1770,7 +1817,8 @@ void ScalarCompiler::emitSpecLoop(Tree out, const std::string& base, const std::
     const std::string  fn = subst("$0Loop$1", helper, T(sl.id));
     const std::string  on = subst("i$0Loop$1On", helper, T(sl.id));
     std::ostringstream f;
-    f << "// a place : " << nodes << " nodes of its own, and " << calls << " divisions, remainders or calls\n";
+    f << "// a place weighs " << weight << " : " << ops.access << " accesses, " << ops.arith << " operations, " << ops.div
+      << " divisions, " << ops.sqrt << " square roots, calls " << (calls.empty() ? "-" : names.str()) << "\n";
     f << "void " << fn << "(int slot, int iSpecI, int iSpecO) {\n";
     f << "\tconst int* t = " << helper << "Places();\n";
     std::set<std::string> frames;
