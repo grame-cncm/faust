@@ -188,60 +188,68 @@ struct FaustSpectral {
         }
     }
 #if defined(__GNUC__)
-    // Q = 2 : each quarter of a block is one vector of 2 lanes, the lanes are the two k
-    typedef T V2 __attribute__((vector_size(2 * sizeof(T))));
-    static inline V2 ld2(const T* p)
+    // Q = 2, 4, 8 : each quarter of a block is one vector of Q lanes, the lanes are the Q values of
+    // k, and the twiddles are loaded once for all the blocks ; the same operations on each lane as
+    // dif4 and dit4. Left to themselves, the compilers keep some of these short loops scalar (clang
+    // at Q = 4, reloading the twiddles at each butterfly). VecQ : a vector of QC values at any place
+    // of an array of T, aligned as T, that may alias the T ; no vector is passed by value
+    template <int QC>
+    struct VecQ {
+        typedef T type __attribute__((vector_size(QC * sizeof(T)), aligned(sizeof(T)), may_alias));
+    };
+    template <int SG, int QC>
+    static void dif4v(T* __restrict R, T* __restrict I, const T* __restrict w, int b0, int b1)
     {
-        V2 v;
-        __builtin_memcpy(&v, p, sizeof(V2));
-        return v;
-    }
-    static inline void st2(T* p, V2 v) { __builtin_memcpy(p, &v, sizeof(V2)); }
-    template <int SG>
-    static void dif4v2(T* __restrict R, T* __restrict I, const T* __restrict w, int b0, int b1)
-    {
-        const V2 c1 = ld2(w), s1 = ld2(w + 2), c2 = ld2(w + 4), s2 = ld2(w + 6), c3 = ld2(w + 8), s3 = ld2(w + 10);
-        const T  sg = T(SG);
+        typedef typename VecQ<QC>::type VQ;
+        const VQ c1 = *(const VQ*)w, s1 = *(const VQ*)(w + QC), c2 = *(const VQ*)(w + 2 * QC);
+        const VQ s2 = *(const VQ*)(w + 3 * QC), c3 = *(const VQ*)(w + 4 * QC), s3 = *(const VQ*)(w + 5 * QC);
+        const T sg = T(SG);
         for (int b = b0; b < b1; b++) {
-            T *      r = R + 8 * b, *i = I + 8 * b;
-            const V2 r0 = ld2(r), r1 = ld2(r + 2), r2 = ld2(r + 4), r3 = ld2(r + 6);
-            const V2 i0 = ld2(i), i1 = ld2(i + 2), i2 = ld2(i + 4), i3 = ld2(i + 6);
-            const V2 ar = r0 + r2, ai = i0 + i2, br = r0 - r2, bi = i0 - i2;
-            const V2 cr = r1 + r3, ci = i1 + i3, dr = r1 - r3, di = i1 - i3;
-            const V2 y1r = ar - cr, y1i = ai - ci, y2r = br - sg * di, y2i = bi + sg * dr, y3r = br + sg * di,
+            T *      r = R + 4 * QC * b, *i = I + 4 * QC * b;
+            const VQ r0 = *(const VQ*)r, r1 = *(const VQ*)(r + QC);
+            const VQ r2 = *(const VQ*)(r + 2 * QC), r3 = *(const VQ*)(r + 3 * QC);
+            const VQ i0 = *(const VQ*)i, i1 = *(const VQ*)(i + QC);
+            const VQ i2 = *(const VQ*)(i + 2 * QC), i3 = *(const VQ*)(i + 3 * QC);
+            const VQ ar = r0 + r2, ai = i0 + i2, br = r0 - r2, bi = i0 - i2;
+            const VQ cr = r1 + r3, ci = i1 + i3, dr = r1 - r3, di = i1 - i3;
+            const VQ y1r = ar - cr, y1i = ai - ci, y2r = br - sg * di, y2i = bi + sg * dr, y3r = br + sg * di,
                      y3i = bi - sg * dr;
-            st2(r, ar + cr);
-            st2(i, ai + ci);
-            st2(r + 2, y1r * c2 - sg * (y1i * s2));
-            st2(i + 2, y1i * c2 + sg * (y1r * s2));
-            st2(r + 4, y2r * c1 - sg * (y2i * s1));
-            st2(i + 4, y2i * c1 + sg * (y2r * s1));
-            st2(r + 6, y3r * c3 - sg * (y3i * s3));
-            st2(i + 6, y3i * c3 + sg * (y3r * s3));
+            *(VQ*)r = ar + cr;
+            *(VQ*)i = ai + ci;
+            *(VQ*)(r + QC) = y1r * c2 - sg * (y1i * s2);
+            *(VQ*)(i + QC) = y1i * c2 + sg * (y1r * s2);
+            *(VQ*)(r + 2 * QC) = y2r * c1 - sg * (y2i * s1);
+            *(VQ*)(i + 2 * QC) = y2i * c1 + sg * (y2r * s1);
+            *(VQ*)(r + 3 * QC) = y3r * c3 - sg * (y3i * s3);
+            *(VQ*)(i + 3 * QC) = y3i * c3 + sg * (y3r * s3);
         }
     }
-    template <int SG>
-    static void dit4v2(T* __restrict R, T* __restrict I, const T* __restrict w, int b0, int b1)
+    template <int SG, int QC>
+    static void dit4v(T* __restrict R, T* __restrict I, const T* __restrict w, int b0, int b1)
     {
-        const V2 c1 = ld2(w), s1 = ld2(w + 2), c2 = ld2(w + 4), s2 = ld2(w + 6), c3 = ld2(w + 8), s3 = ld2(w + 10);
-        const T  sg = T(SG);
+        typedef typename VecQ<QC>::type VQ;
+        const VQ c1 = *(const VQ*)w, s1 = *(const VQ*)(w + QC), c2 = *(const VQ*)(w + 2 * QC);
+        const VQ s2 = *(const VQ*)(w + 3 * QC), c3 = *(const VQ*)(w + 4 * QC), s3 = *(const VQ*)(w + 5 * QC);
+        const T sg = T(SG);
         for (int b = b0; b < b1; b++) {
-            T *      r = R + 8 * b, *i = I + 8 * b;
-            const V2 r0 = ld2(r), r1 = ld2(r + 2), r2 = ld2(r + 4), r3 = ld2(r + 6);
-            const V2 i0 = ld2(i), i1 = ld2(i + 2), i2 = ld2(i + 4), i3 = ld2(i + 6);
-            const V2 x1r = r1 * c2 - sg * (i1 * s2), x1i = i1 * c2 + sg * (r1 * s2);
-            const V2 x2r = r2 * c1 - sg * (i2 * s1), x2i = i2 * c1 + sg * (r2 * s1);
-            const V2 x3r = r3 * c3 - sg * (i3 * s3), x3i = i3 * c3 + sg * (r3 * s3);
-            const V2 ar = r0 + x1r, ai = i0 + x1i, br = r0 - x1r, bi = i0 - x1i;
-            const V2 cr = x2r + x3r, ci = x2i + x3i, dr = x2r - x3r, di = x2i - x3i;
-            st2(r, ar + cr);
-            st2(i, ai + ci);
-            st2(r + 4, ar - cr);
-            st2(i + 4, ai - ci);
-            st2(r + 2, br - sg * di);
-            st2(i + 2, bi + sg * dr);
-            st2(r + 6, br + sg * di);
-            st2(i + 6, bi - sg * dr);
+            T *      r = R + 4 * QC * b, *i = I + 4 * QC * b;
+            const VQ r0 = *(const VQ*)r, r1 = *(const VQ*)(r + QC);
+            const VQ r2 = *(const VQ*)(r + 2 * QC), r3 = *(const VQ*)(r + 3 * QC);
+            const VQ i0 = *(const VQ*)i, i1 = *(const VQ*)(i + QC);
+            const VQ i2 = *(const VQ*)(i + 2 * QC), i3 = *(const VQ*)(i + 3 * QC);
+            const VQ x1r = r1 * c2 - sg * (i1 * s2), x1i = i1 * c2 + sg * (r1 * s2);
+            const VQ x2r = r2 * c1 - sg * (i2 * s1), x2i = i2 * c1 + sg * (r2 * s1);
+            const VQ x3r = r3 * c3 - sg * (i3 * s3), x3i = i3 * c3 + sg * (r3 * s3);
+            const VQ ar = r0 + x1r, ai = i0 + x1i, br = r0 - x1r, bi = i0 - x1i;
+            const VQ cr = x2r + x3r, ci = x2i + x3i, dr = x2r - x3r, di = x2i - x3i;
+            *(VQ*)r = ar + cr;
+            *(VQ*)i = ai + ci;
+            *(VQ*)(r + 2 * QC) = ar - cr;
+            *(VQ*)(i + 2 * QC) = ai - ci;
+            *(VQ*)(r + QC) = br - sg * di;
+            *(VQ*)(i + QC) = bi + sg * dr;
+            *(VQ*)(r + 3 * QC) = br + sg * di;
+            *(VQ*)(i + 3 * QC) = bi - sg * dr;
         }
     }
 #endif
@@ -418,12 +426,14 @@ struct FaustSpectral {
                 if (k0 == 0 && k1 == Q && Q <= 16) {
                     switch (Q) {
 #if defined(__GNUC__)
-                        case 2: dif4v2<-1>(R, I, &tw[12], b0, b1); return;
+                        case 2: dif4v<-1, 2>(R, I, &tw[12], b0, b1); return;
+                        case 4: dif4v<-1, 4>(R, I, &tw[24], b0, b1); return;
+                        case 8: dif4v<-1, 8>(R, I, &tw[48], b0, b1); return;
 #else
                         case 2: dif4n<-1, 2>(R, I, &tw[12], b0, b1); return;
-#endif
                         case 4: dif4n<-1, 4>(R, I, &tw[24], b0, b1); return;
                         case 8: dif4n<-1, 8>(R, I, &tw[48], b0, b1); return;
+#endif
                         case 16: dif4n<-1, 16>(R, I, &tw[96], b0, b1); return;
                     }
                 }
@@ -436,12 +446,14 @@ struct FaustSpectral {
                 if (k0 == 0 && k1 == Q && Q <= 16) {
                     switch (Q) {
 #if defined(__GNUC__)
-                        case 2: dit4v2<+1>(R, I, &tw[12], b0, b1); return;
+                        case 2: dit4v<+1, 2>(R, I, &tw[12], b0, b1); return;
+                        case 4: dit4v<+1, 4>(R, I, &tw[24], b0, b1); return;
+                        case 8: dit4v<+1, 8>(R, I, &tw[48], b0, b1); return;
 #else
                         case 2: dit4n<+1, 2>(R, I, &tw[12], b0, b1); return;
-#endif
                         case 4: dit4n<+1, 4>(R, I, &tw[24], b0, b1); return;
                         case 8: dit4n<+1, 8>(R, I, &tw[48], b0, b1); return;
+#endif
                         case 16: dit4n<+1, 16>(R, I, &tw[96], b0, b1); return;
                     }
                 }
