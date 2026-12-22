@@ -663,7 +663,7 @@ ConvolveSchedule convolveSchedule(int m, bool oneBlock)
     res.m     = m;
     res.grain = kGrain;
     const int h = std::min(kHead, m);
-    res.head    = (h + 7) / 8 * 8;
+    res.head    = (h + kGrain - 1) / kGrain * kGrain;
     std::vector<Segment> segs;
     int                  o = h;
     for (const auto& lp : convolvePartition(m, kAlpha, kHead)) {

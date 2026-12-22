@@ -28,13 +28,13 @@
  * number bounded by integers (-1 without data, a silence).
  *
  * A channel is an object of the struct FaustConvolveM<M>, written once per length M : the head (the
- * first coefficients in direct form at every instant), the segments (FaustConvSegment, convolve_code.hh)
+ * first coefficients in direct form, by grains of outputs, without latency), the segments (FaustConvSegment, convolve_code.hh)
  * and the tables of their schedule. Its tick, called once per sample, returns the output of the
  * instant ; at the end of each grain it runs the work of the segments and sums their outputs of the
  * next grain.
  *
- * The data of a response are, per channel, CBYTES bytes : the HH coefficients of the head in reverse
- * order, then the spectra of the parts of each segment. The method prepare writes them from the
+ * The data of a response are, per channel, CBYTES bytes : the HH coefficients of the head
+ * between two grains of zeros, then the spectra of the parts of each segment. The method prepare writes them from the
  * coefficients, N channels of M doubles, and reads nothing of the instance.
  */
 
@@ -115,7 +115,7 @@ string ScalarCompiler::generateConvolveKind(int m)
              << sg.na << ", GR, " << sg.spang << ", LMAX, NR> S" << k << ";\n";
     }
     // the places of the head and of the spectra of each segment in the data of a channel
-    code << "\tstatic const long OFF0 = long((sizeof(T) * HH + 63) / 64 * 64);\n";
+    code << "\tstatic const long OFF0 = long((sizeof(T) * (HH + 2 * GR) + 63) / 64 * 64);\n";
     for (int k = 0; k < ns; k++) {
         code << "\tstatic const long OFF" << k + 1 << " = OFF" << k << " + S" << k << "::BYTES;\n";
     }
@@ -125,7 +125,7 @@ string ScalarCompiler::generateConvolveKind(int m)
     {
         const size_t tsize = (gGlobal->gFloatSize == 1) ? 4 : 8;
         auto         up64  = [](size_t v) { return (v + 63) / 64 * 64; };
-        size_t       off   = up64(tsize * size_t(sch.head));
+        size_t       off   = up64(tsize * size_t(sch.head + 2 * sch.grain));
         for (const ConvolveSegment& sg : sch.segs) {
             off += up64(tsize * 2 * size_t(sg.P) * size_t(sg.L + 1 + 64));
         }
@@ -149,12 +149,16 @@ string ScalarCompiler::generateConvolveKind(int m)
     for (int k = 0; k < ns; k++) {
         code << "\tS" << k << " s" << k << ";\n";
     }
-    code << R"(	alignas(64) T cm[HH];
-	alignas(64) T hist[2 * HH];
+    // the ring of the inputs of the head, written twice : a power of 2 of at least HH places
+    int hn = 16;
+    while (hn < sch.head) {
+        hn *= 2;
+    }
+    code << "\tstatic const int HN = " << hn << ";\n";
+    code << R"(	alignas(64) T hist[2 * HN];
 	T xg[GR];
-	T ys[GR];
+	alignas(64) T ys[GR];
 	int nums[NR];
-	int hp;
 	long now;
 )";
     code << "\tvoid init() {";
@@ -167,50 +171,68 @@ string ScalarCompiler::generateConvolveKind(int m)
         code << " s" << k << ".clear();";
     }
     code << R"(
-		for (int j = 0; j < HH; j++) { cm[j] = 0; }
-		for (int j = 0; j < 2 * HH; j++) { hist[j] = 0; }
+		for (int j = 0; j < 2 * HN; j++) { hist[j] = 0; }
 		for (int j = 0; j < GR; j++) { xg[j] = 0; ys[j] = 0; }
 		for (int j = 0; j < NR; j++) { nums[j] = -1; }
-		hp = 0;
 		now = 0;
 	}
-	// the head coefficients of the response rn, reversed ; none when rn is not a response given now
+	// the head of the response rn : GR zeros, the HH coefficients, GR zeros ; none when rn is not a
+	// response given now
 	static const T* headOf(const char* base, long dbytes, int nb, int rn) { return (rn < 0 || rn >= nb) ? nullptr : (const T*)(base + long(rn) * dbytes); }
-	// cm[j] is the coefficient HH - 1 - j of the number of the sample of age HH - 1 - j : rebuilt at
-	// the start of a period, then changed, at each instant, where a period starts
-	void rebuild(long t, const char* base, long dbytes, int nb) {
-		for (int j = 0; j < HH; j++) {
-			const long s = t - (HH - 1 - j);
-			const T* h = s < 0 ? nullptr : headOf(base, dbytes, nb, nums[(s / LMAX) % NR]);
-			cm[j] = h ? h[j] : T(0);
+	// The head, by grains : an input x of the instant s adds x h[t - s] to the outputs t of its own
+	// grain when it comes (headNow), and, at the end of each grain, the inputs already there give
+	// what the GR outputs of the next grain owe them (headNext). Each input keeps the response of
+	// its period. GR = 16 outputs are two vectors of 8 : the coefficients are read at c, one place
+	// further per output.
+	struct Outputs {
+#if defined(__GNUC__)
+		typedef T V8 __attribute__((vector_size(8 * sizeof(T)), aligned(sizeof(T)), may_alias));
+		V8 u, v;
+		FAUST_CONV_INLINE void add(T x, const T* __restrict c) { u += x * *(const V8*)c; v += x * *(const V8*)(c + 8); }
+		FAUST_CONV_INLINE void add(const Outputs& o) { u += o.u; v += o.v; }
+		FAUST_CONV_INLINE void load(const T* y) { u = *(const V8*)y; v = *(const V8*)(y + 8); }
+		FAUST_CONV_INLINE void store(T* y) const { *(V8*)y = u; *(V8*)(y + 8) = v; }
+#else
+		T a[GR];
+		FAUST_CONV_INLINE void add(T x, const T* __restrict c) { for (int i = 0; i < GR; i++) { a[i] += x * c[i]; } }
+		FAUST_CONV_INLINE void add(const Outputs& o) { for (int i = 0; i < GR; i++) { a[i] += o.a[i]; } }
+		FAUST_CONV_INLINE void load(const T* y) { for (int i = 0; i < GR; i++) { a[i] = y[i]; } }
+		FAUST_CONV_INLINE void store(T* y) const { for (int i = 0; i < GR; i++) { y[i] = a[i]; } }
+#endif
+	};
+	void headNext(long t, const char* base, long dbytes, int nb) {
+		// the ages g at the instant t + 1 : the oldest first, the even and the odd ones in two sums
+		for (int i = 0; i < GR; i++) { ys[i] = 0; }
+		Outputs a, b;
+		a.load(ys);
+		b.load(ys);
+		const T* __restrict v = hist + (t & (HN - 1)) + HN + 1;  // v[-g] : the input of age g
+		int g = t + 1 < HH - 1 ? int(t + 1) : HH - 1;
+		while (g > 0) {
+			// the inputs of one period have one response
+			const long s = t + 1 - g, e = (s / LMAX + 1) * LMAX;
+			const int last = e > t ? 1 : int(t + 2 - e);
+			const T* h = headOf(base, dbytes, nb, nums[(s / LMAX) % NR]);
+			if (h) {
+				const T* __restrict c = h + GR;
+				for (; g > last; g -= 2) { a.add(v[-g], c + g); b.add(v[1 - g], c + g - 1); }
+				if (g == last) { a.add(v[-g], c + g); }
+			}
+			g = last - 1;
 		}
-	}
-	void advance(long t, long ps, const char* base, long dbytes, int nb) {
-		for (long u = ps; u > t - HH && u >= 0; u -= LMAX) {
-			const int j = int(HH - 1 - (t - u));
-			const T* h = headOf(base, dbytes, nb, nums[(u / LMAX) % NR]);
-			cm[j] = h ? h[j] : T(0);
-		}
+		a.add(b);
+		a.store(ys);
 	}
 	// the output of the instant : x the input, cur the number of the block, base the data of the
 	// channel (nullptr when nb = 0), dbytes the bytes of a response, nb the number of responses
 	FAUST_CONV_INLINE T tick(T x, int cur, const char* base, long dbytes, int nb) {
 		const long t = now;
-		const long ps = t - t % LMAX;
-		if (t == ps) {
-			// a period starts : the number of its samples is frozen
-			nums[(t / LMAX) % NR] = cur;
-			rebuild(t, base, dbytes, nb);
-		} else if (t - ps < HH) {
-			advance(t, ps, base, dbytes, nb);
-		}
-		hp = hp + 1 == HH ? 0 : hp + 1;
-		hist[hp] = hist[hp + HH] = x;
-		const T* __restrict v = hist + hp + 1;
-		T s[8] = {0, 0, 0, 0, 0, 0, 0, 0};
-		for (int j = 0; j < HH; j += 8) { for (int i = 0; i < 8; i++) { s[i] += cm[j + i] * v[j + i]; } }
+		if (t % LMAX == 0) { nums[(t / LMAX) % NR] = cur; }  // a period starts : the number of its samples is frozen
 		const int k = int(t % GR);
-		const T y = (((s[0] + s[1]) + (s[2] + s[3])) + ((s[4] + s[5]) + (s[6] + s[7]))) + ys[k];
+		const int p = int(t & (HN - 1));
+		hist[p] = hist[p + HN] = x;
+		if (const T* h = headOf(base, dbytes, nb, nums[(t / LMAX) % NR])) { Outputs o; o.load(ys); o.add(x, h + GR - k); o.store(ys); }
+		const T y = ys[k];
 		xg[k] = x;
 		if (k == GR - 1) {
 			// the end of a grain : the inputs of the grain, the work of the frames, the outputs of the
@@ -223,7 +245,7 @@ string ScalarCompiler::generateConvolveKind(int m)
     for (int k = 0; k < ns; k++) {
         code << "\t\t\ts" << k << ".work(t, nb > 0 ? base + OFF" << k << " : nullptr, dbytes, nb, nums);\n";
     }
-    code << "\t\t\tfor (int j = 0; j < GR; j++) { ys[j] = 0; }\n";
+    code << "\t\t\theadNext(t, base, dbytes, nb);\n";
     for (int k = 0; k < ns; k++) {
         code << "\t\t\ts" << k << ".output(t + 1, ys);\n";
     }
@@ -234,7 +256,7 @@ string ScalarCompiler::generateConvolveKind(int m)
 	// the data of a channel from its htotal coefficients h : CBYTES bytes at block, 64-aligned
 	static void prepare(const double* h, long htotal, char* block) {
 		T* hc = (T*)block;
-		for (int j = 0; j < HH; j++) { hc[j] = HH - 1 - j < htotal ? T(h[HH - 1 - j]) : T(0); }
+		for (int j = 0; j < HH + 2 * GR; j++) { hc[j] = j >= GR && j < GR + HH && j - GR < htotal ? T(h[j - GR]) : T(0); }
 )";
     if (ns > 0) {
         code << "\t\tstd::vector<T> scratch(" << 2 * wmax << ");\n";

@@ -268,11 +268,12 @@ PLANTS = [
     ("drop a part", "hr[p] = p <= M ? R[p] / T(2 * L) : T(0);", "hr[p] = (p <= M && m != P - 1) ? R[p] / T(2 * L) : T(0);", False),
     ("number of the frame before", "const int rn = nums[(g * L / LMAX) % NR];",
      "const int rn = nums[((g > 0 ? g - 1 : 0) * L / LMAX) % NR];", True),
-    ("head not advanced", "advance(t, ps, base, dbytes, nb);", "(void)ps;", True),
-    ("head not rebuilt", "rebuild(t, base, dbytes, nb);", "(void)0;", False),
+    ("head with the number of the instant", "const T* h = headOf(base, dbytes, nb, nums[(s / LMAX) % NR]);",
+     "const T* h = headOf(base, dbytes, nb, nums[(t / LMAX) % NR]);", True),
+    ("head of the past grains dropped", "\t\t\theadNext(t, base, dbytes, nb);", "\t\t\tfor (int i = 0; i < GR; i++) { ys[i] = 0; }", False),
     ("last slot of a frame skipped", "if (rg < 0 || rg >= span) continue;", "if (rg < 0 || rg >= span - GR) continue;", False),
     ("number bounded one below", "Count - 1 : ", "Count - 2 : ", False),
-    ("clock not cleared", "hp = 0;\n\t\tnow = 0;", "hp = 0;\n\t\t(void)0;", False),
+    ("clock not cleared", "\t\tnow = 0;", "\t\t(void)0;", False),
     ("foreign zone accepted", "\treturn false;\n", "\treturn true;\n", False),
 ]
 
