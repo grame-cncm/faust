@@ -338,12 +338,20 @@ static siglist mix(const siglist& lsig, int nbus)
 
     siglist dst(nbus);
 
+    // The lines of a bus form one n-ary sum: the normal form reads it once, where a chain
+    // of binary additions would be normalized again at every level.
     for (int b = 0; b < nbus; b++) {
-        Tree t = (b < nlines) ? lsig[b] : sigInt(0);
-        for (int i = b + nbus; i < nlines; i += nbus) {
-            t = sigAdd(t, lsig[i]);
+        if (b >= nlines) {
+            dst[b] = sigInt(0);
+        } else if (b + nbus >= nlines) {
+            dst[b] = lsig[b];
+        } else {
+            tvec terms;
+            for (int i = b; i < nlines; i += nbus) {
+                terms.push_back(lsig[i]);
+            }
+            dst[b] = sigSum(terms);
         }
-        dst[b] = t;
     }
     return dst;
 }

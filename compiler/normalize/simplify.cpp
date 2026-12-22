@@ -643,9 +643,11 @@ static Tree simplification(Tree sig)
     }
     // an n-ary sum or product : the normal form of sums
     if (isSigSum(sig) || isSigProd(sig)) {
+        // A sum the zeros were taken out of is still a sum : it goes on to the normal form,
+        // which writes its terms as FIRs and in their canonical order.
         Tree r = simplifyCompound(sig);
-        if (r != sig) return r;
-        return global::isOpt("FAUST_SIG_NO_NORM") ? sig : normalizeAddTerm(sig);
+        if (r != sig && !isSigSum(r)) return r;
+        return global::isOpt("FAUST_SIG_NO_NORM") ? r : normalizeAddTerm(r);
     }
     // a negation : folded on a number, -(-x) = x, otherwise the normal form of sums,
     // which writes a negation as neg as well
