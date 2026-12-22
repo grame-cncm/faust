@@ -118,6 +118,9 @@ class ScalarCompiler : public Compiler {
         int         loopWeight = 0;  // the weight per place of the loops of the bins of P (0 : none)
     };
     std::map<Tree, SpecHelper, treeorder> fSpecHelpers;  // the clock of a spectral processing -> its transforms
+    // the stages of the FFT (fft_code.hh), declared once in the class before the first spectral or convolve
+    bool fFFTKernel = false;
+    void declareFFTKernel();
     // convolve(label, N, M) (compile_convolve.cpp) : the element of a path, the lengths whose struct is
     // written, the cases of the method prepare
     struct ConvolveZone {

@@ -117,127 +117,23 @@ struct FaustConvSegment {
         for (int f = 0; f < NF; f++) for (int i = 0; i < W; i++) { fre[f][i] = 0; fim[f][i] = 0; }
         for (int f = 0; f < NA; f++) for (int i = 0; i < W; i++) { are[f][i] = 0; aim[f][i] = 0; }
     }
-    template <int SG>
-    static FAUST_CONV_INLINE void dit4(T* __restrict r0, T* __restrict i0, T* __restrict r1, T* __restrict i1, T* __restrict r2,
-                                       T* __restrict i2, T* __restrict r3, T* __restrict i3, const T* __restrict w, int Q, int k0, int k1)
-    {
-        const T *c1 = w, *s1 = w + Q, *c2 = w + 2 * Q, *s2 = w + 3 * Q, *c3 = w + 4 * Q, *s3 = w + 5 * Q;
-        for (int k = k0; k < k1; k++) {
-            T x1r = r1[k] * c2[k] - SG * (i1[k] * s2[k]), x1i = i1[k] * c2[k] + SG * (r1[k] * s2[k]);
-            T x2r = r2[k] * c1[k] - SG * (i2[k] * s1[k]), x2i = i2[k] * c1[k] + SG * (r2[k] * s1[k]);
-            T x3r = r3[k] * c3[k] - SG * (i3[k] * s3[k]), x3i = i3[k] * c3[k] + SG * (r3[k] * s3[k]);
-            T ar = r0[k] + x1r, ai = i0[k] + x1i, br = r0[k] - x1r, bi = i0[k] - x1i;
-            T cr = x2r + x3r, ci = x2i + x3i, dr = x2r - x3r, di = x2i - x3i;
-            r0[k] = ar + cr; i0[k] = ai + ci; r2[k] = ar - cr; i2[k] = ai - ci;
-            r1[k] = br - SG * di; i1[k] = bi + SG * dr; r3[k] = br + SG * di; i3[k] = bi - SG * dr;
-        }
-    }
-    template <int SG>
-    static FAUST_CONV_INLINE void dif4(T* __restrict r0, T* __restrict i0, T* __restrict r1, T* __restrict i1, T* __restrict r2,
-                                       T* __restrict i2, T* __restrict r3, T* __restrict i3, const T* __restrict w, int Q, int k0, int k1)
-    {
-        const T *c1 = w, *s1 = w + Q, *c2 = w + 2 * Q, *s2 = w + 3 * Q, *c3 = w + 4 * Q, *s3 = w + 5 * Q;
-        for (int k = k0; k < k1; k++) {
-            T ar = r0[k] + r2[k], ai = i0[k] + i2[k], br = r0[k] - r2[k], bi = i0[k] - i2[k];
-            T cr = r1[k] + r3[k], ci = i1[k] + i3[k], dr = r1[k] - r3[k], di = i1[k] - i3[k];
-            T y1r = ar - cr, y1i = ai - ci, y2r = br - SG * di, y2i = bi + SG * dr, y3r = br + SG * di, y3i = bi - SG * dr;
-            r0[k] = ar + cr; i0[k] = ai + ci;
-            r1[k] = y1r * c2[k] - SG * (y1i * s2[k]); i1[k] = y1i * c2[k] + SG * (y1r * s2[k]);
-            r2[k] = y2r * c1[k] - SG * (y2i * s1[k]); i2[k] = y2i * c1[k] + SG * (y2r * s1[k]);
-            r3[k] = y3r * c3[k] - SG * (y3i * s3[k]); i3[k] = y3i * c3[k] + SG * (y3r * s3[k]);
-        }
-    }
-    template <int SG>
-    static FAUST_CONV_INLINE void dif4q1(T* __restrict R, T* __restrict I, int b0, int b1)
-    {
-        for (int a = 4 * b0; a < 4 * b1; a += 4) {
-            const T ar = R[a] + R[a + 2], ai = I[a] + I[a + 2], br = R[a] - R[a + 2], bi = I[a] - I[a + 2];
-            const T cr = R[a + 1] + R[a + 3], ci = I[a + 1] + I[a + 3], dr = R[a + 1] - R[a + 3], di = I[a + 1] - I[a + 3];
-            R[a] = ar + cr; I[a] = ai + ci; R[a + 1] = ar - cr; I[a + 1] = ai - ci;
-            R[a + 2] = br - SG * di; I[a + 2] = bi + SG * dr; R[a + 3] = br + SG * di; I[a + 3] = bi - SG * dr;
-        }
-    }
-    template <int SG>
-    static FAUST_CONV_INLINE void dit4q1(T* __restrict R, T* __restrict I, int b0, int b1)
-    {
-        for (int a = 4 * b0; a < 4 * b1; a += 4) {
-            const T ar = R[a] + R[a + 1], ai = I[a] + I[a + 1], br = R[a] - R[a + 1], bi = I[a] - I[a + 1];
-            const T cr = R[a + 2] + R[a + 3], ci = I[a + 2] + I[a + 3], dr = R[a + 2] - R[a + 3], di = I[a + 2] - I[a + 3];
-            R[a] = ar + cr; I[a] = ai + ci; R[a + 2] = ar - cr; I[a + 2] = ai - ci;
-            R[a + 1] = br - SG * di; I[a + 1] = bi + SG * dr; R[a + 3] = br + SG * di; I[a + 3] = bi - SG * dr;
-        }
-    }
-    static FAUST_CONV_INLINE void split1(const T* wc, const T* ws, T zr, T zi, T yr, T yi, int p, T* __restrict R, T* __restrict I)
-    {
-        yi = -yi;
-        const T er = T(0.5) * (zr + yr), ei = T(0.5) * (zi + yi);
-        const T orr = T(0.5) * (zi - yi), oi = T(-0.5) * (zr - yr);
-        R[p] = er + (orr * wc[p] + oi * ws[p]);
-        I[p] = ei + (oi * wc[p] - orr * ws[p]);
-    }
-    static FAUST_CONV_INLINE void merge1(const T* wc, const T* ws, T ar, T ai, T br, T bi, int p, T* __restrict R, T* __restrict I)
-    {
-        bi = -bi;
-        const T er = ar + br, ei = ai + bi, dr = ar - br, di = ai - bi;
-        const T orr = dr * wc[p] - di * ws[p], oi = di * wc[p] + dr * ws[p];
-        R[p] = er - oi;
-        I[p] = ei + orr;
-    }
-    // one rectangle of a stage of a transform, on the places R, I
+    // one rectangle of a stage of a transform, on the places R, I : a stage of FaustFFT
     static FAUST_CONV_INLINE void transform(int kind, int Q, const T* tw, const T* wc, const T* ws, T* __restrict R, T* __restrict I,
                                             int b0, int b1, int k0, int k1)
     {
+        typedef FaustFFT<T> F;
+        int fk = F::FWD4;
         switch (kind) {
-            case FWD4:
-                for (int b = b0; b < b1; b++) {
-                    T *r = R + b * 4 * Q, *i = I + b * 4 * Q;
-                    dif4<-1>(r, i, r + Q, i + Q, r + 2 * Q, i + 2 * Q, r + 3 * Q, i + 3 * Q, &tw[6 * Q], Q, k0, k1);
-                }
-                break;
-            case INV4:
-                for (int b = b0; b < b1; b++) {
-                    T *r = R + b * 4 * Q, *i = I + b * 4 * Q;
-                    dit4<+1>(r, i, r + Q, i + Q, r + 2 * Q, i + 2 * Q, r + 3 * Q, i + 3 * Q, &tw[6 * Q], Q, k0, k1);
-                }
-                break;
-            case FWD4Q1: dif4q1<-1>(R, I, b0, b1); break;
-            case INV4Q1: dit4q1<+1>(R, I, b0, b1); break;
+            case FWD4: fk = F::FWD4; break;
+            case FWD4Q1: fk = F::FWD4Q1; break;
             case R2F:
-            case R2I:
-                for (int a = 2 * b0; a < 2 * b1; a += 2) {
-                    T yr = R[a + 1], yi = I[a + 1];
-                    R[a + 1] = R[a] - yr; I[a + 1] = I[a] - yi; R[a] += yr; I[a] += yi;
-                }
-                break;
-            case SPLIT:
-                for (int u = k0; u < k1;) {
-                    if (u == 0) { const T zr = R[0], zi = I[0]; split1(wc, ws, zr, zi, zr, zi, 0, R, I); split1(wc, ws, zr, zi, zr, zi, M, R, I); u++; continue; }
-                    if (u == 1) { const T zr = R[1], zi = I[1]; split1(wc, ws, zr, zi, zr, zi, 1, R, I); u++; continue; }
-                    int j = 0; while ((1 << j) <= u - 1) j++;
-                    const int e = (k1 < (1 << j) + 1) ? k1 : (1 << j) + 1;
-                    const int o = (1 << j) - 1 - (1 << (j - 1)), c = 3 * (1 << j) - 1;
-                    for (; u < e; u++) {
-                        const int p = u + o, q = c - p;
-                        const T   zr = R[p], zi = I[p], yr = R[q], yi = I[q];
-                        split1(wc, ws, zr, zi, yr, yi, p, R, I); split1(wc, ws, yr, yi, zr, zi, q, R, I);
-                    }
-                }
-                break;
-            case MERGE:
-                for (int u = k0; u < k1;) {
-                    if (u == 0) { merge1(wc, ws, R[0], I[0], R[M], I[M], 0, R, I); u++; continue; }
-                    if (u == 1) { const T ar = R[1], ai = I[1]; merge1(wc, ws, ar, ai, ar, ai, 1, R, I); u++; continue; }
-                    int j = 0; while ((1 << j) <= u - 1) j++;
-                    const int e = (k1 < (1 << j) + 1) ? k1 : (1 << j) + 1;
-                    const int o = (1 << j) - 1 - (1 << (j - 1)), c = 3 * (1 << j) - 1;
-                    for (; u < e; u++) {
-                        const int p = u + o, q = c - p;
-                        const T   ar = R[p], ai = I[p], br = R[q], bi = I[q];
-                        merge1(wc, ws, ar, ai, br, bi, p, R, I); merge1(wc, ws, br, bi, ar, ai, q, R, I);
-                    }
-                }
-                break;
+            case R2I: fk = F::R2; break;
+            case SPLIT: fk = F::SPLIT; break;
+            case MERGE: fk = F::MERGE; break;
+            case INV4: fk = F::INV4; break;
+            case INV4Q1: fk = F::INV4Q1; break;
         }
+        F::unit(fk, Q, M, tw, wc, ws, b0, b1, k0, k1, R, I);
     }
     // the spectra of the P parts of the response h (the coefficients O .. O + P L - 1 of a channel
     // of htotal), divided by 2L, written at block : the forward stages of the table tab on a frame

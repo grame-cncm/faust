@@ -85,6 +85,7 @@
 #include "sigtype.hh"
 #include "timing.hh"
 #include "xtendedCodegen.hh"
+#include "fft_code.hh"
 #include "spectral_code.hh"
 #include "spectral_schedule.hh"
 #include "global.hh"
@@ -1752,6 +1753,14 @@ static int spectralStride(int n)
     return n / 2 + 1 + 64;
 }
 
+void ScalarCompiler::declareFFTKernel()
+{
+    if (!fFFTKernel) {
+        fFFTKernel = true;
+        fClass->addDeclCode(kFaustFFTCode);
+    }
+}
+
 string ScalarCompiler::generateSpecHelper(Tree clk, int n, int r, int d)
 {
     auto h = fSpecHelpers.find(clk);
@@ -1760,6 +1769,7 @@ string ScalarCompiler::generateSpecHelper(Tree clk, int n, int r, int d)
     }
     if (fSpecHelpers.empty()) {
         fClass->addIncludeFile("<cmath>");
+        declareFFTKernel();
         fClass->addDeclCode(kFaustSpectralCode);
     }
     const SpectralLayout l    = spectralLayout(n, r, d);

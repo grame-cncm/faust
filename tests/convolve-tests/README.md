@@ -17,6 +17,7 @@ integers of 11 bits over 2^10: the exact output, an integer over 2^33, is comput
 | blocks | the same samples, bit for bit, with blocks of 64 and with the blocks of varying sizes |
 | schedule | the same samples, bit for bit, as the code compiled with `FAUST_OPT=FAUST_CONV_ONE_BLOCK` (every unit of a frame at the end of its block) |
 | cleared | the same samples, bit for bit, in a second run after `instanceClear` |
+| compiler | with `--reference-faust`, the same samples, bit for bit, as the code of the reference compiler, with one response and switching |
 | bounds | a number K + 4 gives the samples of K - 1, a number -3 those of 0 |
 | silence | without data (`fCount = 0`), every sample is +0 |
 | run | `prepare` recognizes each zone, and returns false without writing for a zone that is not one of the DSP |

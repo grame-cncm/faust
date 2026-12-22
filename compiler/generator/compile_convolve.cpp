@@ -87,6 +87,7 @@ string ScalarCompiler::generateConvolveKind(int m)
     if (fConvolveKinds.size() == 1) {
         fClass->addIncludeFile("<cmath>");
         fClass->addIncludeFile("<vector>");
+        declareFFTKernel();
         fClass->addDeclCode(kFaustConvolveCode);
     }
     const bool             oneBlock = global::isOpt("FAUST_CONV_ONE_BLOCK");

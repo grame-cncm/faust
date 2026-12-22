@@ -16,6 +16,8 @@ The judges, per program :
   blocks     the same samples, bit for bit, with blocks of 64 and with blocks of the sizes 1, 7, 32,
              64, 512, 8192, without switching ;
   cleared    the same samples, bit for bit, in a second run after instanceClear ;
+  compiler   with --reference-faust, the same samples, bit for bit, as the code of the reference
+             compiler, with one response and switching ;
   bounds     a number K + 4 gives the samples of K - 1, a number -3 those of 0 ;
   silence    without data (fCount = 0), every sample is +0 ;
   run        prepare recognizes each zone, and returns false without writing for a foreign zone ;
@@ -372,8 +374,11 @@ class Program:
         (self.dir / "main.cpp").write_text(HARNESS)
         (self.dir / "compose.cpp").write_text(COMPOSE)
         self.code = {}
-        for variant, opt in (("sched", ""), ("one", "FAUST_CONV_ONE_BLOCK")):
-            r = subprocess.run([str(args.faust), "-lang", "ocpp", *args.options.split(), "t.dsp", "-o", f"{variant}.cpp"],
+        variants = [("sched", "", args.faust), ("one", "FAUST_CONV_ONE_BLOCK", args.faust)]
+        if args.reference_faust:
+            variants.append(("ref", "", args.reference_faust))
+        for variant, opt, compiler in variants:
+            r = subprocess.run([str(compiler), "-lang", "ocpp", *args.options.split(), "t.dsp", "-o", f"{variant}.cpp"],
                                cwd=self.dir, capture_output=True, text=True, timeout=300,
                                env=dict(os.environ, FAUST_OPT=opt))
             if r.returncode != 0:
@@ -480,6 +485,8 @@ def main():
     parser.add_argument("--channels", default="1,2")
     parser.add_argument("--responses", type=int, default=3)
     parser.add_argument("--switch", type=int, default=5003)
+    parser.add_argument("--reference-faust", type=Path,
+                        help="a reference compiler : the judge compiler asks for its samples, bit for bit")
     parser.add_argument("--plant", action="store_true", help="also check that each planted fault is caught")
     parser.add_argument("--keep", action="store_true", help="keep the working directory")
     parser.add_argument("--architecture", type=Path, default=repo / "architecture", help="the architecture files")
@@ -487,10 +494,15 @@ def main():
                         help="also check that each planted fault of the architecture is caught by the compositions")
     args = parser.parse_args()
     args.faust = args.faust.resolve()
+    if args.reference_faust:
+        args.reference_faust = args.reference_faust.resolve()
     args.architecture = args.architecture.resolve()
     v = subprocess.run([str(args.faust), "--version"], capture_output=True, text=True).stdout.splitlines()
     cv = subprocess.run([args.cxx, "--version"], capture_output=True, text=True).stdout.splitlines()
     print(f"# {args.faust}\n# {v[1] if len(v) > 1 else v}\n# {cv[0] if cv else args.cxx} ; {args.cxxflags}")
+    if args.reference_faust:
+        rv = subprocess.run([str(args.reference_faust), "--version"], capture_output=True, text=True).stdout.splitlines()
+        print(f"# reference {args.reference_faust}\n# {rv[1] if len(rv) > 1 else rv}")
     print(f"# options : {args.options or '(float)'} ; K = {args.responses}, switch every {args.switch} instants ; architecture {args.architecture}")
     threshold = -280.0 if "-double" in args.options else -120.0
     work = Path(tempfile.mkdtemp(prefix="convolve-check-"))
@@ -513,6 +525,11 @@ def main():
                 sched_ref = p.run(one, total, 64, 0, K, K)
                 exe = p.build("sched", p.code["sched"])
                 verdicts = judge(p, exe, total, K, sw, threshold, ref_sw, ref_fixed, sched_ref)
+                if "ref" in p.code:
+                    rexe = p.build("ref", p.code["ref"])
+                    a = bits(p.run(exe, total, 64, 0, K, K), p.run(rexe, total, 64, 0, K, K))
+                    b = bits(p.run(exe, total, 0, sw, K, K), p.run(rexe, total, 0, sw, K, K))
+                    verdicts.append(("compiler", a[0] and b[0], f"one response : {a[1]}, switching : {b[1]}"))
                 if Mx <= 4096 or len(elements) > 1:
                     cexe = p.build("compose", p.code["sched"], "compose.cpp")
                     verdicts += judge_compositions(p, cexe, total, K)
