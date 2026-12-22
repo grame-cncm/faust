@@ -1184,7 +1184,9 @@ expected:
       tolerance (3e-06 from frame 80) (92 responses of 111) ;
     - `c/quad`* : `math` does not compile (`isnanl`, `isinfl`
       undeclared) ; `long double` is `double` on arm64, and the other
-      programs pass (110 responses) ;
+      programs pass (110 responses). Fixed since 2026-12-22 : the C
+      backend writes the type-generic macros `isnan` and `isinf` of C99
+      for every precision, and the leg passes on all 111 programs ;
     - `signal/double`* : `bs`, which faust refuses (`accessing foreign
       variable 'count' is not allowed in this compilation mode`) ;
       `sound`, whose output is 0 from frame 1 ; `reverb_designer`,
@@ -1201,6 +1203,62 @@ expected:
     - `cmajor` : `bs`, see "Known harness defects" 13 (110 responses of
       111) ;
     - `dlang/float` : the eleven programs above (100 responses of 111).
+  - Observed 2026-12-22 with `master-dev` `12660a6d5` plus the C backend
+    writing `isnan` and `isinf` (Apple M5, Apple clang 21.0.0, LLVM
+    23.0.0git of MacPorts, Node 22.23.3, `libraries` d02cd24), every leg
+    of the families this machine runs, `-k`, the chained families leg by
+    leg, the D and `cmajor` legs with `-j 1`. Each failing program was run
+    again with `e802366ea`, built with the same options, in a worktree
+    with the same harness : in the legs of `Make.gcc`, the same failing
+    programs in every leg, and the same code from faust up to the writing
+    of the numbers (`50.0` for `5e+01`, `dd7433771`), but `math` in the C
+    legs ; in the chained families, each program alone, the same
+    divergence or the same crash :
+    - `cpp/float`, `ocpp/float`, `c/float`, their `vec`, `mcd0` and `omp`
+      legs : the list of 2026-12-13 (92 responses of 111) ; in
+      `ocpp/float/vec/lv0` and `lv1`, `tester2` in place of `tf_exp` ; in
+      the `ftz2` legs, the same without `tf_exp` (93). `math` diverges in
+      `cpp/float` and now in `c/float` (output 75 of the first frame,
+      14866.3, 3e-03 off) ; in `ocpp/float` it does not compile
+      (`isnanf`, `isinff` undeclared) : `ocpp` writes a foreign function
+      under the name its declaration gives for the precision ;
+    - `c/quad`, `c/quad/vec`, `c/quad/omp` : all 111 programs ;
+      `e802366ea` fails `math` in `c/quad` (110) ;
+    - every program of the `sched` legs : the scheduler's atomics are
+      written for x86 (`invalid output constraint '=a' in asm`,
+      `atomic_xadd` and `CAS1` undeclared on arm64) ;
+    - every program but `parseint`, `select2` and `waveform2` in the `fx`
+      legs, `sfx_t` undeclared although the `ap_fixed` headers are
+      installed : `archs/controlTools.h` includes
+      `faust/dsp/fixed-point.h` only under `HAS_FX`, which no rule of the
+      harness defines ;
+    - faust crashes (signal 11) on thirteen programs in
+      `cpp1/double/mem1fpgamemth0` (`comb_delay1`, `comb_delay2`,
+      `grain3`, `long_convolution`, `modulations`, `osc`, `osci`,
+      `priority`, `table`, `table2`, `tester`, `tester2`,
+      `thru_zero_flanger` ; 98 responses) and on `table` in
+      `cpp1/double/mem1fpgamemth2` (110), after writing the same part of
+      the code ; not investigated ;
+    - `sound` in `cpp2/double/ecmem0`, `cpp2/double/osecmem` and
+      `cpp3/double/vececmem0`, as above ;
+    - the controls legs : `int_bool_left`, `mixer` and `panpot` in the
+      double legs (98 responses of 101), thirty programs in the float
+      legs (71) ; not investigated ;
+    - `llvm` : `bs` in every leg, `prefix` in the `-vec` legs (a crash in
+      the three `-fun` legs), `table2` in the `-vec -lv 0` legs ; in
+      `llvm/double/vec/gfun`, `smoothdelay` (signal 11) and
+      `spectral_level` (bus error) ;
+    - `llvm1` : `prefix` in the `-vec` legs (`dynamic-faust` crashes in
+      the three `-fun` legs), `table2` in the `-vec -lv 0` legs ;
+    - `interp` : `bs` in every leg, `prefix` and `sound` (an assertion of
+      `interpreter_instructions.hh`) in the `-vec` legs ; `interp1` :
+      `prefix` and `sound` in the `-vec` legs ;
+    - `julia` and `dlang/double/vec` : `prefix` in the `-vec` legs ;
+      `dlang/float` (100 responses) and `dlang/float/vec` (99), as on
+      2026-12-07 ; `signal/double`, `assemblyscript/double` (87 responses
+      of 112) and the three `cmajor` legs (`bs`), as on 2026-12-13.
+    The `wasm`, `wast`, `rust`, `java`, `mute` and `me` legs pass, and
+    `make -C tests/compile-tests check-scripts`.
   - Gate 2, observed 2026-11-30 (rizen, `libraries` d02cd24, 2629
     references) : `ac15_jump_test` and `bassman_middle_jump_test` fail
     in the four legs with `master-dev` `ba7873735` and with the branch.

@@ -174,6 +174,11 @@ class CInstVisitor : public TextInstVisitor {
         fPolyMathLibTable["min_f"] = "fminf";
         fPolyMathLibTable["max_f"] = "fmaxf";
 
+        // isnan and isinf are the C99 type-generic macros of <math.h> : isnanf, isinff,
+        // isnanl and isinfl are BSD and glibc functions, which macOS does not declare
+        fPolyMathLibTable["isnanf"] = "isnan";
+        fPolyMathLibTable["isinff"] = "isinf";
+
         // Polymath mapping double version
         fPolyMathLibTable["min_"] = "fmin";
         fPolyMathLibTable["max_"] = "fmax";
@@ -181,6 +186,8 @@ class CInstVisitor : public TextInstVisitor {
         // Polymath mapping quad version
         fPolyMathLibTable["min_l"] = "fminl";
         fPolyMathLibTable["max_l"] = "fmaxl";
+        fPolyMathLibTable["isnanl"] = "isnan";
+        fPolyMathLibTable["isinfl"] = "isinf";
 
         // Polymath mapping fx version
         fPolyMathLibTable["min_fx"] = "fminfx";
