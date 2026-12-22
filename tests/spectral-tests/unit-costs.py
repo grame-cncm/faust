@@ -15,9 +15,9 @@ A measure runs passes of the rectangles of a kind, by blocks of 64 passes, the d
 between two blocks (untimed : the butterflies grow the values), until at least --min-ms ; the
 cost of a unit is the time over the passes and the units. The kinds are measured in turn, and the
 whole series --trials times ; the cost kept is the smallest. The report gives, per construction,
-size and kind, the cost of a unit in ns, its weight in units of 1/34 of a butterfly fwd4 of the
-spectral kernel at the size 1024 (34 = that butterfly), and the spread (the median over the
-smallest) ; with --stages, one line per stage.
+size and kind, the cost of a unit in ns, its weight in units of 1/34 of a butterfly of the stage
+fwd4 of span 256 of the spectral kernel at the size 1024 (34 = that butterfly ; the row "ref"),
+and the spread (the median over the smallest) ; with --stages, one line per stage.
 
 The C++ compiler and its options : --cxx and --cxxflags, the execution contract by default.
 """
@@ -139,6 +139,23 @@ static void addSpectral(const Sp& sp, const int* tab, int M, bool perStage)
             for (auto& v : x->I) v = rnd();
             x->R0 = x->R; x->I0 = x->I;
             tasks.push_back(Task{"spectral", kSpecKinds[k], M, perStage ? set[0] : -1, perStage ? sp.sQ[set[0]] : 0, units, {}, specPass<Sp>, specRestore<Sp>, x});
+        }
+    }
+    // the reference unit : the stage fwd4 of span 256 at the size 1024, measured apart (with --stages,
+    // it is one of the stages)
+    if (M == 1024 && !perStage) {
+        for (int s = 0; s < ns; s++) {
+            if (sp.sKind[s] != 0 || sp.sQ[s] != 256) continue;
+            SpecCtx<Sp>* x = new SpecCtx<Sp>();
+            x->sp = &sp;
+            long units = 0;
+            for (int e = 0; e < ne; e++)
+                if (sp.eStage[e] == s) { x->ents.push_back(e); units += long(sp.eB1[e] - sp.eB0[e]) * long(sp.eK1[e] - sp.eK0[e]); }
+            x->R.resize(Sp::S); x->I.resize(Sp::S);
+            for (auto& v : x->R) v = rnd();
+            for (auto& v : x->I) v = rnd();
+            x->R0 = x->R; x->I0 = x->I;
+            tasks.push_back(Task{"spectral", "ref", M, s, 256, units, {}, specPass<Sp>, specRestore<Sp>, x});
         }
     }
 }
@@ -339,11 +356,12 @@ def main():
     for (cons, size, kind, stage, q, units), v in samples.items():
         rows.append(dict(cons=cons, size=size, kind=kind, stage=stage, q=q, units=units,
                          ns=min(v), spread=statistics.median(v) / min(v)))
-    ref = [r for r in rows if r["cons"] == "spectral" and r["kind"] == "fwd4" and r["size"] == 1024]
-    unit = (sum(r["ns"] * r["units"] for r in ref) / sum(r["units"] for r in ref)) / 34 if ref else None
+    ref = [r for r in rows if r["cons"] == "spectral" and r["size"] == 1024 and r["q"] == 256 and r["stage"] != -1
+           and r["kind"] in ("ref", "fwd4")]
+    unit = ref[0]["ns"] / 34 if len(ref) == 1 else None
     print(f"# {faust}\n# {commit}\n# {cxxv} ; {args.cxxflags}\n# min {args.min_ms} ms per measure, {args.trials} trials")
     if unit:
-        print(f"# the unit : 1/34 of a butterfly fwd4 of spectral at 1024 = {unit * 1000:.2f} ps")
+        print(f"# the unit : 1/34 of a butterfly of the stage fwd4 of span 256 of spectral at 1024 = {unit * 1000:.2f} ps")
     print("construction\tsize\tkind\tstage\tQ\tunits per frame\tns per unit\tweight\tspread")
     for r in rows:
         w = f"{r['ns'] / unit:.1f}" if unit else "-"
