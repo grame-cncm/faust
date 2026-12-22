@@ -32,8 +32,8 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-# the execution contract, flush-to-zero included (ftz.h, next to this script)
-CONTRACT = f"-O3 -march=native -fno-fast-math -ffp-contract=fast -fno-math-errno -fno-trapping-math -include {HERE / 'ftz.h'}"
+# the execution contract ; the harness is also compiled with -include ftz.h (flush-to-zero, next to this script)
+CONTRACT = "-O3 -march=native -fno-fast-math -ffp-contract=fast -fno-math-errno -fno-trapping-math"
 
 SPEC_KINDS = ["fwd4", "fwd4q1", "r2", "split", "merge", "inv4", "inv4q1"]
 CONV_KINDS = ["fwd4", "fwd4q1", "r2", "split", "prod", "merge", "r2", "inv4", "inv4q1"]
@@ -360,7 +360,7 @@ def main():
     ref = [r for r in rows if r["cons"] == "spectral" and r["size"] == 1024 and r["q"] == 256 and r["stage"] != -1
            and r["kind"] in ("ref", "fwd4")]
     unit = ref[0]["ns"] / 34 if len(ref) == 1 else None
-    print(f"# {faust}\n# {commit}\n# {cxxv} ; {args.cxxflags}\n# min {args.min_ms} ms per measure, {args.trials} trials")
+    print(f"# {faust}\n# {commit}\n# {cxxv} ; {args.cxxflags} -include ftz.h\n# min {args.min_ms} ms per measure, {args.trials} trials")
     if unit:
         print(f"# the unit : 1/34 of a butterfly of the stage fwd4 of span 256 of spectral at 1024 = {unit * 1000:.2f} ps")
     print("construction\tsize\tkind\tstage\tQ\tunits per frame\tns per unit\tweight\tspread")
@@ -368,7 +368,7 @@ def main():
         w = f"{r['ns'] / unit:.1f}" if unit else "-"
         print(f"{r['cons']}\t{r['size']}\t{r['kind']}\t{r['stage']}\t{r['q']}\t{r['units']}\t{r['ns']:.4f}\t{w}\t{r['spread']:.3f}")
     if args.json:
-        Path(args.json).write_text(json.dumps(dict(faust=str(faust), commit=commit, cxx=cxxv, cxxflags=args.cxxflags,
+        Path(args.json).write_text(json.dumps(dict(faust=str(faust), commit=commit, cxx=cxxv, cxxflags=args.cxxflags + " -include ftz.h",
                                                    min_ms=args.min_ms, trials=args.trials, unit_ns=unit, rows=rows), indent=1))
 
 
