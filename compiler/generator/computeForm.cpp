@@ -1081,7 +1081,8 @@ void ComputeForm::thawFFTFirs(std::unordered_map<Tree, Tree>& memo)
         if (n->getType() == nullptr) {
             setSigType(n, getSigType(fFFTFirs[i]));
         }
-        setProperty(n, fftFirKey(), fftFirKey());
+        Tree key = fftFirKey();
+        setProperty(n, key, key);
         back[fFFTFirLeaves[i]] = n;
     }
     fProgram = thawFamilies(L, back, memo);

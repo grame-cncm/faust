@@ -364,7 +364,11 @@ bool ScalarCompiler::fftFirChosen(Tree sig, std::vector<double>& h, int& d)
     if (!isFFTFir(sig) || fClass != fClass->getTopParentKlass()) {
         return false;
     }
-    if (fZones ? fZones->signalClock(sig) != clkSamples() : !getConditionCode(sig).empty()) {
+    if (fZones) {
+        Tree clock   = fZones->signalClock(sig);
+        Tree samples = clkSamples();
+        if (clock != samples) return false;
+    } else if (!getConditionCode(sig).empty()) {
         return false;
     }
     return fftFirResponse(sig, h, d);
