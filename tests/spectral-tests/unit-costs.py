@@ -23,9 +23,10 @@ With --loops, the loops of the bins of P : for each process, the program spectra
 for each size of --loop-sizes ; the harness calls the methods of its loops (fSpec0Loop*) over all
 their slots, on the frame 0, the inputs drawn in [-1, 1] ; the unit is a place of the loop. The
 processes : synthetic ones that differ by the number of operations of one class (poly, div, sqrt,
-max, sin, exp), and those of spectral-processes.py. The report gives, per process, the counts of
+max, sin, exp), one call of each function of the libm and of maths.lib (fn-*, against the bases
+of their arguments, base-*), and those of spectral-processes.py. The report gives, per process, the counts of
 the compiler (the comment before each loop) and those of the operations in the emitted body, by
-class, for the fit of unit-table.py --loops.
+class and the calls by function, for the fit of the weight of a place.
 
 The C++ compiler and its options : --cxx and --cxxflags, the execution contract by default.
 """
@@ -62,14 +63,33 @@ for _k in [1, 2, 4]:
 for _k in [1, 2]:
     LOOPS[f"exp{_k}"] = "(re * g, im * g) with { g = %s; }" % _chain(lambda g, i: f"exp(0 - {g} * {g})", _k)
 LOOPS["atan2"] = "(atan2(im, re), sqrt(re * re + im * im))"
+# one call of each function of the libm, on an argument in its domain : u in (-1, 1), v >= 1.5, w
+# in [-0.75, 1.25] ; the bases u, v and w alone, for the difference
+_U, _V, _W = "(re / (abs(re) + 1.5))", "(re * re + 1.5)", "(re * 0.5 + 0.25)"
+LOOPS["base-u"] = "(re * g, im * g) with { g = %s; }" % _U
+LOOPS["base-v"] = "(re * g, im * g) with { g = %s; }" % _V
+LOOPS["base-w"] = "(re * g, im * g) with { g = %s; }" % _W
+# (the hyperbolic functions, cbrt and erf are foreign functions of maths.lib ; hypot, of two
+# arguments, does not make a loop of the bins)
+for _f, _a in [("sin", _W), ("cos", _W), ("tan", _W), ("atan", _W), ("exp", _W), ("ma.sinh", _W), ("ma.cosh", _W),
+               ("ma.tanh", _W), ("ma.asinh", _W), ("ma.erf", _W), ("ma.cbrt", _V), ("floor", _W), ("ceil", _W),
+               ("rint", _W), ("round", _W), ("asin", _U), ("acos", _U), ("ma.atanh", _U), ("log", _V), ("log10", _V),
+               ("ma.acosh", _V), ("pow", f"{_V}, {_U}"), ("fmod", f"{_W}, 0.375"), ("remainder", f"{_W}, 0.375"),
+               ("atan2", f"{_W}, {_V}")]:
+    LOOPS[f"fn-{_f.replace('ma.', '')}"] = "(re * g, im * g) with { g = %s(%s); }" % (_f, _a)
+
+# the functions of a body : their calls, by name
+FUNCTIONS = ["sin", "cos", "tan", "atan2", "atan", "asin", "acos", "exp", "log10", "log", "pow", "sinh", "cosh",
+             "tanh", "asinh", "acosh", "atanh", "erf", "cbrt", "floor", "ceil", "rint", "round", "fmod",
+             "remainder"]
+FUNCTION_RX = r"(?<![A-Za-z_0-9])(?:faust)?(" + "|".join(FUNCTIONS) + r")\("
 
 # the classes of the operations of a body : the regular expressions that count them
 OP_CLASSES = [
     ("arith", r" [-+*] |\(-|faustpower<|[<>]=? |== |!= | \? "),
     ("minmax", r"faustmaxk?\(|faustmink?\(|fabs\("),
-    ("div", r" / |fmod\(|remainder\("),
+    ("div", r" / "),
     ("sqrt", r"sqrt\("),
-    ("libm", r"(?<![a-z_])(sin|cos|tan|exp|log|log10|atan2|atan|asin|acos|pow|sinh|cosh|tanh)\("),
 ]
 
 SPEC_KINDS = ["fwd4", "fwd4q1", "r2", "split", "merge", "inv4", "inv4q1"]
@@ -413,14 +433,18 @@ def main():
                 code = cpp.read_text()
                 loops = re.findall(r"void (fSpec0Loop\d+)\(int slot, int iSpecI, int iSpecO\)", code)
                 if not loops:
-                    if name in procs:
-                        raise SystemExit(f"{dsp} : no loop of the bins")
-                    # a process of spectral-processes.py whose bins are not one family (brickwall)
+                    # a process whose bins are not one family (brickwall), or whose function the
+                    # loops do not take (erf)
                     sys.stderr.write(f"{name} : no loop of the bins at M = {M}, left out\n")
                     continue
                 comp = [tuple(int(x) for x in m) for m in re.findall(r"// a place : (\d+) nodes of its own, and (\d+) divisions", code)]
                 bodies = re.findall(r"for \(int c = lo; c < hi; c\+\+\) \{(.*)\}", code)
                 ops = {c: sum(len(re.findall(rx, b)) for b in bodies) for c, rx in OP_CLASSES}
+                fns = {}
+                for b in bodies:
+                    for f in re.findall(FUNCTION_RX, b):
+                        fns[f] = fns.get(f, 0) + 1
+                ops["functions"] = ",".join(f"{f}:{n}" for f, n in sorted(fns.items())) or "-"
                 ins = sorted(set(re.findall(r"double \t(fSpecIn\d+[RI])\[\d+\];", code)))
                 cls = f"loop_{ident}"
                 calls = " ".join(f"d->{l}(s, 0, 0);" for l in loops)
@@ -471,7 +495,7 @@ def main():
         print(f"{r['cons']}\t{r['size']}\t{r['kind']}\t{r['stage']}\t{r['q']}\t{r['units']}\t{r['ns']:.4f}\t{w}\t{r['spread']:.3f}")
     lrows = [r for r in rows if r["cons"] == "loop"]
     if lrows:
-        cl = [c for c, _ in OP_CLASSES]
+        cl = [c for c, _ in OP_CLASSES] + ["functions"]
         print("\nprocess\tM\tplaces\tloops\tcompiler nodes\tcompiler calls\t" + "\t".join(cl) + "\tns per place\tweight\tspread")
         for r in lrows:
             w = f"{r['ns'] / unit:.1f}" if unit else "-"
