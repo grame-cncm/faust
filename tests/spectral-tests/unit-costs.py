@@ -298,7 +298,10 @@ def main():
                          f"addSpectral(d.fSpec0, spec{M}::fSpec0Table(), {M}, perStage); }}")
     csizes = [int(x) for x in args.convolve_sizes.split(",") if x]
     if csizes:
-        parts, m = conv_partition(csizes)
+        # the chain of all the sizes up to the largest one asked : the margins of the large segments
+        # need the small ones before them ; only the sizes asked are measured
+        chain = [1 << e for e in range(6, 17) if (1 << e) <= max(csizes)]
+        parts, m = conv_partition(chain)
         dsp = work / "conv.dsp"
         dsp.write_text(f'process = convolve("a", 1, {m});\n')
         cpp = work / "conv.cpp"
@@ -310,7 +313,8 @@ def main():
             raise SystemExit(f"the emitted partition {segs} is not the forced one {parts}")
         name = re.search(r"struct (FaustConvolveM\d+) \{", text).group(1)
         includes.append(cpp.name)
-        registers.append(" ".join(f"addConvolve<convdsp::{name}::S{i}>(convdsp::{name}::table{i}(), {L}, {P}, perStage);" for L, P, _, i in segs))
+        registers.append(" ".join(f"addConvolve<convdsp::{name}::S{i}>(convdsp::{name}::table{i}(), {L}, {P}, perStage);"
+                                  for L, P, _, i in segs if int(L) in csizes))
 
     # one harness per program (two emitted programs do not compile in one translation unit) ; the
     # trials run the harnesses in turn, so that every kind is measured once per trial
