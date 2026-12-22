@@ -11,9 +11,10 @@ the shortest of the passes for each block, the mean over the second half of the 
 
 The unit is the one of unit-costs.py (1/34 of a butterfly of the stage fwd4 of span 256 at the size
 1024), measured by it in the same run. The report gives each time, then the costs in units : a
-coefficient of the direct form and of the head (the slope of the time on the coefficients), and the
-input and output of a segment (what is left of the time of the partitions once the head and the
-units of their stages, at the weights of the table, are taken off), then the ratio of the
+coefficient of the direct form and of the head (the slope of the time on the coefficients), and what is
+left of the time of the partitions once the head and the units of their stages, at the weights of the
+table, are taken off, fitted on the segments (their input and output) and on their parts (the
+spectra of a part come from farther than in the bench of the units), then the ratio of the
 construction to the direct form.
 """
 import argparse
@@ -142,15 +143,17 @@ def main():
         s = sum(segment_units(rows, L, P) / L for L, P in got)
         m = ns[fam, key] / u
         y.append(m - base - s)
-        A.append(len(got))
+        A.append((len(got), sum(P for _, P in got)))
         print(f"{key}\t{m:.1f}\t{base:.1f}\t{s:.1f}\t{(m - base - s) / len(got):.1f}")
-    print(f"the input and output of a segment : {np.median([a / b for a, b in zip(y, A)]):.1f} units per sample (median)")
+    seg, part = np.linalg.lstsq(np.array(A, dtype=float), np.array(y), rcond=None)[0]
+    res = [m - seg * a - part * b for m, (a, b) in zip(y, A)]
+    print(f"fit : {seg:.1f} units per sample per segment, {part:.1f} per part ; residual, largest {max(map(abs, res)):.0f} units per sample")
     print("\ncoefficients\tconstruction / direct")
     for (f, k) in ns:
         if f == "fftfir":
             print(f"{k}\t{ns[f, k] / ns['direct', k]:.3f}")
     if args.json:
-        args.json.write_text(json.dumps(dict(unit_ns=u, cxx=args.cxx, ns={f"{f} {k}": v for (f, k), v in ns.items()}), indent=1))
+        args.json.write_text(json.dumps(dict(unit_ns=u, cxx=args.cxx, direct=db, head=hb, head_fixed=ha, segment=seg, part=part, ns={f"{f} {k}": v for (f, k), v in ns.items()}), indent=1))
     return 0
 
 
