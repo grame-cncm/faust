@@ -95,17 +95,18 @@ def geomean(v):
 
 def loops_table(args):
     """The common model : the geometric mean over the platforms of that of their judges (the judges of
-    one machine share its divider and its libm). Its lines of C++, in tenths, and the report against
-    each judge."""
+    one machine share its divider and its libm) ; the divider, the dearest of the platforms : with
+    the mean, the worst block of a process with divisions grew on the platform where they are the
+    dearest (block-load.py). Its lines of C++, in tenths, and the report against each judge."""
     platform = dict(a.split("=", 1) for a in args.platform)
     fits = [fit_loops(a) for a in args.loops]
     guards = [fit_loops(a) for a in args.guard_loops]
-    def common(get):
+    def common(get, combine=geomean):
         per = {}
         for name, _, mj, _ in fits:
             per.setdefault(platform.get(name, name), []).append(max(0.1, get(mj)))
-        return geomean([geomean(v) for v in per.values()])
-    m = {k: common(lambda mj: mj[k]) for k in "pads"}
+        return combine([geomean(v) for v in per.values()])
+    m = {k: common(lambda mj: mj[k], max if k in "ds" else geomean) for k in "pads"}
     m["f"] = {fn: common(lambda mj: mj["f"][fn]) for fn in sorted(set.intersection(*[set(f[2]["f"]) for f in fits]))}
     # the model as the compiler computes it, in tenths
     t = {k: max(1, round(10 * m[k])) for k in "pads"}

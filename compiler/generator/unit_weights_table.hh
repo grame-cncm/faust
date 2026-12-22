@@ -144,8 +144,8 @@ static const int kUnitWeightRows[][4] = {
 // square root, then a call of each function
 static const int kPlaceAccess = 14;
 static const int kPlaceArith = 6;
-static const int kPlaceDiv = 56;
-static const int kPlaceSqrt = 96;
+static const int kPlaceDiv = 93;
+static const int kPlaceSqrt = 166;
 struct FunctionWeight {
     const char* name;
     int         tenths;
