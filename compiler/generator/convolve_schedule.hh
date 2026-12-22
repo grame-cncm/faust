@@ -28,7 +28,7 @@
  *
  * The response of M coefficients is cut into a head of H coefficients, computed in direct form at
  * every instant, and segments of P parts of size L : the partition of smallest cost under the
- * measured weights (unit_weights.hh), each segment of size L at offset o keeping a margin o - L + 1 >= alpha L.
+ * model of Wefers, each segment of size L at offset o keeping a margin o - L + 1 >= alpha L.
  *
  * A segment is an overlap-add convolution : the frame t holds the block of samples [tL, (t + 1) L)
  * followed by L zeros. Its real FFT is the FFT of L complex points (radix 4 by decimation in

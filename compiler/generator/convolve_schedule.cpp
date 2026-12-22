@@ -49,13 +49,12 @@ const int    kHead    = 128;  // H
 const double kAlpha   = 0.5;  // the margin of a segment, alpha L
 const int    kGrain   = 16;   // the instants between two ends of grain
 const int    kChunk   = 32;   // the units of an atom
-const int    kTie     = 2;    // the plans that cost the same, in percent
 const int    kWindow  = 0;    // the steps a spectrum waits for its products
 
 // ------------------------------------------------------------------------------------------------
-// The partition : a dynamic programming on the offsets, on the measured weights (unit_weights.hh). A
-// cost is an exact integer, per output sample, in tenths of a unit over kLMax, the largest size.
+// The costs are exact integers.
 
+// the largest size of a segment
 const int kLMax = 65536;
 
 // the weight of the units of a frame of a segment of P parts of size L, those of its stages (the
@@ -83,11 +82,26 @@ i64 frameWeight(int L, int P)
     return w;
 }
 
-// a segment runs a frame every L samples
-i64 segmentCost(int L, int P)
+// The measured cost of a segment, per output sample, in tenths of a unit over kLMax : a frame every L
+// samples, its input and its output, and what its parts add
+i64 measuredCost(int L, int P)
 {
     const UnitWeights::SampleCosts c = UnitWeights::samples();
     return 10 * frameWeight(L, P) * (kLMax / L) + (i64(c.segment) + i64(c.part) * P) * kLMax;
+}
+
+// The partition : a dynamic programming on the offsets, under the cost model of Wefers (theoretical
+// weights). A segment of P parts of size L costs, per output sample,
+// [2 k K log2 K + 6 (L + 1) + 8 (P - 1) (L + 1)] / L + 1, K = 2L, k = 1.68 ; here times 25 kLMax. The
+// measured costs do not choose better : the plans near the best one differ by less than their error,
+// and those that this model chooses have the shorter worst blocks (LES-POIDS-MESURES).
+i64 segmentCost(int L, int P)
+{
+    int LM = 0;
+    while ((1 << LM) < L) {
+        LM++;
+    }
+    return (84 * i64(2 * L) * (LM + 1) + 150 * i64(L + 1) + 200 * i64(P - 1) * (L + 1)) * (kLMax / L) + 25 * i64(kLMax);
 }
 
 // The states of the dynamic programming are (o, i) : covered up to o, the smallest allowed size the
@@ -126,6 +140,9 @@ struct Partitioner {
     // the cost of the state (o, i), o < m
     i64 go(int o, int i)
     {
+        if (i >= int(sizes.size())) {
+            return std::numeric_limits<i64>::max();  // no size left : no plan
+        }
         const int s = state(o, i);
         if (memo[s].known) {
             return memo[s].cost;
@@ -671,33 +688,15 @@ std::vector<std::pair<int, int>> convolvePartition(int m, double alpha, int h)
     if (const char* forced = convolveForcedPartition()) {
         return forcedPartition(forced, m, alpha, h);
     }
-    // the plan of smallest cost with the sizes of 64 to lmax
-    auto best = [&](int lmax, i64& cost) {
-        Partitioner pt;
-        pt.m     = m;
-        pt.h     = h;
-        pt.alpha = alpha;
-        for (int L = 64; L <= lmax; L *= 2) {
-            pt.sizes.push_back(L);
-        }
-        pt.setup();
-        cost = pt.go(h, 0);
-        return pt.plan(h, 0);
-    };
-    i64                              least;
-    std::vector<std::pair<int, int>> res = best(kLMax, least);
-    // many plans cost nearly the same, closer than the weights are known : among those within kTie
-    // percent of the least cost, the one whose largest segment is the smallest has the shortest worst
-    // block, the smallest memory, and takes a change of response into account the soonest
-    while (res.back().first > 64) {
-        i64  cost;
-        auto smaller = best(res.back().first / 2, cost);
-        if (cost > least / 100 * (100 + kTie)) {
-            break;
-        }
-        res = smaller;
+    Partitioner pt;
+    pt.m     = m;
+    pt.h     = h;
+    pt.alpha = alpha;
+    for (int L = 64; L <= kLMax; L *= 2) {
+        pt.sizes.push_back(L);
     }
-    return res;
+    pt.setup();
+    return pt.plan(h, 0);
 }
 
 int convolveHeadLength()
@@ -711,7 +710,7 @@ long long convolveModelCost(int m)
     const int                      h    = (std::min(kHead, m) + kGrain - 1) / kGrain * kGrain;
     i64                            cost = (i64(c.headFixed) + i64(c.head) * h) * kLMax;
     for (const auto& lp : convolvePartition(m, kAlpha, kHead)) {
-        cost += segmentCost(lp.first, lp.second);
+        cost += measuredCost(lp.first, lp.second);
     }
     return cost;
 }
