@@ -32,7 +32,8 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-CONTRACT = "-O3 -march=native -fno-fast-math -ffp-contract=fast -fno-math-errno -fno-trapping-math"
+# the execution contract, flush-to-zero included (ftz.h, next to this script)
+CONTRACT = f"-O3 -march=native -fno-fast-math -ffp-contract=fast -fno-math-errno -fno-trapping-math -include {HERE / 'ftz.h'}"
 
 SPEC_KINDS = ["fwd4", "fwd4q1", "r2", "split", "merge", "inv4", "inv4q1"]
 CONV_KINDS = ["fwd4", "fwd4q1", "r2", "split", "prod", "merge", "r2", "inv4", "inv4q1"]
