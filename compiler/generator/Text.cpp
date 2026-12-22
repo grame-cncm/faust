@@ -24,6 +24,7 @@
 #include <string.h>
 #include <algorithm>
 #include <climits>
+#include <cmath>
 #include <iomanip>
 #include <iostream>
 #include <limits>
@@ -219,6 +220,20 @@ static string addSuffix(const string& num)
 }
 
 /**
+ * The shortest '%g' form of a whole number uses the exponent notation as soon as
+ * the number ends with zeros: 50 gives 5e+01, 192000 gives 1.92e+05. Write it in
+ * the fixed notation instead (50.0, 192000.0), when the '%g' form is exactly the
+ * value v (so the number is the same) and v is below 1e16 (so the digits stay few,
+ * the limit Python's repr also uses).
+ */
+static void wholeInFixedNotation(char* c, size_t size, long double v)
+{
+    if (strchr(c, 'e') && std::fabs(v) < 1e16L && v == std::floor(v) && strtold(c, nullptr) == v) {
+        snprintf(c, size, "%.1Lf", v);
+    }
+}
+
+/**
  * Convert a single precision real into a string.
  * Adjusts the precision p to the needs.
  */
@@ -236,6 +251,7 @@ string TAux(float n)
         }
     } while (strtof(c, 0) != n);
 
+    wholeInFixedNotation(c, sizeof(c), n);
     ensureFloat(c);
     return string(c);
 }
@@ -294,6 +310,7 @@ string TAux(double n)
         faustassert(false);
     }
 
+    wholeInFixedNotation(c, sizeof(c), (gGlobal->gFloatSize == 1) ? (float)n : n);
     ensureFloat(c);
     return string(c);
 }
@@ -352,6 +369,7 @@ string TAux(long double n)
         faustassert(false);
     }
 
+    wholeInFixedNotation(c, sizeof(c), (gGlobal->gFloatSize == 1) ? (float)n : n);
     ensureFloat(c);
     return string(c);
 }
