@@ -169,7 +169,7 @@ def load_stages(arg):
     name, path = arg.split("=", 1)
     head, w = [], {}
     cols = None
-    for line in open(path):
+    for line in (l for f in path.split("+") for l in open(f)):  # several files of one judge : a.tsv+b.tsv
         line = line.rstrip("\n")
         if line.startswith("#"):
             head.append(line[2:])

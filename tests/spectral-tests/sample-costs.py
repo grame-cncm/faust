@@ -136,7 +136,7 @@ def main():
     print(f"\ndirect, from 128 coefficients : {db:.3f} units per coefficient, {da:.0f} fixed")
     print(f"head : {hb:.3f} units per coefficient, {ha:.0f} fixed")
     A, y, base = [], [], ns["head", 128] / u if ("head", 128) in ns else ha + 128 * hb
-    print("\npartition\tmeasured, units per sample\thead alone\tunits of the stages\tleft per segment")
+    print("\npartition\tmeasured, units per sample\thead alone\tunits of the stages\tleft per segment\tworst block, ns\tmean block, ns")
     for fam, key, _e, _t, got in exes:
         if fam != "segments":
             continue
@@ -144,7 +144,7 @@ def main():
         m = ns[fam, key] / u
         y.append(m - base - s)
         A.append((len(got), sum(P for _, P in got)))
-        print(f"{key}\t{m:.1f}\t{base:.1f}\t{s:.1f}\t{(m - base - s) / len(got):.1f}")
+        print(f"{key}\t{m:.1f}\t{base:.1f}\t{s:.1f}\t{(m - base - s) / len(got):.1f}\t{best[fam, key][len(best[fam, key]) // 2:].max():.0f}\t{ns[fam, key] * args.block:.0f}")
     seg, part = np.linalg.lstsq(np.array(A, dtype=float), np.array(y), rcond=None)[0]
     res = [m - seg * a - part * b for m, (a, b) in zip(y, A)]
     print(f"fit : {seg:.1f} units per sample per segment, {part:.1f} per part ; residual, largest {max(map(abs, res)):.0f} units per sample")

@@ -49,6 +49,7 @@ const int    kHead    = 128;  // H
 const double kAlpha   = 0.5;  // the margin of a segment, alpha L
 const int    kGrain   = 16;   // the instants between two ends of grain
 const int    kChunk   = 32;   // the units of an atom
+const int    kTie     = 2;    // the plans that cost the same, in percent
 const int    kWindow  = 0;    // the steps a spectrum waits for its products
 
 // ------------------------------------------------------------------------------------------------
@@ -670,15 +671,33 @@ std::vector<std::pair<int, int>> convolvePartition(int m, double alpha, int h)
     if (const char* forced = convolveForcedPartition()) {
         return forcedPartition(forced, m, alpha, h);
     }
-    Partitioner pt;
-    pt.m     = m;
-    pt.h     = h;
-    pt.alpha = alpha;
-    for (int e = 6; e <= 16; e++) {
-        pt.sizes.push_back(1 << e);
+    // the plan of smallest cost with the sizes of 64 to lmax
+    auto best = [&](int lmax, i64& cost) {
+        Partitioner pt;
+        pt.m     = m;
+        pt.h     = h;
+        pt.alpha = alpha;
+        for (int L = 64; L <= lmax; L *= 2) {
+            pt.sizes.push_back(L);
+        }
+        pt.setup();
+        cost = pt.go(h, 0);
+        return pt.plan(h, 0);
+    };
+    i64                              least;
+    std::vector<std::pair<int, int>> res = best(kLMax, least);
+    // many plans cost nearly the same, closer than the weights are known : among those within kTie
+    // percent of the least cost, the one whose largest segment is the smallest has the shortest worst
+    // block, the smallest memory, and takes a change of response into account the soonest
+    while (res.back().first > 64) {
+        i64  cost;
+        auto smaller = best(res.back().first / 2, cost);
+        if (cost > least / 100 * (100 + kTie)) {
+            break;
+        }
+        res = smaller;
     }
-    pt.setup();
-    return pt.plan(h, 0);
+    return res;
 }
 
 int convolveHeadLength()

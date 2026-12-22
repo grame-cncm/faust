@@ -332,15 +332,16 @@ def run(cmd, env=None, cwd=None):
 
 def conv_partition(sizes, alpha=0.5, head=128):
     """A partition holding one segment of each size, in increasing order : each segment has the
-    parts that give the next one its margin, the last one a single part."""
+    parts that give the next one its margin, and two at least : the first product of an accumulator
+    (cmul) and one of the others (cmac)."""
     parts, o = [], head
     for i, L in enumerate(sizes):
         if i + 1 < len(sizes):
             nxt = sizes[i + 1]
             need = int(alpha * nxt + nxt - 1)  # o + L P - nxt + 1 >= alpha nxt
-            P = max(1, -(-(need - o) // L))
+            P = max(2, -(-(need - o) // L))
         else:
-            P = 1
+            P = 2
         parts.append((L, P))
         o += L * P
     return parts, o
