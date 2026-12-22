@@ -106,3 +106,8 @@ int UnitWeights::place(const PlaceOps& ops)
     const int divider = ops.div * kPlaceDiv + ops.sqrt * kPlaceSqrt;
     return std::max(1, (std::max(access, std::max(arith, divider)) + ops.calls + 5) / 10);
 }
+
+UnitWeights::SampleCosts UnitWeights::samples()
+{
+    return {kSampleHead, kSampleHeadFixed, kSampleDirect, kSampleSegment, kSamplePart};
+}

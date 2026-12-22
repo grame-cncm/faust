@@ -28,7 +28,7 @@
  *
  * The response of M coefficients is cut into a head of H coefficients, computed in direct form at
  * every instant, and segments of P parts of size L : the partition of smallest cost under the
- * model of Wefers, each segment of size L at offset o keeping a margin o - L + 1 >= alpha L.
+ * measured weights (unit_weights.hh), each segment of size L at offset o keeping a margin o - L + 1 >= alpha L.
  *
  * A segment is an overlap-add convolution : the frame t holds the block of samples [tL, (t + 1) L)
  * followed by L zeros. Its real FFT is the FFT of L complex points (radix 4 by decimation in
@@ -83,10 +83,11 @@ const char* convolveForcedPartition();
 /// frame runs at the end of its block : the reference of the schedule (FAUST_CONV_ONE_BLOCK).
 ConvolveSchedule convolveSchedule(int m, bool oneBlock);
 
-/// The cost per sample of a convolution of M coefficients under the model of the partition : 2 H for
-/// the head (padded to a multiple of 8), plus the cost of each segment. The direct form of a FIR costs
-/// 2 per non-zero coefficient in the same model.
-double convolveModelCost(int m);
+/// The cost per output sample of a convolution of M coefficients under the measured weights
+/// (unit_weights.hh) : the head and the segments of its partition ; and that of a FIR of nnz non-zero
+/// coefficients in direct form. Exact integers, in the same unit.
+long long convolveModelCost(int m);
+long long convolveDirectCost(int nnz);
 
 /// H, the length of the head computed in direct form : a convolution of at most H coefficients has
 /// no segment

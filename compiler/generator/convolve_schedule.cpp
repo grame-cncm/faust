@@ -27,6 +27,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
 #include <map>
 #include <set>
 #include <stdexcept>
@@ -51,15 +52,41 @@ const int    kChunk   = 32;   // the units of an atom
 const int    kWindow  = 0;    // the steps a spectrum waits for its products
 
 // ------------------------------------------------------------------------------------------------
-// The partition : the cost model of Wefers (theoretical weights), a dynamic programming on the
-// offsets. A segment of P parts of size L costs, per output sample,
-// [2 k K log2 K + 6 (L + 1) + 8 (P - 1) (L + 1)] / L + 1, K = 2L, k = 1.68.
+// The partition : a dynamic programming on the offsets, on the measured weights (unit_weights.hh). A
+// cost is an exact integer, per output sample, in tenths of a unit over kLMax, the largest size.
 
-double segmentCost(int L, int P)
+const int kLMax = 65536;
+
+// the weight of the units of a frame of a segment of P parts of size L, those of its stages (the
+// template Segment) : it grows with P
+i64 frameWeight(int L, int P)
 {
-    const double k = 1.68;
-    const double K = 2.0 * L;
-    return (2 * k * K * std::log2(K) + 6 * (L + 1) + 8 * double(P - 1) * (L + 1)) / L + 1;
+    using namespace UnitWeights;
+    i64  w  = 0;
+    auto up = [&](Kind k, i64 units, int Q) { w += units * unit(k, L, Q); };
+    for (int Q = L / 4; Q >= 1; Q /= 4) {
+        up(Q == 1 ? kFwd4Q1 : kFwd4, L / 4, Q);
+        up(Q == 1 ? kInv4Q1 : kInv4, L / 4, Q);
+    }
+    int LM = 0;
+    while ((1 << LM) < L) {
+        LM++;
+    }
+    if (LM & 1) {
+        up(kR2, L, 1);  // L / 2 in the forward transform, L / 2 in the inverse one
+    }
+    up(kSplit, L / 2 + 1, L / 2 + 1);
+    up(kMerge, L / 2 + 1, L / 2 + 1);
+    up(kCmul, L + 1, L + 1);
+    up(kCmac, i64(P - 1) * (L + 1), L + 1);
+    return w;
+}
+
+// a segment runs a frame every L samples
+i64 segmentCost(int L, int P)
+{
+    const UnitWeights::SampleCosts c = UnitWeights::samples();
+    return 10 * frameWeight(L, P) * (kLMax / L) + (i64(c.segment) + i64(c.part) * P) * kLMax;
 }
 
 // The states of the dynamic programming are (o, i) : covered up to o, the smallest allowed size the
@@ -69,7 +96,7 @@ double segmentCost(int L, int P)
 // the best plan of the state, no larger P can do strictly better, the loop on P stops there.
 struct Partitioner {
     struct Best {
-        double cost  = 0;
+        i64    cost  = 0;
         int    L     = 0, P = 0;
         int    next  = -1;  // the state after the first segment, -1 at the end
         bool   known = false;
@@ -78,17 +105,17 @@ struct Partitioner {
     double                           alpha = 0;
     std::vector<int>                 sizes;
     std::vector<Best>                memo;
-    std::vector<std::vector<double>> costs;  // per size, per P - 1 : segmentCost, as it is computed
+    std::vector<std::vector<i64>>    costs;  // per size, per P - 1 : segmentCost, as it is computed
 
     void setup()
     {
         memo.assign(size_t((m - h) / 64 + 1) * sizes.size(), Best());
-        costs.assign(sizes.size(), std::vector<double>());
+        costs.assign(sizes.size(), std::vector<i64>());
     }
     int state(int o, int i) const { return int(size_t((o - h) / 64) * sizes.size() + size_t(i)); }
-    double cost(int j, int P)
+    i64 cost(int j, int P)
     {
-        std::vector<double>& c = costs[j];
+        std::vector<i64>& c = costs[j];
         while (int(c.size()) < P) {
             c.push_back(segmentCost(sizes[j], int(c.size()) + 1));
         }
@@ -96,27 +123,33 @@ struct Partitioner {
     }
 
     // the cost of the state (o, i), o < m
-    double go(int o, int i)
+    i64 go(int o, int i)
     {
         const int s = state(o, i);
         if (memo[s].known) {
             return memo[s].cost;
         }
         Best res;
-        res.cost = HUGE_VAL;
+        res.cost = std::numeric_limits<i64>::max();
         for (int j = i; j < int(sizes.size()); j++) {
             const int L = sizes[j];
             if (double(o) < L - 1 + alpha * L) {
                 break;
             }
             for (int P = 1;; P++) {
-                const double c = cost(j, P);
+                const i64 c = cost(j, P);
                 if (c >= res.cost) {
                     break;  // the rest costs 0 or more : no larger P is better
                 }
                 const int    o2   = o + P * L;
-                const double rest = o2 < m ? go(o2, j + 1) : 0.0;
-                const double tot  = c + rest;
+                const i64    rest = o2 < m ? go(o2, j + 1) : 0;
+                if (rest == std::numeric_limits<i64>::max()) {
+                    if (P >= 4096) {
+                        break;
+                    }
+                    continue;  // no plan covers the rest from there
+                }
+                const i64 tot = c + rest;
                 if (tot < res.cost) {
                     res.cost = tot;
                     res.L    = L;
@@ -345,6 +378,13 @@ struct Segment {
     }
 };
 
+// the weight of a unit of a stage of a segment
+int unitWeight(const Stage& st, const Segment& sg)
+{
+    const bool first = st.kind == ConvolveSegment::kProd && st.m == sg.P - 1;
+    return UnitWeights::unit(first ? UnitWeights::kCmul : kUnitKind[st.kind], sg.L, st.Q);
+}
+
 struct Atom {
     int              seg, stage, chunk;
     std::vector<int> units;
@@ -416,8 +456,7 @@ Instants schedule(std::vector<Segment>& segs, bool oneBlock, double& capacity, d
                 }
             }
         }
-        const int w = UnitWeights::unit(
-            (st.kind == ConvolveSegment::kProd && st.m == sg.P - 1) ? UnitWeights::kCmul : kUnitKind[st.kind], sg.L, st.Q);
+        const int w = unitWeight(st, sg);
         acost[a]    = i64(w) * i64(at_.units.size());
     }
     for (int a = n - 1; a >= 0; a--) {
@@ -647,14 +686,20 @@ int convolveHeadLength()
     return kHead;
 }
 
-double convolveModelCost(int m)
+long long convolveModelCost(int m)
 {
-    const int h    = std::min(kHead, m);
-    double    cost = 2.0 * ((h + 7) / 8 * 8);
+    const UnitWeights::SampleCosts c    = UnitWeights::samples();
+    const int                      h    = (std::min(kHead, m) + kGrain - 1) / kGrain * kGrain;
+    i64                            cost = (i64(c.headFixed) + i64(c.head) * h) * kLMax;
     for (const auto& lp : convolvePartition(m, kAlpha, kHead)) {
         cost += segmentCost(lp.first, lp.second);
     }
     return cost;
+}
+
+long long convolveDirectCost(int nnz)
+{
+    return i64(UnitWeights::samples().direct) * nnz * kLMax;
 }
 
 ConvolveSchedule convolveSchedule(int m, bool oneBlock)
@@ -671,6 +716,12 @@ ConvolveSchedule convolveSchedule(int m, bool oneBlock)
         o += lp.first * lp.second;
     }
     for (Segment& sg : segs) {
+        // the partition counts the units that the schedule places
+        i64 w = 0;
+        for (const Stage& st : sg.stages) {
+            w += i64(st.preds.size()) * unitWeight(st, sg);
+        }
+        faustassert(w == frameWeight(sg.L, sg.P));
         sg.analyse();
     }
     res.lmax = 64;

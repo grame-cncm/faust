@@ -959,7 +959,7 @@ bool fftFirResponse(Tree t, std::vector<double>& h, int& d)
     if (m <= convolveHeadLength()) {
         return false;
     }
-    if (!global::isOpt("FAUST_FFTFIR_NOMODEL") && convolveModelCost(m) >= 2.0 * nnz) {
+    if (!global::isOpt("FAUST_FFTFIR_NOMODEL") && convolveModelCost(m) >= convolveDirectCost(nnz)) {
         return false;
     }
     h.assign(c.begin() + first, c.begin() + last + 1);

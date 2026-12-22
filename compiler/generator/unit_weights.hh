@@ -60,4 +60,14 @@ int function(const std::string& name);
 /// square roots), which the processor overlaps, and the calls, which it does not. At least 1.
 int place(const PlaceOps& ops);
 
+/// The costs per output sample of a channel of convolve and of a FIR in direct form, in tenths.
+struct SampleCosts {
+    int head;       ///< a coefficient of the head
+    int headFixed;  ///< the channel, whatever its length
+    int direct;     ///< a non-zero coefficient of a FIR in direct form
+    int segment;    ///< a segment : its input and its output
+    int part;       ///< a part of a segment, beyond the units of its product
+};
+SampleCosts samples();
+
 }  // namespace UnitWeights
