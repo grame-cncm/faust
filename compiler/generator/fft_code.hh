@@ -123,11 +123,12 @@ struct FaustFFT {
         }
     }
 #if defined(__GNUC__)
-    // Q = 2, 4, 8 : each quarter of a block is one vector of Q lanes, the lanes are the Q values of
-    // k, and the twiddles are loaded once for all the blocks ; the same operations on each lane as
-    // dif4 and dit4. Left to themselves, the compilers keep some of these short loops scalar (clang
-    // at Q = 4, reloading the twiddles at each butterfly). VecQ : a vector of QC values at any place
-    // of an array of T, aligned as T, that may alias the T ; no vector is passed by value
+    // Q = 2, 4, 8 (2, 4 for the inverse) : each quarter of a block is one vector of Q lanes, the
+    // lanes are the Q values of k, and the twiddles are loaded once for all the blocks ; the same
+    // operations on each lane as dif4 and dit4. Left to themselves, the compilers keep some of these
+    // short loops scalar (clang at Q = 4, reloading the twiddles at each butterfly). VecQ : a vector
+    // of QC values at any place of an array of T, aligned as T, that may alias the T ; no vector is
+    // passed by value
     template <int QC>
     struct VecQ {
         typedef T type __attribute__((vector_size(QC * sizeof(T)), aligned(sizeof(T)), may_alias));
@@ -385,12 +386,13 @@ struct FaustFFT {
 #if defined(__GNUC__)
                         case 2: dit4v<+1, 2>(R, I, &tw[12], b0, b1); return;
                         case 4: dit4v<+1, 4>(R, I, &tw[24], b0, b1); return;
-                        case 8: dit4v<+1, 8>(R, I, &tw[48], b0, b1); return;
 #else
                         case 2: dit4n<+1, 2>(R, I, &tw[12], b0, b1); return;
                         case 4: dit4n<+1, 4>(R, I, &tw[24], b0, b1); return;
-                        case 8: dit4n<+1, 8>(R, I, &tw[48], b0, b1); return;
 #endif
+                        // the span 8 of the inverse keeps dit4n : on vectors, its 6 twiddles and the
+                        // products before the sums spill registers on the M1 (1.55 ns against 1.20)
+                        case 8: dit4n<+1, 8>(R, I, &tw[48], b0, b1); return;
                         case 16: dit4n<+1, 16>(R, I, &tw[96], b0, b1); return;
                     }
                 }
