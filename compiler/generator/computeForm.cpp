@@ -25,7 +25,9 @@
 #include "code_container.hh"
 #include "approxRound.hh"
 #include "computeSignals.hh"
+#include "convolve_schedule.hh"
 #include "decisionCone.hh"
+#include "kernelWorkVec.hh"
 #include "global.hh"
 #include "xtended.hh"
 #include "definitionIndex.hh"
@@ -906,11 +908,195 @@ static bool holds(const TreeSet& nodes, Tree t)
     return false;
 }
 
+static Tree fftFirKey()
+{
+    static const PropertyKey key("FFTFIR", false);
+    return key();
+}
+
+bool isFFTFir(Tree t)
+{
+    Tree v;
+    return getProperty(t, fftFirKey(), v);
+}
+
+bool fftFirResponse(Tree t, std::vector<double>& h, int& d)
+{
+    tvec coefs;
+    if (!kernelWorkVec(t, coefs) || coefs.size() < 2 || t->getType() == nullptr || getSigType(t)->nature() != kReal) {
+        return false;
+    }
+    std::vector<double> c;
+    int                 nnz = 0, first = -1, last = -1;
+    for (size_t k = 1; k < coefs.size(); k++) {
+        int    i;
+        double r;
+        if (isSigInt(coefs[k], &i)) {
+            r = double(i);
+        } else if (!isSigReal(coefs[k], &r)) {
+            return false;
+        }
+        if (gGlobal->gFloatSize == 1) {
+            r = double(float(r));
+        }
+        if (!std::isfinite(r)) {
+            return false;
+        }
+        if (r != 0) {
+            nnz++;
+            if (first < 0) {
+                first = int(k - 1);
+            }
+            last = int(k - 1);
+        }
+        c.push_back(r);
+    }
+    if (nnz == 0 || nnz < gGlobal->gFFTFir) {
+        return false;
+    }
+    // a response the head holds whole is computed in direct form by the construction too
+    const int m = last - first + 1;
+    if (m <= convolveHeadLength()) {
+        return false;
+    }
+    if (!global::isOpt("FAUST_FFTFIR_NOMODEL") && convolveModelCost(m) >= 2.0 * nnz) {
+        return false;
+    }
+    h.assign(c.begin() + first, c.begin() + last + 1);
+    d = first;
+    return true;
+}
+
+void ComputeForm::freezeFFTFirs(std::unordered_map<Tree, Tree>& memo)
+{
+    if (!gGlobal->optionApplies(global::ScopedOption::kFFTFir) || !isList(fProgram) || hasClockRegion(fProgram)) {
+        return;
+    }
+    // the candidates, in the order of a walk of the program, outside the bodies of the groups,
+    // which freezeFamilies does not enter
+    auto walk = [](Tree root, const std::function<void(Tree)>& visit) {
+        std::unordered_set<Tree> seen;
+        std::vector<Tree>        work{root};
+        while (!work.empty()) {
+            Tree t = work.back();
+            work.pop_back();
+            Tree var, body;
+            if (!seen.insert(t).second || isRec(t, var, body)) {
+                continue;
+            }
+            visit(t);
+            for (int k = t->arity() - 1; k >= 0; k--) {
+                work.push_back(t->branch(k));
+            }
+        }
+    };
+    std::vector<Tree> cands;
+    walk(fProgram, [&cands](Tree t) {
+        std::vector<double> h;
+        int                 d;
+        if (isSigFIR(t) && fftFirResponse(t, h, d)) {
+            cands.push_back(t);
+        }
+    });
+    if (cands.empty()) {
+        return;
+    }
+    // out of the cone of the decisions and of the bounds of the domains : the construction does not
+    // round as the direct form, whose writing the certification bounded
+    const std::unordered_set<Tree> cone = decisionCone(fProgram, /*discontinuities*/ true, /*domains*/ true);
+    std::unordered_set<Tree>       chosen;
+    for (Tree t : cands) {
+        if (cone.count(t) == 0) {
+            chosen.insert(t);
+        }
+    }
+    // a FIR whose source reads another chosen FIR keeps the direct form : its source, lowered, would
+    // hold the leaf of the other
+    std::unordered_set<Tree> nested;
+    for (Tree t : cands) {
+        if (chosen.count(t) == 0) {
+            continue;
+        }
+        tvec V;
+        isSigFIR(t, V);
+        bool reads = false;
+        walk(V[0], [&](Tree u) { reads = reads || chosen.count(u) > 0; });
+        if (reads) {
+            nested.insert(t);
+        }
+    }
+    TreeSet frozen;
+    tvec    sources;
+    for (Tree t : cands) {
+        if (chosen.count(t) > 0 && nested.count(t) == 0) {
+            tvec V;
+            isSigFIR(t, V);
+            frozen.insert(t);
+            fFFTFirs.push_back(t);
+            sources.push_back(V[0]);
+        }
+    }
+    if (fFFTFirs.empty()) {
+        return;
+    }
+    // the sources in front of the program : they are lowered as the program is
+    Tree L = fProgram;
+    for (size_t i = sources.size(); i-- > 0;) {
+        L = cons(sources[i], L);
+    }
+    std::unordered_map<Tree, Tree> back;
+    fProgram = freezeFamilies(L, frozen, back, memo, 2000000);
+    std::unordered_map<Tree, Tree> leafOf;
+    for (const auto& [leaf, fir] : back) {
+        leafOf[fir] = leaf;
+    }
+    for (Tree t : fFFTFirs) {
+        auto it = leafOf.find(t);
+        fFFTFirLeaves.push_back(it == leafOf.end() ? nullptr : it->second);
+    }
+}
+
+void ComputeForm::thawFFTFirs(std::unordered_map<Tree, Tree>& memo)
+{
+    if (fFFTFirs.empty()) {
+        return;
+    }
+    // the lowered sources, in front of the program
+    tvec sources;
+    Tree L = fProgram;
+    for (size_t i = 0; i < fFFTFirs.size(); i++) {
+        faustassert(isList(L));
+        sources.push_back(hd(L));
+        L = tl(L);
+    }
+    std::unordered_map<Tree, Tree> back;
+    for (size_t i = 0; i < fFFTFirs.size(); i++) {
+        if (fFFTFirLeaves[i] == nullptr) {
+            continue;
+        }
+        tvec V;
+        isSigFIR(fFFTFirs[i], V);
+        V[0]   = sources[i];
+        Tree n = sigFIR(sigClock(fFFTFirs[i]), V);
+        if (n->getType() == nullptr) {
+            setSigType(n, getSigType(fFFTFirs[i]));
+        }
+        setProperty(n, fftFirKey(), fftFirKey());
+        back[fFFTFirLeaves[i]] = n;
+    }
+    fProgram = thawFamilies(L, back, memo);
+}
+
 void ComputeForm::lower(LaneOrder order, bool families, bool columns)
 {
     std::unordered_map<Tree, Tree> memo;
     std::unordered_map<Tree, Tree> frozen;  // opaque leaf -> the node of a family it stands for
     std::vector<FamilyPlan>        plans;   // the families of the program
+    // -fftfir : the FIRs computed by the construction, frozen first : the sharing of the sums and
+    // the partial sums would write them as sums of delays
+    freezeFFTFirs(memo);
+    composeImage(fImage, memo);
+    memo.clear();
     if (families) {
         // the sum families are found before the rewrites that change the rounding, and
         // frozen through them : a family split into partial sums, or sharing a sub-sum with
@@ -1022,6 +1208,16 @@ void ComputeForm::lower(LaneOrder order, bool families, bool columns)
     cutSlowPrefixes();
     if (fColumnFir.fir.fir != nullptr) {
         fProgram = putBackFir(fProgram, fColumnFir.fir, fColumnFirNode, memo);
+        composeImage(fImage, memo);
+    }
+    if (!fFFTFirs.empty()) {
+        memo.clear();
+        thawFFTFirs(memo);
+        clockStage(fProgram, "thawFFTFirs");
+        // the FIR computed by columns is another node when it reads one of these FIRs
+        if (auto it = memo.find(fColumnFirNode); it != memo.end()) {
+            fColumnFirNode = it->second;
+        }
         composeImage(fImage, memo);
     }
     if (gGlobal->gLateTaps) {

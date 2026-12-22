@@ -78,3 +78,12 @@ std::vector<std::pair<int, int>> convolvePartition(int m, double alpha, int h);
 /// The partition and the schedule of a convolution of M coefficients. With oneBlock, every unit of a
 /// frame runs at the end of its block : the reference of the schedule (FAUST_CONV_ONE_BLOCK).
 ConvolveSchedule convolveSchedule(int m, bool oneBlock);
+
+/// The cost per sample of a convolution of M coefficients under the model of the partition : 2 H for
+/// the head (padded to a multiple of 8), plus the cost of each segment. The direct form of a FIR costs
+/// 2 per non-zero coefficient in the same model.
+double convolveModelCost(int m);
+
+/// H, the length of the head computed in direct form : a convolution of at most H coefficients has
+/// no segment
+int convolveHeadLength();

@@ -581,6 +581,21 @@ std::vector<std::pair<int, int>> convolvePartition(int m, double alpha, int h)
     return pt.plan(h, 0);
 }
 
+int convolveHeadLength()
+{
+    return kHead;
+}
+
+double convolveModelCost(int m)
+{
+    const int h    = std::min(kHead, m);
+    double    cost = 2.0 * ((h + 7) / 8 * 8);
+    for (const auto& lp : convolvePartition(m, kAlpha, kHead)) {
+        cost += segmentCost(lp.first, lp.second);
+    }
+    return cost;
+}
+
 ConvolveSchedule convolveSchedule(int m, bool oneBlock)
 {
     ConvolveSchedule res;

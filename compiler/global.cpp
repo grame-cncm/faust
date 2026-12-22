@@ -561,6 +561,7 @@ void global::reset()
     gCut            = false;
     gCutMin         = 200;
     gColumnFir      = true;
+    gFFTFir         = 0;
     gRingPreload    = false;
     gPrintSignature = false;
     gLazySelect     = false;
@@ -1113,6 +1114,14 @@ const ScopedOptionRow kScopedOptions[] = {
      [](const global& g) {
          return !ocppSplits(g) && !g.gSchedulerSwitch && !g.gOpenMPSwitch &&
                 (g.gFloatSize == 1 || g.gFloatSize == 2) && !g.gInPlace;
+      }},
+    // a long FIR of constant coefficients computed by the construction of convolve
+    // (LA-CONVOLUTION-PARTITIONNEE, "Un très long FIR") : in the classic scalar loop, which alone
+    // emits the construction, in single or double precision, with static tables in the class
+    {SO::kFFTFir, "-fftfir", [](const global& g) { return g.gFFTFir > 0; }, kOcppBackend, nullptr,
+     [](const global& g) {
+         return !ocppSplits(g) && !g.gVectorSwitch && !g.gSchedulerSwitch && !g.gOpenMPSwitch && !g.gCut &&
+                g.gMemoryManager < 0 && (g.gFloatSize == 1 || g.gFloatSize == 2);
      }},
 };
 
@@ -1247,6 +1256,9 @@ void global::printCompilationOptions(stringstream& dst, bool backend)
         }
     }
     scoped(SO::kColumnFir);
+    if (scoped(SO::kFFTFir)) {
+        dst << gFFTFir << " ";
+    }
     scoped(SO::kRingPreload);
     scoped(SO::kGateEquiv);
     scoped(SO::kLazySelect);
@@ -2402,6 +2414,10 @@ bool global::processCmdline(int argc, const char* argv[])
             gCut = true;
             i += 1;
 
+        } else if (isCmd(argv[i], "-fftfir", "--fft-fir") && (i + 1 < argc)) {
+            gFFTFir = std::atoi(argv[i + 1]);
+            i += 2;
+
         } else if (isCmd(argv[i], "-cut-min", "--scalar-cut-min") && (i + 1 < argc)) {
             gCutMin = std::atoi(argv[i + 1]);
             i += 2;
@@ -3244,6 +3260,11 @@ string global::printHelp()
          << "-nofircol   --no-fir-columns            (ocpp) compute every FIR one output at a time (by default "
             "the longest FIR of constant coefficients, 80 or more, is computed 16 outputs at once, the scalar "
             "loop cut around it)."
+         << endl;
+    sstr << tab
+         << "-fftfir <n> --fft-fir <n>               (ocpp, experimental) a FIR of constant coefficients, n of "
+            "them non-zero or more, computed by the partitioned convolution when its model costs less than "
+            "the direct form (scalar loop, single or double precision)."
          << endl;
     sstr << tab
          << "-reassoc    --reassociate               (ocpp, experimental) late reassociation of "

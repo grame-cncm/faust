@@ -74,9 +74,10 @@ TreeSet familyFrozenSet(Tree L, const std::vector<FamilyPlan>& families);
 
 /// L with the frozen nodes replaced by opaque leaves typed like them (back : leaf -> node) ;
 /// image : every node rebuilt -> its rebuilt form. The groups are never entered : a group
-/// that holds a frozen node is frozen whole
+/// that holds a frozen node is frozen whole. The leaves are the inputs base, base + 1... : two
+/// freezes alive at once take two bases
 Tree freezeFamilies(Tree L, const TreeSet& frozen, std::unordered_map<Tree, Tree>& back,
-                    std::unordered_map<Tree, Tree>& image);
+                    std::unordered_map<Tree, Tree>& image, int base = 1000000);
 
 /// the opaque leaves of freezeFamilies replaced by the nodes they stood for
 Tree thawFamilies(Tree L, const std::unordered_map<Tree, Tree>& back, std::unordered_map<Tree, Tree>& image);

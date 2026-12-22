@@ -313,6 +313,8 @@ struct global {
     bool        gCut;        // -cut : the classic scalar loop cut in loops by minimum cuts (ocpp)
     int         gCutMin;     // -cut-min <W> : no cut below W operations per sample
     bool        gColumnFir;  // the longest FIR admitted computed by columns (ocpp, default, -nofircol)
+    int         gFFTFir;     // -fftfir <n> : a FIR of constant coefficients, n of them non-zero or more,
+                             // computed by the partitioned convolution (ocpp ; 0 = off)
     bool gReassoc;        // -reassoc option : late state-join reassociation of the sums inside
                           // single-definition recursive groups (off-path terms first and flat,
                           // state-dependent terms joined last -- minimal recurrence chain)
@@ -920,6 +922,7 @@ struct global {
         kFPGAMemThresh,  // -fpga-mem-th
         kCut,            // -cut and its parameters
         kColumnFir,      // -fircol
+        kFFTFir,         // -fftfir
         kCount
     };
     // Whether this compilation applies the option : on, in a backend that applies it, under the

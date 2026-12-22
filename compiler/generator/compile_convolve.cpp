@@ -38,14 +38,17 @@
  * coefficients, N channels of M doubles, and reads nothing of the instance.
  */
 
+#include <cstdio>
 #include <sstream>
 
 #include "compile_scal.hh"
 #include "convolve_code.hh"
+#include "computeForm.hh"
 #include "convolve_schedule.hh"
 #include "exception.hh"
 #include "floats.hh"
 #include "global.hh"
+#include "sigclock.hh"
 
 using namespace std;
 
@@ -348,4 +351,64 @@ size_t ScalarCompiler::convolveDataBytes(int n, int m)
     auto it = fConvolveChannelBytes.find(m);
     faustassert(it != fConvolveChannelBytes.end());
     return size_t(n) * it->second;
+}
+
+/**
+ * -fftfir : whether the FIR sig is computed by the construction, and then its response h and the
+ * delay d of its first non-zero coefficient : the computation form chose it (isFFTFir), and it is at
+ * the rate of the samples, under no condition, in the class of the program ; otherwise it keeps the
+ * direct form.
+ */
+bool ScalarCompiler::fftFirChosen(Tree sig, std::vector<double>& h, int& d)
+{
+    if (!isFFTFir(sig) || fClass != fClass->getTopParentKlass()) {
+        return false;
+    }
+    if (fZones ? fZones->signalClock(sig) != clkSamples() : !getConditionCode(sig).empty()) {
+        return false;
+    }
+    return fftFirResponse(sig, h, d);
+}
+
+/**
+ * -fftfir : y(t) = sum h[k] x(t - d - k), computed by a channel of the construction of convolve, its
+ * one response h a table of the class, prepared once, by the first classInit (the constant response,
+ * LA-CONVOLUTION-PARTITIONNEE). The input of the channel is x@d, read in the delay line of x.
+ */
+string ScalarCompiler::generateFFTFir(Tree sig, Tree x, const std::vector<double>& h, int d)
+{
+    const int    m    = int(h.size());
+    const string kind = generateConvolveKind(m);
+    const string base = getFreshID("fFFTFir");
+    fFFTFirCount++;
+
+    stringstream code;
+    code << "// the response of a FIR of " << m << " coefficients after " << d << " zero(s)\n";
+    code << "static const double* " << base << "Coefs() {\n\tstatic const double t[" << m << "] = {";
+    char buf[40];
+    for (int i = 0; i < m; i++) {
+        std::snprintf(buf, sizeof(buf), "%.17g", h[i]);
+        code << (i == 0 ? "" : ", ") << ((i % 8 == 0) ? "\n\t\t" : "") << buf;
+    }
+    code << "};\n\treturn t;\n}";
+    fClass->addDeclCode(code.str());
+    fClass->addDeclCode(
+        subst("// the prepared response, written once, by the first classInit\nstatic const char* $0Data() {\n\talignas(64) "
+              "static char block[$1::CBYTES];\n\tstatic const bool ready = ($1::prepare($0Coefs(), $2, block), true);\n\t(void)"
+              "ready;\n\treturn block;\n}",
+              base, kind, T(m)));
+    fClass->addStaticInitCode(subst("$0Data();", base));
+
+    const string chan = base + "Chan";
+    fClass->addDeclCode(subst("$0 \t$1;", kind, chan));
+    fClass->addInitCode(subst("$0.init();", chan));
+    fClass->addClearCode(subst("$0.clear();", chan));
+    fClass->addZone2(subst("const char* \t$0Block = $0Data();", base));
+    const string xd    = generateDelayAccessRaw(sig, x, d);
+    const string vname = getFreshID("fFFTFirY");
+    fClass->addExecCode(Statement(getConditionCode(sig),
+                                  subst("$0 \t$1 = $2.tick($0($3), 0, $4Block, $5::CBYTES, 1);",
+                                        std::vector<string>{ifloat(), vname, chan, xd, base, kind})));
+    fStoredFirs.insert(sig);  // stored : an IIR reading it does not fuse it (fusableFirInput)
+    return generateCacheCode(sig, vname);
 }

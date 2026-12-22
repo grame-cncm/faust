@@ -67,3 +67,26 @@ every channel, no fade, the choice not written.
 ```sh
 python3 convolve-arch-check.py --plant
 ```
+
+`fftfir-check.py` checks `-fftfir <n>`: a FIR of constant coefficients written by `fi.conv`, of more
+than 128 coefficients (the head), out of the cone of the decisions, computed by the construction of
+`convolve` with one response, a table of the class prepared by the first `classInit`. The programs
+are compiled under `FAUST_OPT=FAUST_FFTFIR_NOMODEL` (the threshold alone, `-fftfir 1`): M from 129 to
+8192 after d leading zeros (d = 0, 1, 64, M).
+
+| judge | what it asks |
+| :--- | :--- |
+| replaced | the code holds the construction |
+| exact | the error against the exact output below -280 dB in double, -120 dB in float; the direct form beside it up to 1000 coefficients |
+| blocks, cleared | the same samples, bit for bit, with blocks of varying sizes and after `instanceClear` |
+| kept | the code under `-fftfir 1` is the code without it, for a FIR of 128 coefficients, a sparse FIR (under the model), a FIR read by an integer conversion, a table index, a delay amount or a comparison, and a FIR with a coefficient of `ma.SR` |
+| judge 7 | `_ <: convolve("a", 1, M), fi.conv(h)`: the two outputs are the same bits, and the blocks prepared by `prepare` and by `classInit` are equal, byte for byte |
+
+`--plant` mutates the code: the response not prepared, its last coefficient dropped, its first one.
+The longest FIR is 8192 coefficients: the normal form of `fi.conv`, a chain of M additions, costs
+about M^2 in faust (73 s at 8192 on a Mac M1), with or without `-fftfir`.
+
+```sh
+python3 fftfir-check.py --plant                # double
+python3 fftfir-check.py --options '' --plant   # float
+```

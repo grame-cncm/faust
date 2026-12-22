@@ -14,6 +14,7 @@
 
 #include <unordered_map>
 #include <unordered_set>
+#include <vector>
 
 #include "columnFir.hh"
 #include "signals.hh"
@@ -71,6 +72,12 @@ class ComputeForm {
     void                           lower(LaneOrder order, bool families, bool columns);
     void                           lowerCompounds();
     void                           cutSlowPrefixes();
+    /// -fftfir : the FIRs computed by the construction of convolve, frozen through the lowerings
+    /// (fFFTFirs, fFFTFirLeaves), their sources added in front of the program, then thawed
+    std::vector<Tree>              fFFTFirs;
+    std::vector<Tree>              fFFTFirLeaves;
+    void                           freezeFFTFirs(std::unordered_map<Tree, Tree>& memo);
+    void                           thawFFTFirs(std::unordered_map<Tree, Tree>& memo);
     static void                    markSettlingCalls(Tree L);
     static void                    markPairedCalls(Tree L);
     static void                    censusSettlingCone(Tree L, const std::unordered_set<class xtended*>& costly);
@@ -88,3 +95,17 @@ bool isSettlingCall(Tree t);
 /// (-im, xtendedCodegen.hh). The generator of a table is not searched : it has a loop of its own
 /// and no call to join with those of the program
 bool isPairedCall(Tree t);
+
+/// -fftfir : the FIR t is computed by the construction of convolve (LA-CONVOLUTION-PARTITIONNEE,
+/// "Un très long FIR"). The computation form chose it and kept it through the lowerings, which
+/// would write it as sums of delays : a FIR outside the cone of the decisions and of the bounds of
+/// the domains, in a program without clock regions, whose response fftFirResponse accepts
+bool isFFTFir(Tree t);
+
+/// -fftfir : the response of the FIR t, FIR[x, c0, ..., cn] with the delay of x written as leading
+/// zeros, from its first non-zero coefficient to its last, and the delay d of the first one. The FIR
+/// is a real one, its coefficients numbers (a coefficient that depends on the sample rate is not
+/// one), rounded to the precision of the program and finite ; at least gFFTFir of them are non-zero,
+/// and the model of the partition costs less than the direct form, 2 per non-zero coefficient
+/// (FAUST_OPT=FAUST_FFTFIR_NOMODEL : the threshold alone, to measure it)
+bool fftFirResponse(Tree t, std::vector<double>& h, int& d);

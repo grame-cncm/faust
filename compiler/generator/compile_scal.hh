@@ -128,6 +128,8 @@ class ScalarCompiler : public Compiler {
     std::set<int>                           fConvolveKinds;
     std::map<int, size_t>                   fConvolveChannelBytes;  // m -> CBYTES, as the emitted code computes it
     std::vector<std::string>                fConvolvePrepare;
+    // -fftfir (compile_convolve.cpp) : the FIRs computed by the construction
+    int fFFTFirCount = 0;
     // The bins 1 .. N/2 - 1 of an output of P computed the same way : one loop over their places
     // c, the bins of the template read at the place c, the states of the bins in arrays of N/2 + 1
     // cells (planSpecLoops, emitSpecLoop in compile_fam.cpp)
@@ -356,6 +358,8 @@ class ScalarCompiler : public Compiler {
     std::string generateConvolveZone(Tree sig, Tree path, int n, int m);
     std::string generateConvolve(Tree sig);
     void        generateConvolvePrepare();
+    bool        fftFirChosen(Tree sig, std::vector<double>& h, int& d);
+    std::string generateFFTFir(Tree sig, Tree x, const std::vector<double>& h, int d);
     std::string generateSpecIn(Tree key);
     std::string generateSpecBin(Tree sig);
     std::string generateSpecHoldKey(Tree key);

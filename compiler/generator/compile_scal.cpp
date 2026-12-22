@@ -10499,6 +10499,14 @@ string ScalarCompiler::generateFIR(Tree sig, const tvec& coefs)
         string negAdd(const string& a, const string& b) { return subst("(-($0 + $1))", a, b); }
         string zero() { return "0"; }
     } ops{this, sig, coefs[0], getCertifiedSigType(sig)->nature() != kInt};
+    // -fftfir : a long FIR of constant coefficients, by the construction of convolve
+    {
+        std::vector<double> h;
+        int                 d = 0;
+        if (fftFirChosen(sig, h, d)) {
+            return generateFFTFir(sig, coefs[0], h, d);
+        }
+    }
     const string e = emitFIR<string>(sig, coefs, ops);
     const string r = generateCacheCode(sig, e);
     if (r != e) {

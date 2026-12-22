@@ -1595,7 +1595,7 @@ Tree substituteOutsideGroups(Tree L, const std::function<Tree(Tree, const Rebuil
 }  // namespace
 
 Tree freezeFamilies(Tree L, const TreeSet& frozen, std::unordered_map<Tree, Tree>& back,
-                    std::unordered_map<Tree, Tree>& image)
+                    std::unordered_map<Tree, Tree>& image, int base)
 {
     int  n   = 0;
     auto sub = [&](Tree t, const Rebuild&) -> Tree {
@@ -1603,7 +1603,7 @@ Tree freezeFamilies(Tree L, const TreeSet& frozen, std::unordered_map<Tree, Tree
             return nullptr;
         }
         // an opaque leaf, typed like the node : an input no program has
-        Tree leaf = sigInput(1000000 + n++);
+        Tree leaf = sigInput(base + n++);
         setSigType(leaf, getSigType(t));
         back[leaf] = t;
         return leaf;
