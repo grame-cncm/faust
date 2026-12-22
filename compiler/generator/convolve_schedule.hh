@@ -75,6 +75,10 @@ struct ConvolveSchedule {
 /// alpha L, the sizes of 64 to 65536.
 std::vector<std::pair<int, int>> convolvePartition(int m, double alpha, int h);
 
+/// The partition forced by the environment variable FAUST_CONV_PARTITION ("L:P,L:P,...", for the
+/// measure only), or nullptr. It replaces the partition of every convolution of the program.
+const char* convolveForcedPartition();
+
 /// The partition and the schedule of a convolution of M coefficients. With oneBlock, every unit of a
 /// frame runs at the end of its block : the reference of the schedule (FAUST_CONV_ONE_BLOCK).
 ConvolveSchedule convolveSchedule(int m, bool oneBlock);

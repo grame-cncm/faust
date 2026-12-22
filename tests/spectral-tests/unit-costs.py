@@ -1,0 +1,353 @@
+#!/usr/bin/env python3
+"""The cost of a unit of each kind, measured in the code that faust emits (LES-POIDS-MESURES).
+
+For spectral(N, R, d, P), the program is the identity spectral(N, 1, N/4, si.bus(N + 2)), for each
+size M = N/2 of its complex FFT. For convolve("a", 1, M), one program whose partition, forced by
+FAUST_CONV_PARTITION, holds a segment of each size L. The harness includes the emitted code and
+calls the rectangles of its table (FaustSpectral::unit, FaustConvSegment::unit), one kind of unit
+of one size at a time, over all the rectangles of that kind in a frame, in the frame buffers of
+the program. The units of a rectangle [b0, b1) x [k0, k1) are (b1 - b0)(k1 - k0) : butterflies,
+pairs of places of the separation and the merge, bins of a product. The units of each stage are
+checked against those of its template (M/4 per radix-4 stage, M/2 for the radix 2, M/2 + 1 pairs,
+L + 1 bins).
+
+A measure runs passes of the rectangles of a kind, by blocks of 64 passes, the data restored
+between two blocks (untimed : the butterflies grow the values), until at least --min-ms ; the
+cost of a unit is the time over the passes and the units. The kinds are measured in turn, and the
+whole series --trials times ; the cost kept is the smallest. The report gives, per construction,
+size and kind, the cost of a unit in ns, its weight in units of 1/34 of a butterfly fwd4 of the
+spectral kernel at the size 1024 (34 = that butterfly), and the spread (the median over the
+smallest) ; with --stages, one line per stage.
+
+The C++ compiler and its options : --cxx and --cxxflags, the execution contract by default.
+"""
+
+import argparse
+import json
+import os
+import re
+import statistics
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+CONTRACT = "-O3 -march=native -fno-fast-math -ffp-contract=fast -fno-math-errno -fno-trapping-math"
+
+SPEC_KINDS = ["fwd4", "fwd4q1", "r2", "split", "merge", "inv4", "inv4q1"]
+CONV_KINDS = ["fwd4", "fwd4q1", "r2", "split", "prod", "merge", "r2", "inv4", "inv4q1"]
+
+HARNESS_HEAD = r"""
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
+#include "faust/gui/UI.h"
+#include "faust/gui/meta.h"
+#include "faust/dsp/dsp.h"
+#define private public
+#define protected public
+#include "PROGRAM"
+#undef private
+#undef protected
+
+static double now_ns()
+{
+    return double(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                      std::chrono::steady_clock::now().time_since_epoch()).count());
+}
+
+// a task : the rectangles of one kind of one size, run by pass(), the data put back by restore()
+struct Task {
+    std::string cons, kind;
+    int         size, stage, q;
+    long        units;  // per pass
+    std::vector<double> best;
+    void (*pass)(void*);
+    void (*restore)(void*);
+    void* ctx;
+};
+static std::vector<Task> tasks;
+
+static double measure(Task& t, double min_ns)
+{
+    double total = 0;
+    long   n     = 0;
+    while (total < min_ns) {
+        t.restore(t.ctx);
+        const double t0 = now_ns();
+        for (int i = 0; i < 64; i++) t.pass(t.ctx);
+        total += now_ns() - t0;
+        n += 64;
+    }
+    return total / (double(n) * double(t.units));
+}
+
+static unsigned rng = 12345u;
+static double rnd() { rng = rng * 1664525u + 1013904223u; return (double(rng >> 8) / 16777216.0 - 0.5) * 1e-100; }
+
+// ---- spectral
+template <class Sp>
+struct SpecCtx {
+    const Sp*           sp;
+    std::vector<int>    ents;
+    std::vector<double> R, I, R0, I0;
+};
+template <class Sp>
+static void specPass(void* c)
+{
+    SpecCtx<Sp>* x = (SpecCtx<Sp>*)c;
+    for (int e : x->ents) x->sp->unit(x->sp->eStage[e], x->sp->eB0[e], x->sp->eB1[e], x->sp->eK0[e], x->sp->eK1[e], x->R.data(), x->I.data());
+}
+template <class Sp>
+static void specRestore(void* c)
+{
+    SpecCtx<Sp>* x = (SpecCtx<Sp>*)c;
+    std::memcpy(x->R.data(), x->R0.data(), x->R.size() * sizeof(double));
+    std::memcpy(x->I.data(), x->I0.data(), x->I.size() * sizeof(double));
+}
+static const char* kSpecKinds[] = {"fwd4", "fwd4q1", "r2", "split", "merge", "inv4", "inv4q1"};
+template <class Sp>
+static void addSpectral(const Sp& sp, const int* tab, int M, bool perStage)
+{
+    const int ns = tab[0], ne = tab[3];
+    std::vector<long> stageUnits(ns, 0);
+    for (int e = 0; e < ne; e++) stageUnits[sp.eStage[e]] += long(sp.eB1[e] - sp.eB0[e]) * long(sp.eK1[e] - sp.eK0[e]);
+    for (int s = 0; s < ns; s++) {
+        const int k = sp.sKind[s];
+        if (k > 6) continue;  // the loop of P (kP) : its places run by the method of the loop, not by unit
+        const long exp = (k == 2) ? M / 2 : (k == 3 || k == 4) ? M / 2 + 1 : M / 4;
+        if (stageUnits[s] != exp) { std::fprintf(stderr, "spectral M %d : stage %d of kind %d has %ld units, %ld expected\n", M, s, k, stageUnits[s], exp); std::exit(2); }
+    }
+    for (int k = 0; k < 7; k++) {
+        std::vector<int> groups;  // the stages of the kind : one task, or one per stage
+        for (int s = 0; s < ns; s++) if (sp.sKind[s] == k) groups.push_back(s);
+        if (groups.empty()) continue;
+        std::vector<std::vector<int>> sets;
+        if (perStage) for (int s : groups) sets.push_back({s}); else sets.push_back(groups);
+        for (auto& set : sets) {
+            SpecCtx<Sp>* x = new SpecCtx<Sp>();
+            x->sp = &sp;
+            long units = 0;
+            for (int e = 0; e < ne; e++)
+                if (std::find(set.begin(), set.end(), sp.eStage[e]) != set.end()) { x->ents.push_back(e); units += long(sp.eB1[e] - sp.eB0[e]) * long(sp.eK1[e] - sp.eK0[e]); }
+            x->R.resize(Sp::S); x->I.resize(Sp::S);
+            for (auto& v : x->R) v = rnd();
+            for (auto& v : x->I) v = rnd();
+            x->R0 = x->R; x->I0 = x->I;
+            tasks.push_back(Task{"spectral", kSpecKinds[k], M, perStage ? set[0] : -1, perStage ? sp.sQ[set[0]] : 0, units, {}, specPass<Sp>, specRestore<Sp>, x});
+        }
+    }
+}
+
+// ---- convolve
+template <class Seg>
+struct ConvCtx {
+    Seg*                seg;
+    Seg*                saved;
+    std::vector<int>    ents;
+    std::vector<double> data;
+    int                 nums[256];
+};
+template <class Seg>
+static void convPass(void* c)
+{
+    ConvCtx<Seg>* x = (ConvCtx<Seg>*)c;
+    for (int e : x->ents) x->seg->unit(x->seg->estg[e], x->seg->eb0[e], x->seg->eb1[e], x->seg->ek0[e], x->seg->ek1[e], 0, (const char*)x->data.data(), Seg::BYTES, 1, x->nums);
+}
+template <class Seg>
+static void convRestore(void* c)
+{
+    ConvCtx<Seg>* x = (ConvCtx<Seg>*)c;
+    std::memcpy((void*)x->seg, (const void*)x->saved, sizeof(Seg));
+}
+static const char* kConvKinds[] = {"fwd4", "fwd4q1", "r2", "split", "prod", "merge", "r2", "inv4", "inv4q1"};
+template <class Seg>
+static void addConvolve(const int* tab, int L, int P, bool perStage)
+{
+    Seg* seg = new Seg();
+    seg->init(tab);
+    seg->clear();
+    const int ns = tab[0];
+    // es holds the SPANG + 1 starts of the slots, then come the stages of the entries (convolve_code.hh)
+    const int slots = int(seg->estg - seg->es) - 1;
+    const int nent = seg->es[slots];
+    for (int f = 0; f < Seg::M + 1 + 64; f++) {
+        for (int g = 0; g < int(sizeof(seg->fre) / sizeof(seg->fre[0])); g++) { seg->fre[g][f] = rnd(); seg->fim[g][f] = rnd(); }
+        for (int g = 0; g < int(sizeof(seg->are) / sizeof(seg->are[0])); g++) { seg->are[g][f] = rnd(); seg->aim[g][f] = rnd(); }
+    }
+    std::vector<long> stageUnits(ns, 0);
+    for (int e = 0; e < nent; e++) stageUnits[seg->estg[e]] += long(seg->eb1[e] - seg->eb0[e]) * long(seg->ek1[e] - seg->ek0[e]);
+    for (int s = 0; s < ns; s++) {
+        const int  k   = seg->skind[s];
+        const long exp = (k == 2 || k == 6) ? L / 2 : (k == 3 || k == 5) ? L / 2 + 1 : (k == 4) ? L + 1 : L / 4;
+        if (stageUnits[s] != exp) { std::fprintf(stderr, "convolve L %d : stage %d of kind %d has %ld units, %ld expected\n", L, s, k, stageUnits[s], exp); std::exit(2); }
+    }
+    Seg* saved = new Seg(*seg);
+    // the kinds : the products split into the first one (cmul, the part P - 1) and the others (cmac)
+    struct Key { std::string name; std::vector<int> stages; };
+    std::vector<Key> keys;
+    auto push = [&](const std::string& name, int s) {
+        for (auto& k : keys) if (k.name == name) { k.stages.push_back(s); return; }
+        keys.push_back(Key{name, {s}});
+    };
+    for (int s = 0; s < ns; s++) {
+        const int k = seg->skind[s];
+        std::string name = kConvKinds[k];
+        if (k == 4) name = (seg->spart[s] == P - 1) ? "cmul" : "cmac";
+        if (perStage) name += "@" + std::to_string(s);
+        push(name, s);
+    }
+    for (auto& key : keys) {
+        ConvCtx<Seg>* x = new ConvCtx<Seg>();
+        x->seg = seg; x->saved = saved;
+        std::memset(x->nums, 0, sizeof(x->nums));
+        x->data.resize(2 * P * (L + 1 + 64) + 64);
+        for (auto& v : x->data) v = rnd() * 1e100;
+        long units = 0;
+        for (int e = 0; e < nent; e++)
+            if (std::find(key.stages.begin(), key.stages.end(), seg->estg[e]) != key.stages.end()) { x->ents.push_back(e); units += long(seg->eb1[e] - seg->eb0[e]) * long(seg->ek1[e] - seg->ek0[e]); }
+        std::string kind = key.name.substr(0, key.name.find('@'));
+        tasks.push_back(Task{"convolve", kind, L, perStage ? key.stages[0] : -1, perStage ? seg->sq[key.stages[0]] : 0, units, {}, convPass<Seg>, convRestore<Seg>, x});
+    }
+}
+"""
+
+HARNESS_MAIN = r"""
+int main(int argc, char** argv)
+{
+    const double min_ns   = std::atof(argv[1]) * 1e6;
+    const bool   perStage = argc > 2 && std::string(argv[2]) == "stages";
+    REGISTER
+    for (auto& task : tasks) {
+        const double ns = measure(task, min_ns);
+        std::printf("%s\t%d\t%s\t%d\t%d\t%ld\t%.6f\n", task.cons.c_str(), task.size, task.kind.c_str(), task.stage, task.q,
+                    task.units, ns);
+    }
+    return 0;
+}
+"""
+
+
+def run(cmd, env=None, cwd=None):
+    r = subprocess.run(cmd, env=env, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    if r.returncode != 0:
+        sys.stderr.write(r.stderr)
+        raise SystemExit(f"failed ({r.returncode}) : {' '.join(cmd)}")
+    if r.stderr.strip():
+        sys.stderr.write(r.stderr)
+    return r.stdout
+
+
+def conv_partition(sizes, alpha=0.5, head=128):
+    """A partition holding one segment of each size, in increasing order : each segment has the
+    parts that give the next one its margin, the last one a single part."""
+    parts, o = [], head
+    for i, L in enumerate(sizes):
+        if i + 1 < len(sizes):
+            nxt = sizes[i + 1]
+            need = int(alpha * nxt + nxt - 1)  # o + L P - nxt + 1 >= alpha nxt
+            P = max(1, -(-(need - o) // L))
+        else:
+            P = 1
+        parts.append((L, P))
+        o += L * P
+    return parts, o
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--faust", required=True)
+    ap.add_argument("--lib", help="FAUST_LIB_PATH (default : the libraries of the faust tree)")
+    ap.add_argument("--arch", help="the architecture directory (default : the one of the faust tree)")
+    ap.add_argument("--cxx", default="c++")
+    ap.add_argument("--cxxflags", default=CONTRACT)
+    ap.add_argument("--spectral-sizes", default="32,64,128,256,512,1024,2048,4096", help="M = N/2")
+    ap.add_argument("--convolve-sizes", default="64,128,256,512,1024,2048,4096,8192,16384", help="L")
+    ap.add_argument("--min-ms", type=float, default=10.0)
+    ap.add_argument("--trials", type=int, default=7)
+    ap.add_argument("--stages", action="store_true", help="one line per stage instead of per kind")
+    ap.add_argument("--work", required=True, help="a directory for the programs and the harness")
+    ap.add_argument("--json", help="write the measures there")
+    args = ap.parse_args()
+
+    faust = Path(args.faust).resolve()
+    tree = faust.parent.parent.parent
+    lib = args.lib or str(tree / "libraries")
+    arch = args.arch or str(tree / "architecture")
+    work = Path(args.work)
+    work.mkdir(parents=True, exist_ok=True)
+    env = dict(os.environ, FAUST_LIB_PATH=lib)
+    env.pop("FAUST_CONV_PARTITION", None)
+    version = run([str(faust), "--version"], env=env)
+    commit = next((l for l in version.splitlines() if l.startswith("Source commit")), "Source commit: ?")
+    cxxv = run([args.cxx, "--version"]).splitlines()[0]
+
+    includes, registers = [], []
+    for M in [int(x) for x in args.spectral_sizes.split(",") if x]:
+        N = 2 * M
+        dsp = work / f"spec{M}.dsp"
+        dsp.write_text(f'import("stdfaust.lib");\nprocess = spectral({N}, 1, {N // 4}, si.bus({N + 2}));\n')
+        cpp = work / f"spec{M}.cpp"
+        run([str(faust), "-lang", "ocpp", "-double", str(dsp), "-o", str(cpp), "-cn", f"spec{M}"], env=env)
+        includes.append(cpp.name)
+        registers.append(f"{{ static spec{M} d; d.fSpec0.init(spec{M}::fSpec0Table()); "
+                         f"addSpectral(d.fSpec0, spec{M}::fSpec0Table(), {M}, perStage); }}")
+    csizes = [int(x) for x in args.convolve_sizes.split(",") if x]
+    if csizes:
+        parts, m = conv_partition(csizes)
+        dsp = work / "conv.dsp"
+        dsp.write_text(f'process = convolve("a", 1, {m});\n')
+        cpp = work / "conv.cpp"
+        penv = dict(env, FAUST_CONV_PARTITION=",".join(f"{L}:{P}" for L, P in parts))
+        run([str(faust), "-lang", "ocpp", "-double", str(dsp), "-o", str(cpp), "-cn", "convdsp"], env=penv)
+        text = cpp.read_text()
+        segs = re.findall(r"typedef FaustConvSegment<T, (\d+), (\d+), (\d+), \d+, \d+, GR, \d+, LMAX, NR> S(\d+);", text)
+        if [(int(a), int(b)) for a, b, _, _ in segs] != parts:
+            raise SystemExit(f"the emitted partition {segs} is not the forced one {parts}")
+        name = re.search(r"struct (FaustConvolveM\d+) \{", text).group(1)
+        includes.append(cpp.name)
+        registers.append(" ".join(f"addConvolve<convdsp::{name}::S{i}>(convdsp::{name}::table{i}(), {L}, {P}, perStage);" for L, P, _, i in segs))
+
+    # one harness per program (two emitted programs do not compile in one translation unit) ; the
+    # trials run the harnesses in turn, so that every kind is measured once per trial
+    flags = args.cxxflags.split() + ["-std=c++17", "-DFAUSTFLOAT=double", "-include", str(HERE / "ftz.h"), "-I" + arch, "-I" + str(work)]
+    exes = []
+    for inc, reg in zip(includes, registers):
+        stem = Path(inc).stem
+        h = work / f"harness-{stem}.cpp"
+        h.write_text(HARNESS_HEAD.replace("PROGRAM", inc) + HARNESS_MAIN.replace("REGISTER", reg))
+        exe = work / f"harness-{stem}"
+        run([args.cxx] + flags + [str(h), "-o", str(exe)])
+        exes.append(exe)
+    samples = {}
+    for t in range(args.trials):
+        for exe in exes:
+            out = run([str(exe), str(args.min_ms)] + (["stages"] if args.stages else []))
+            for line in out.strip().splitlines():
+                cons, size, kind, stage, q, units, ns = line.split("\t")
+                key = (cons, int(size), kind, int(stage), int(q), int(units))
+                samples.setdefault(key, []).append(float(ns))
+    rows = []
+    for (cons, size, kind, stage, q, units), v in samples.items():
+        rows.append(dict(cons=cons, size=size, kind=kind, stage=stage, q=q, units=units,
+                         ns=min(v), spread=statistics.median(v) / min(v)))
+    ref = [r for r in rows if r["cons"] == "spectral" and r["kind"] == "fwd4" and r["size"] == 1024]
+    unit = (sum(r["ns"] * r["units"] for r in ref) / sum(r["units"] for r in ref)) / 34 if ref else None
+    print(f"# {faust}\n# {commit}\n# {cxxv} ; {args.cxxflags}\n# min {args.min_ms} ms per measure, {args.trials} trials")
+    if unit:
+        print(f"# the unit : 1/34 of a butterfly fwd4 of spectral at 1024 = {unit * 1000:.2f} ps")
+    print("construction\tsize\tkind\tstage\tQ\tunits per frame\tns per unit\tweight\tspread")
+    for r in rows:
+        w = f"{r['ns'] / unit:.1f}" if unit else "-"
+        print(f"{r['cons']}\t{r['size']}\t{r['kind']}\t{r['stage']}\t{r['q']}\t{r['units']}\t{r['ns']:.4f}\t{w}\t{r['spread']:.3f}")
+    if args.json:
+        Path(args.json).write_text(json.dumps(dict(faust=str(faust), commit=commit, cxx=cxxv, cxxflags=args.cxxflags,
+                                                   min_ms=args.min_ms, trials=args.trials, unit_ns=unit, rows=rows), indent=1))
+
+
+if __name__ == "__main__":
+    main()

@@ -20,12 +20,16 @@
  ************************************************************************/
 
 #include "convolve_schedule.hh"
+#include "exception.hh"
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <map>
 #include <set>
 #include <stdexcept>
+#include <string>
 #include <tuple>
 
 namespace {
@@ -565,10 +569,62 @@ std::vector<std::tuple<int, int, int, int>> rectangles(const std::vector<int>& u
 
 }  // namespace
 
+const char* convolveForcedPartition()
+{
+    const char* s = std::getenv("FAUST_CONV_PARTITION");
+    return (s && *s) ? s : nullptr;
+}
+
+// The partition given by FAUST_CONV_PARTITION, "L:P,L:P,..." in the order of the offsets, for the
+// measure only : each size a power of 2 from 64 to 65536, each margin at least alpha L, the parts
+// covering the m - h coefficients after the head, and the last part needed.
+static std::vector<std::pair<int, int>> forcedPartition(const std::string& spec, int m, double alpha, int h)
+{
+    auto fail = [&](const std::string& why) {
+        throw faustexception("ERROR : FAUST_CONV_PARTITION=\"" + spec + "\" for " + std::to_string(m) +
+                             " coefficients : " + why + "\n");
+    };
+    std::vector<std::pair<int, int>> res;
+    long                             o = h;
+    std::size_t                      i = 0;
+    while (i <= spec.size()) {
+        std::size_t e = spec.find(',', i);
+        if (e == std::string::npos) {
+            e = spec.size();
+        }
+        const std::string item = spec.substr(i, e - i);
+        int               L = 0, P = 0;
+        char              rest = 0;
+        if (std::sscanf(item.c_str(), "%d:%d%c", &L, &P, &rest) != 2) {
+            fail("'" + item + "' is not L:P");
+        }
+        if (L < 64 || L > 65536 || (L & (L - 1)) != 0 || P < 1) {
+            fail("'" + item + "' : L a power of 2 from 64 to 65536, P at least 1");
+        }
+        if (double(o - L + 1) < alpha * L) {
+            fail("the segment of size " + std::to_string(L) + " at " + std::to_string(o) +
+                 " has a margin below alpha L");
+        }
+        res.push_back(std::make_pair(L, P));
+        o += long(L) * P;
+        i = e + 1;
+    }
+    if (o < m) {
+        fail("the parts do not cover the coefficients");
+    }
+    if (o - res.back().first >= m) {
+        fail("the last part is not needed");
+    }
+    return res;
+}
+
 std::vector<std::pair<int, int>> convolvePartition(int m, double alpha, int h)
 {
     if (m <= h) {
         return {};
+    }
+    if (const char* forced = convolveForcedPartition()) {
+        return forcedPartition(forced, m, alpha, h);
     }
     Partitioner pt;
     pt.m     = m;

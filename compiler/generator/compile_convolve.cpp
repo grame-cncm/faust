@@ -99,6 +99,9 @@ string ScalarCompiler::generateConvolveKind(int m)
     for (const ConvolveSegment& sg : sch.segs) {
         code << " (L " << sg.L << ", P " << sg.P << ", at " << sg.o << ")";
     }
+    if (const char* forced = convolveForcedPartition()) {
+        code << "\n// the partition is forced by FAUST_CONV_PARTITION=\"" << forced << "\", for the measure only";
+    }
     code << "\nstruct " << name << " {\n";
     code << "\ttypedef " << ifloat() << " T;\n";
     code << "\tstatic const int HH = " << sch.head << ", GR = " << sch.grain << ", LMAX = " << sch.lmax
