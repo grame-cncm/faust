@@ -1232,13 +1232,22 @@ expected:
       installed : `archs/controlTools.h` includes
       `faust/dsp/fixed-point.h` only under `HAS_FX`, which no rule of the
       harness defines ;
-    - faust crashes (signal 11) on thirteen programs in
+    - faust crashed (signal 11) on thirteen programs in
       `cpp1/double/mem1fpgamemth0` (`comb_delay1`, `comb_delay2`,
       `grain3`, `long_convolution`, `modulations`, `osc`, `osci`,
       `priority`, `table`, `table2`, `tester`, `tester2`,
       `thru_zero_flanger` ; 98 responses) and on `table` in
       `cpp1/double/mem1fpgamemth2` (110), after writing the same part of
-      the code ; not investigated ;
+      the code. Fixed since 2026-12-22 : under `-mem1` and `-mem2`, an
+      array moved in `iZone`/`fZone` leaves a `NullDeclareVarInst`, which
+      has no address, and the filter of the subcontainers' `fSampleRate`
+      in `mergeSubContainers` (`1eb2fede2`) read the name of every
+      declaration. With the fix, the two legs give 111 responses, the
+      other legs of `cpp-core`, `ocpp`, `ocpp-float`, `cpp1` to `cpp4`,
+      `c1` and `c2` the same failing programs as above, and no program of
+      `dsp/` crashes faust under `-it -mem1` or `-mem2` and
+      `-fpga-mem-th 0`. Only `cpp` and `c` accept these options, so the
+      other families were not run again ;
     - `sound` in `cpp2/double/ecmem0`, `cpp2/double/osecmem` and
       `cpp3/double/vececmem0`, as above ;
     - the controls legs : `int_bool_left`, `mixer` and `panpot` in the

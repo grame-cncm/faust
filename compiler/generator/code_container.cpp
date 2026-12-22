@@ -592,10 +592,11 @@ void CodeContainer::mergeSubContainers()
 
     for (const auto& it : fSubContainers) {
         // A subcontainer that reads ma.SR declares its own 'fSampleRate': the main struct
-        // already has one, which the merged code reads, so the copy is dropped
+        // already has one, which the merged code reads, so the copy is dropped. An array moved
+        // in iZone/fZone (-mem1/-mem2) leaves a NullDeclareVarInst, which has no address
         it->fDeclarationInstructions->fCode.remove_if([](StatementInst* inst) {
             DeclareVarInst* dec = dynamic_cast<DeclareVarInst*>(inst);
-            return dec && dec->fAddress->getName() == "fSampleRate";
+            return dec && dec->fAddress && dec->fAddress->getName() == "fSampleRate";
         });
         // Merge the subcontainer in the main one
         fExtGlobalDeclarationInstructions->merge(it->fExtGlobalDeclarationInstructions);
