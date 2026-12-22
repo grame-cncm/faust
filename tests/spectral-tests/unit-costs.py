@@ -19,6 +19,14 @@ size and kind, the cost of a unit in ns, its weight in units of 1/34 of a butter
 fwd4 of span 256 of the spectral kernel at the size 1024 (34 = that butterfly ; the row "ref"),
 and the spread (the median over the smallest) ; with --stages, one line per stage.
 
+With --loops, the loops of the bins of P : for each process, the program spectral(2M, 4, M/2, P)
+for each size of --loop-sizes ; the harness calls the methods of its loops (fSpec0Loop*) over all
+their slots, on the frame 0, the inputs drawn in [-1, 1] ; the unit is a place of the loop. The
+processes : synthetic ones that differ by the number of operations of one class (poly, div, sqrt,
+max, sin, exp), and those of spectral-processes.py. The report gives, per process, the counts of
+the compiler (the comment before each loop) and those of the operations in the emitted body, by
+class, for the fit of unit-table.py --loops.
+
 The C++ compiler and its options : --cxx and --cxxflags, the execution contract by default.
 """
 
@@ -34,6 +42,35 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 # the execution contract ; the harness is also compiled with -include ftz.h (flush-to-zero, next to this script)
 CONTRACT = "-O3 -march=native -fno-fast-math -ffp-contract=fast -fno-math-errno -fno-trapping-math"
+
+def _chain(step, k, init="re"):
+    g = init
+    for i in range(k):
+        g = step(g, i)
+    return g
+
+
+# the synthetic processes of the loops : the body of \(re, im).(...), a family over the M + 1 bins
+LOOPS = {"scale": "(re * 0.5, im * 0.25)"}
+for _k in [1, 2, 4, 8, 16]:
+    LOOPS[f"poly{_k}"] = "(re * g, im * g) with { g = %s; }" % _chain(lambda g, i: f"({g} * im + {0.5 + i * 0.125})", _k)
+for _k in [1, 2, 4]:
+    LOOPS[f"div{_k}"] = "(re * g, im * g) with { g = %s; }" % _chain(lambda g, i: f"(1 / ({g} * {g} + {1.5 + i * 0.25}))", _k)
+    LOOPS[f"sqrt{_k}"] = "(re * g, im * g) with { g = %s; }" % _chain(lambda g, i: f"sqrt({g} * {g} + {1.5 + i * 0.25})", _k)
+    LOOPS[f"max{_k}"] = "(re * g, im * g) with { g = %s; }" % _chain(lambda g, i: f"max({g} * im, {0.25 + i * 0.125})", _k)
+    LOOPS[f"sin{_k}"] = "(re * g, im * g) with { g = %s; }" % _chain(lambda g, i: f"sin({g} + {0.5 + i * 0.25})", _k)
+for _k in [1, 2]:
+    LOOPS[f"exp{_k}"] = "(re * g, im * g) with { g = %s; }" % _chain(lambda g, i: f"exp(0 - {g} * {g})", _k)
+LOOPS["atan2"] = "(atan2(im, re), sqrt(re * re + im * im))"
+
+# the classes of the operations of a body : the regular expressions that count them
+OP_CLASSES = [
+    ("arith", r" [-+*] |\(-|faustpower<|[<>]=? |== |!= | \? "),
+    ("minmax", r"faustmaxk?\(|faustmink?\(|fabs\("),
+    ("div", r" / |fmod\(|remainder\("),
+    ("sqrt", r"sqrt\("),
+    ("libm", r"(?<![a-z_])(sin|cos|tan|exp|log|log10|atan2|atan|asin|acos|pow|sinh|cosh|tanh)\("),
+]
 
 SPEC_KINDS = ["fwd4", "fwd4q1", "r2", "split", "merge", "inv4", "inv4q1"]
 CONV_KINDS = ["fwd4", "fwd4q1", "r2", "split", "prod", "merge", "r2", "inv4", "inv4q1"]
@@ -182,6 +219,19 @@ static void convRestore(void* c)
     ConvCtx<Seg>* x = (ConvCtx<Seg>*)c;
     std::memcpy((void*)x->seg, (const void*)x->saved, sizeof(Seg));
 }
+// ---- the loops of the bins of P
+static void fillLoop(double* a, int n)
+{
+    unsigned r = 987654321u;
+    for (int i = 0; i < n; i++) { r = r * 1664525u + 1013904223u; a[i] = double(r >> 8) / 8388608.0 - 1.0; }
+}
+static long placesOf(const int* t)
+{
+    long n = 0;
+    for (int e = 0; e < t[1 + t[0]]; e++) n += t[t[0] + 3 + 2 * e] - t[t[0] + 2 + 2 * e];
+    return n;
+}
+
 static const char* kConvKinds[] = {"fwd4", "fwd4q1", "r2", "split", "prod", "merge", "r2", "inv4", "inv4q1"};
 template <class Seg>
 static void addConvolve(const int* tab, int L, int P, bool perStage)
@@ -288,6 +338,8 @@ def main():
     ap.add_argument("--min-ms", type=float, default=10.0)
     ap.add_argument("--trials", type=int, default=7)
     ap.add_argument("--stages", action="store_true", help="one line per stage instead of per kind")
+    ap.add_argument("--loops", help="the processes of the loops of P, a comma list or all (default : none)")
+    ap.add_argument("--loop-sizes", default="1024", help="M = N/2 of the programs of the loops")
     ap.add_argument("--work", required=True, help="a directory for the programs and the harness")
     ap.add_argument("--json", help="write the measures there")
     args = ap.parse_args()
@@ -334,6 +386,48 @@ def main():
         registers.append(" ".join(f"addConvolve<convdsp::{name}::S{i}>(convdsp::{name}::table{i}(), {L}, {P}, perStage);"
                                   for L, P, _, i in segs if int(L) in csizes))
 
+    loopInfo = {}
+    if args.loops:
+        procs = dict(LOOPS)
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("spectral_processes", HERE / "spectral-processes.py")
+        sp = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(sp)
+        names = list(procs) + [n for n in sp.PROCESSES if n != "identity"] if args.loops == "all" else args.loops.split(",")
+        for M in [int(x) for x in args.loop_sizes.split(",") if x]:
+            N = 2 * M
+            for name in names:
+                if name in procs:
+                    body, nin, cs = f"par(k, M + 1, \\(re, im).({procs[name]}))", 1, {}
+                else:
+                    body, nin = sp.PROCESSES[name][0], sp.PROCESSES[name][1]
+                    cs = sp.constants(N, 4)
+                ident = re.sub(r"[^a-z0-9]", "_", name) + f"_{M}"
+                text = 'import("stdfaust.lib");\n' + f"N = {N};\nM = N / 2;\n"
+                text += "".join(f"{k} = {v!r};\n" for k, v in cs.items())
+                text += f"P = {body};\nprocess = spectral(N, 4, N / 4, P);\n"
+                dsp = work / f"loop_{ident}.dsp"
+                dsp.write_text(text)
+                cpp = work / f"loop_{ident}.cpp"
+                run([str(faust), "-lang", "ocpp", "-double", str(dsp), "-o", str(cpp), "-cn", f"loop_{ident}"], env=env)
+                code = cpp.read_text()
+                loops = re.findall(r"void (fSpec0Loop\d+)\(int slot, int iSpecI, int iSpecO\)", code)
+                if not loops:
+                    raise SystemExit(f"{dsp} : no loop of the bins")
+                comp = [tuple(int(x) for x in m) for m in re.findall(r"// a place : (\d+) nodes of its own, and (\d+) divisions", code)]
+                bodies = re.findall(r"for \(int c = lo; c < hi; c\+\+\) \{(.*)\}", code)
+                ops = {c: sum(len(re.findall(rx, b)) for b in bodies) for c, rx in OP_CLASSES}
+                ins = sorted(set(re.findall(r"double \t(fSpecIn\d+[RI])\[\d+\];", code)))
+                cls = f"loop_{ident}"
+                calls = " ".join(f"d->{l}(s, 0, 0);" for l in loops)
+                fills = " ".join(f"fillLoop(d.{a}, int(sizeof(d.{a}) / sizeof(double)));" for a in ins)
+                includes.append(cpp.name)
+                registers.append(f"{{ static {cls} d; d.init(48000); {fills} "
+                                 f"tasks.push_back(Task{{\"loop\", \"{name}\", {M}, -1, 0, placesOf({cls}::fSpec0Places()), {{}}, "
+                                 f"[](void* c) {{ {cls}* d = ({cls}*)c; const int* t = {cls}::fSpec0Places(); for (int s = 0; s < t[0]; s++) {{ {calls} }} }}, "
+                                 f"[](void*) {{}}, &d}}); }}")
+                loopInfo[(name, M)] = dict(nodes=sum(a for a, _ in comp), calls=sum(b for _, b in comp), loops=len(loops), **ops)
+
     # one harness per program (two emitted programs do not compile in one translation unit) ; the
     # trials run the harnesses in turn, so that every kind is measured once per trial
     flags = args.cxxflags.split() + ["-std=c++17", "-DFAUSTFLOAT=double", "-include", str(HERE / "ftz.h"), "-I" + arch, "-I" + str(work)]
@@ -357,6 +451,8 @@ def main():
     for (cons, size, kind, stage, q, units), v in samples.items():
         rows.append(dict(cons=cons, size=size, kind=kind, stage=stage, q=q, units=units,
                          ns=min(v), spread=statistics.median(v) / min(v)))
+        if cons == "loop":
+            rows[-1].update(loopInfo[(kind, size)])
     ref = [r for r in rows if r["cons"] == "spectral" and r["size"] == 1024 and r["q"] == 256 and r["stage"] != -1
            and r["kind"] in ("ref", "fwd4")]
     unit = ref[0]["ns"] / 34 if len(ref) == 1 else None
@@ -365,8 +461,18 @@ def main():
         print(f"# the unit : 1/34 of a butterfly of the stage fwd4 of span 256 of spectral at 1024 = {unit * 1000:.2f} ps")
     print("construction\tsize\tkind\tstage\tQ\tunits per frame\tns per unit\tweight\tspread")
     for r in rows:
+        if r["cons"] == "loop":
+            continue
         w = f"{r['ns'] / unit:.1f}" if unit else "-"
         print(f"{r['cons']}\t{r['size']}\t{r['kind']}\t{r['stage']}\t{r['q']}\t{r['units']}\t{r['ns']:.4f}\t{w}\t{r['spread']:.3f}")
+    lrows = [r for r in rows if r["cons"] == "loop"]
+    if lrows:
+        cl = [c for c, _ in OP_CLASSES]
+        print("\nprocess\tM\tplaces\tloops\tcompiler nodes\tcompiler calls\t" + "\t".join(cl) + "\tns per place\tweight\tspread")
+        for r in lrows:
+            w = f"{r['ns'] / unit:.1f}" if unit else "-"
+            print(f"{r['kind']}\t{r['size']}\t{r['units']}\t{r['loops']}\t{r['nodes']}\t{r['calls']}\t" + "\t".join(str(r[c]) for c in cl)
+                  + f"\t{r['ns']:.4f}\t{w}\t{r['spread']:.3f}")
     if args.json:
         Path(args.json).write_text(json.dumps(dict(faust=str(faust), commit=commit, cxx=cxxv, cxxflags=args.cxxflags + " -include ftz.h",
                                                    min_ms=args.min_ms, trials=args.trials, unit_ns=unit, rows=rows), indent=1))

@@ -1735,12 +1735,17 @@ void ScalarCompiler::emitSpecLoop(Tree out, const std::string& base, const std::
     }
     // the weight of a place for the schedule : its reads and writes, and its operations, a division
     // or a call of the libm as several
-    int weight = 4;
+    int nodes = 0, calls = 0;
     for (Tree t : sl.plan.priv) {
         int  op;
         Tree x, y;
-        weight += ((isSigBinOp(t, &op, x, y) && (op == kDiv || op == kRem)) || getUserData(t)) ? 8 : 2;
+        if ((isSigBinOp(t, &op, x, y) && (op == kDiv || op == kRem)) || getUserData(t)) {
+            calls++;
+        } else {
+            nodes++;
+        }
     }
+    const int weight = 4 + 2 * nodes + 8 * calls;
     fSpecHelpers[clk].loopWeight += weight;
     // the states : arrays of N/2 + 1 cells, the cell c the bin at the place c
     std::ostringstream shifts;
@@ -1765,6 +1770,7 @@ void ScalarCompiler::emitSpecLoop(Tree out, const std::string& base, const std::
     const std::string  fn = subst("$0Loop$1", helper, T(sl.id));
     const std::string  on = subst("i$0Loop$1On", helper, T(sl.id));
     std::ostringstream f;
+    f << "// a place : " << nodes << " nodes of its own, and " << calls << " divisions, remainders or calls\n";
     f << "void " << fn << "(int slot, int iSpecI, int iSpecO) {\n";
     f << "\tconst int* t = " << helper << "Places();\n";
     std::set<std::string> frames;
