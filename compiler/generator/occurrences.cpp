@@ -64,7 +64,6 @@ Occurrences::Occurrences(int v, int r, Tree xc) : fXVariability(xVariability(v, 
     fOutDelayOcc   = false;
     fMinDelay      = 0;
     fMaxDelay      = 0;
-    fCountDelay    = 0;  // number of times this sig occurs delay
     fExecCondition = xc;
 }
 
@@ -81,7 +80,11 @@ Occurrences* Occurrences::incOccurrences(int v, int r, int d, Tree xc)
     if (d > fMaxDelay) {
         // cerr << "Max delay : " << fMaxDelay << " <- " << d << endl;
         fMaxDelay = d;
-        fCountDelay++;
+    }
+    if (d > 0) {
+        // counted whatever the order of the reads : a factored FIR, 0.8 * (x@1 + x@9) + ...,
+        // reads its taps in the order of its coefficients
+        fDelays.insert(d);
     }
 
     // check if used in different execution conditions
@@ -109,7 +112,7 @@ int Occurrences::getMaxDelay() const
 
 int Occurrences::getDelayCount() const
 {
-    return fCountDelay;
+    return int(fDelays.size());
 }
 
 Tree Occurrences::getExecCondition() const

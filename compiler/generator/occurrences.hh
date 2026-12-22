@@ -23,6 +23,7 @@
 #define __OCCURRENCES__
 
 #include <map>
+#include <set>
 
 #include "garbageable.hh"
 #include "tlib.hh"
@@ -34,7 +35,7 @@ class Occurrences : public virtual Garbageable {
     bool      fOutDelayOcc;     ///< True when exp has at least one occ. outside a delay
     int       fMinDelay;        ///< Minimal fix delay usage
     int       fMaxDelay;        ///< Maximal fix delay usage
-    int       fCountDelay;      ///< number of times this sig occurs delay
+    std::set<int> fDelays;      ///< The distinct delays, not null, at which exp is read
     Tree      fExecCondition;   ///< When this expression must be computed
 
    public:
