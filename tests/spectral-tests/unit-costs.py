@@ -413,7 +413,11 @@ def main():
                 code = cpp.read_text()
                 loops = re.findall(r"void (fSpec0Loop\d+)\(int slot, int iSpecI, int iSpecO\)", code)
                 if not loops:
-                    raise SystemExit(f"{dsp} : no loop of the bins")
+                    if name in procs:
+                        raise SystemExit(f"{dsp} : no loop of the bins")
+                    # a process of spectral-processes.py whose bins are not one family (brickwall)
+                    sys.stderr.write(f"{name} : no loop of the bins at M = {M}, left out\n")
+                    continue
                 comp = [tuple(int(x) for x in m) for m in re.findall(r"// a place : (\d+) nodes of its own, and (\d+) divisions", code)]
                 bodies = re.findall(r"for \(int c = lo; c < hi; c\+\+\) \{(.*)\}", code)
                 ops = {c: sum(len(re.findall(rx, b)) for b in bodies) for c, rx in OP_CLASSES}
