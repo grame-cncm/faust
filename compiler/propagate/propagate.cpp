@@ -127,6 +127,103 @@ class PropagateMemo {
 
 static PropagateMemo gPropagateMemo;
 
+// The slots a box refers to without binding them, and the environments reduced to them.
+//
+// Why: the result of propagate() depends on the environment only through the slots that occur
+// free in the box, but every abstraction propagates its body in a new environment. With the
+// whole environment in the key, no box of the body is ever found in the memo, not even one
+// that refers to no slot: a program where a box occurs in the bodies of nested abstractions
+// (ba.selectn in the index of ba.selectn) was propagated in exponential time.
+//
+// How: propagate() first reduces its environment to the free slots of its box. A free slot
+// that the environment does not bind is left out, so that realPropagate() still finds it
+// unbound. The reduced environment lists the slots in the order of the set, whatever the order
+// of the environment it comes from: equal bindings give the same tree. Both tables are filled
+// only below an abstraction, a program without any pays nothing.
+class FreeSlots {
+    struct PairHash {
+        size_t operator()(const std::pair<Tree, Tree>& p) const
+        {
+            size_t seed = 0;
+            PropagateMemoKeyHash::combine(seed, std::hash<Tree>{}(p.first));
+            PropagateMemoKeyHash::combine(seed, std::hash<Tree>{}(p.second));
+            return seed;
+        }
+    };
+    using SlotsMap = std::unordered_map<Tree, Tree>;
+    using EnvMap   = std::unordered_map<std::pair<Tree, Tree>, Tree, PairHash>;
+
+    SlotsMap fSlots;    // box -> set of its free slots
+    EnvMap   fReduced;  // (environment, set of slots) -> reduced environment
+
+    // Every branch is visited, not only those realPropagate() goes through: a slot too many
+    // only costs a hit, a slot forgotten would be read as an unbound one.
+    Tree slots(Tree box)
+    {
+        Tree slot, body;
+
+        if (isBoxSlot(box)) {
+            return singleton(box);
+        }
+        // a waveform holds numbers only, possibly very many
+        if (box->arity() == 0 || isBoxWaveform(box)) {
+            return gGlobal->nil;
+        }
+        auto it = fSlots.find(box);
+        if (it != fSlots.end()) {
+            return it->second;
+        }
+        Tree res = gGlobal->nil;
+        if (isBoxSymbolic(box, slot, body)) {
+            res = remElement(slot, slots(body));
+        } else {
+            for (Tree b : box->branches()) {
+                Tree s = slots(b);
+                if (s != res) {
+                    res = setUnion(res, s);
+                }
+            }
+        }
+        fSlots.emplace(box, res);
+        return res;
+    }
+
+   public:
+    Tree reduce(Tree slotenv, Tree box)
+    {
+        if (isNil(slotenv)) {
+            return slotenv;
+        }
+        Tree free = slots(box);
+        if (isNil(free)) {
+            return free;
+        }
+        std::pair<Tree, Tree> key(slotenv, free);
+        auto                  it = fReduced.find(key);
+        if (it != fReduced.end()) {
+            return it->second;
+        }
+        Tree res = gGlobal->nil;
+        Tree sig;
+        for (Tree l = free; isList(l); l = tl(l)) {
+            if (searchEnv(hd(l), sig, slotenv)) {
+                res = pushEnv(hd(l), sig, res);
+            }
+        }
+        fReduced.emplace(key, res);
+        return res;
+    }
+
+    void clear()
+    {
+        // as PropagateMemo::clear(), releases the buckets too
+        SlotsMap().swap(fSlots);
+        EnvMap().swap(fReduced);
+    }
+};
+
+static FreeSlots gFreeSlots;
+
 // The memo lives as long as one compilation : its entries point to the trees of the
 // compilation, deleted with it (global::destroy, libfaust compiles again in the same
 // process). It is cleared when a compilation starts and when it ends (global::init,
@@ -136,6 +233,7 @@ static PropagateMemo gPropagateMemo;
 void clearPropagateMemo()
 {
     gPropagateMemo.clear();
+    gFreeSlots.clear();
 }
 
 // Why: -time showed the whole propagation phase, but not whether time was spent in useful
@@ -809,7 +907,7 @@ static siglist realPropagate(Tree slotenv, Tree path, Tree box, const siglist& l
 /**
  * Propagate a list of signals into a block diagram. Do memoization.
  *
- * @param slotenv environment associating slots and signals
+ * @param slotenv environment associating slots and signals, first reduced to the free slots of box
  * @param path user interface group path
  * @param box the block diagram
  * @param lsig the list of input signals to propagate
@@ -828,6 +926,9 @@ siglist propagate(Tree slotenv, Tree path, Tree box, const siglist& lsig)
         gPropagateProfile[profileKind].calls++;
         gPropagateProfile[profileKind].inputSignals += lsig.size();
     }
+
+    // The environment of the key and of the propagation holds the free slots of the box only
+    slotenv = gFreeSlots.reduce(slotenv, box);
 
     PropagateMemoKey key{slotenv, path, box, lsig};
     siglist          result;
