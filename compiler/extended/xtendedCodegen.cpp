@@ -326,6 +326,27 @@ void xtendedCodegen::printMinMaxHelpers(std::ostream& out, bool byRef)
         out << "\tif (j < N) { for (int r = 0; r < 8 * H; r++) { a[r] += c[j] * x[j + r]; } }\n";
         out << "\tfor (int r = 0; r < 8 * H; r++) { y[r] = a[r] + b[r]; }\n";
         out << "#endif\n}\n";
+        out << "/* One output of the same FIR, c[0] * x[0] + c[1] * x[1] + ..., in sixteen partial sums. */\n";
+        out << "template <int N>\n";
+        out << "static inline " << t << " faustfirrow(const " << t << "* c, const " << t << "* x)\n{\n";
+        out << "\tint j = 0;\n";
+        out << "#if defined(__GNUC__) || defined(__clang__)\n";
+        out << "\ttypedef " << t << " V __attribute__((vector_size(8 * sizeof(" << t << ")), aligned(sizeof(" << t
+            << ")), may_alias));\n";
+        out << "\tV a = {}, b = {};\n";
+        out << "\tfor (; j + 15 < N; j += 16) {\n";
+        out << "\t\ta += *(const V*)(c + j) * *(const V*)(x + j);\n";
+        out << "\t\tb += *(const V*)(c + j + 8) * *(const V*)(x + j + 8);\n";
+        out << "\t}\n";
+        out << "\tif (j + 7 < N) { a += *(const V*)(c + j) * *(const V*)(x + j); j += 8; }\n";
+        out << "\tconst V s = a + b;\n";
+        out << "#else\n";
+        out << "\t" << t << " s[8] = {};\n";
+        out << "\tfor (; j + 7 < N; j += 8) { for (int r = 0; r < 8; r++) { s[r] += c[j + r] * x[j + r]; } }\n";
+        out << "#endif\n";
+        out << "\t" << t << " t = 0;\n";
+        out << "\tfor (; j < N; j++) { t += c[j] * x[j]; }\n";
+        out << "\treturn (((s[0] + s[1]) + (s[2] + s[3])) + ((s[4] + s[5]) + (s[6] + s[7]))) + t;\n}\n";
         out << "#endif\n";
     }
     if (fNeedMemoHelpers) {

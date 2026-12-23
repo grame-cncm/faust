@@ -6420,7 +6420,8 @@ bool ScalarCompiler::columnLineRead(Tree sig, int& d)
 }
 
 /**
- * -fircol : the FIR between the two loops, sixteen outputs at once, then eight for the last ones.
+ * -fircol : the FIR between the two loops, sixteen outputs at once ; the last eight outputs at once
+ * too, and fewer than eight one by one.
  * The value of x at the sample t of the slice is in the cell V - t of its line, y(t) goes to the
  * cell V - t of fColumnOut : the grain that starts at i0 reads the cells from V - 15 - i0, and
  * writes the outputs i0 to i0 + 15. The inputs after the end of a block shorter than its last
@@ -6458,7 +6459,6 @@ void ScalarCompiler::generateColumnFir()
     fClass->addZone2(subst("$0 \t$1[$2+1];", ifloat(), fColumnOut, T(V)));
     auto grain = [&](int halves, const std::string& indent) {
         const int w = 8 * halves;
-        fClass->addCutBetween(subst("$3for (int r = count; r < i0 + $0; r++) { $1Cache[$2 - r] = 0; }", T(w), line, T(V), indent));
         fClass->addCutBetween(subst("$6faustfircolumns<$0, $1>($2, $3Cache + $4 - i0, $5 - i0);", T(halves), T(end - lead),
                                     coefs, line, T(V + 1 - w + lead), subst("$0 + $1", fColumnOut, T(V + 1 - w)), indent));
     };
@@ -6466,10 +6466,14 @@ void ScalarCompiler::generateColumnFir()
     fClass->addCutBetween("{");
     fClass->addCutBetween("\tint i0 = 0;");
     fClass->addCutBetween("\tfor (; count - i0 > 8; i0 += 16) {");
+    fClass->addCutBetween(subst("\t\tfor (int r = count; r < i0 + 16; r++) { $0Cache[$1 - r] = 0; }", line, T(V)));
     grain(2, "\t\t");
     fClass->addCutBetween("\t}");
-    fClass->addCutBetween("\tif (i0 < count) {");
+    fClass->addCutBetween("\tif (count - i0 == 8) {");
     grain(1, "\t\t");
+    fClass->addCutBetween("\t} else {");
+    fClass->addCutBetween(subst("\t\tfor (; i0 < count; i0++) { $0[$1 - i0] = faustfirrow<$2>($3, $4Cache + $5 - i0); }", fColumnOut,
+                                T(V), T(end - lead), coefs, line, T(V + lead)));
     fClass->addCutBetween("\t}");
     fClass->addCutBetween("}");
     // the last loop reads the line of x from the sample i of the slice, as the first one did
