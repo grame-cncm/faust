@@ -25,7 +25,10 @@
 
 #include "decisionCone.hh"
 #include "global.hh"
+#include "rewrite.hh"
 #include "sigclock.hh"
+#include "sigtyperules.hh"
+#include "typedAttributes.hh"
 
 namespace {
 
@@ -72,6 +75,10 @@ ColumnFir chooseColumnFir(Tree L, const std::vector<FamilyPlan>& families)
         r.report = "none, the program has a clock region";
         return r;
     }
+    if (gGlobal->gVecSize % 16 != 0) {
+        r.report = "none, the slice (-vs) is not a multiple of 16";
+        return r;
+    }
     const std::vector<FirFound> firs = findFirs(L);
     if (firs.empty()) {
         r.report = "none, no FIR at the sample rate";
@@ -95,6 +102,8 @@ ColumnFir chooseColumnFir(Tree L, const std::vector<FamilyPlan>& families)
         std::ostringstream why;
         if (!f.real) {
             why << "computed in integers";
+        } else if (getCertifiedSigType(f.x)->nature() == kInt) {
+            why << "its input is computed in integers";
         } else if (!f.constant) {
             why << "a coefficient is not a number";
         } else if (cone.count(f.fir) > 0) {
@@ -119,5 +128,46 @@ ColumnFir chooseColumnFir(Tree L, const std::vector<FamilyPlan>& families)
         }
     }
     r.report = refusal.str();
+    return r;
+}
+
+Tree setAsideFir(Tree L, const FirFound& f, std::unordered_map<Tree, Tree>& image)
+{
+    auto rule = [&](Tree orig, Tree rebuilt) -> Tree {
+        if (orig != f.fir) {
+            return rebuilt;
+        }
+        Tree x = image.at(f.x);
+        Tree r = tree(symbol("ColumnFir"), x);
+        setSigType(r, getSigType(f.fir));
+        return r;
+    };
+    image.clear();
+    Tree r = treeRewritePaired(L, rule, image);
+    completeTypes(r, image);
+    return r;
+}
+
+Tree putBackFir(Tree L, const FirFound& f, Tree& fir, std::unordered_map<Tree, Tree>& image)
+{
+    const Node aside(symbol("ColumnFir"));
+    auto       rule = [&](Tree orig, Tree rebuilt) -> Tree {
+        if (orig->node() != aside || orig->arity() != 1) {
+            return rebuilt;
+        }
+        // (without a clock region, every filter is on the clock of the samples)
+        Tree clk;
+        tvec V;
+        faustassert(isSigFIR(f.fir, clk, V));
+        V.assign(1, rebuilt->branch(0));
+        V.insert(V.end(), f.coefs.begin(), f.coefs.end());
+        fir = sigFIR(clk, V);
+        setSigType(fir, getSigType(orig));
+        return fir;
+    };
+    fir = nullptr;
+    image.clear();
+    Tree r = treeRewritePaired(L, rule, image);
+    completeTypes(r, image);
     return r;
 }

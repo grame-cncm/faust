@@ -104,3 +104,80 @@ struct CutFlow {
         return seen;
     }
 };
+
+/// A value of a piece, with the pieces that read it
+struct PieceValue {
+    int              piece;
+    std::vector<int> readers;
+};
+
+/// Two loops, the pieces of a program computed in the first one or in the last one, a piece never
+/// before what it reads. readers : for each piece, the pieces that read it. What the pieces of
+/// first read is in the first loop (side 1), what reads the pieces of last in the last one
+/// (side 2) ; the other pieces go where the fewest values are computed in the first loop and read
+/// in the last, by a minimum cut whose source is the last loop, in the first loop between equals.
+/// False when a piece would be in both loops
+inline bool splitPieces(const std::vector<std::vector<int>>& readers, const std::vector<int>& first,
+                        const std::vector<int>& last, const std::vector<PieceValue>& values, std::vector<char>& side)
+{
+    const int                     n = int(readers.size());
+    std::vector<std::vector<int>> operands(n);
+    for (int c = 0; c < n; c++) {
+        for (int r : readers[c]) {
+            operands[r].push_back(c);
+        }
+    }
+    side.assign(n, 0);
+    auto hold = [&](std::vector<int> work, char where, const std::vector<std::vector<int>>& next) {
+        while (!work.empty()) {
+            int c = work.back();
+            work.pop_back();
+            if (side[c] == 0) {
+                side[c] = where;
+                work.insert(work.end(), next[c].begin(), next[c].end());
+            } else if (side[c] != where) {
+                return false;
+            }
+        }
+        return true;
+    };
+    if (!hold(last, 2, readers) || !hold(first, 1, operands)) {
+        return false;
+    }
+
+    std::vector<int> free(n, -1);
+    int              m = 0;
+    for (int c = 0; c < n; c++) {
+        if (side[c] == 0) {
+            free[c] = m++;
+        }
+    }
+    if (m == 0) {
+        return true;
+    }
+    const int  s = m, t = m + 1;
+    const long big    = long(values.size()) + 1;
+    auto       vertex = [&](int c) { return side[c] == 2 ? s : side[c] == 1 ? t : free[c]; };
+    CutFlow    G(m + 2 + int(values.size()));
+    for (int c = 0; c < n; c++) {
+        if (free[c] >= 0) {
+            for (int r : readers[c]) {
+                G.add(free[c], vertex(r), big);
+            }
+        }
+    }
+    for (size_t j = 0; j < values.size(); j++) {
+        const int b = m + 2 + int(j);
+        G.add(b, vertex(values[j].piece), 1);
+        for (int r : values[j].readers) {
+            G.add(vertex(r), b, big);
+        }
+    }
+    const std::vector<char> inLast = G.sourceSide(s, t);
+    for (int c = 0; c < n; c++) {
+        if (free[c] >= 0) {
+            side[c] = inLast[free[c]] ? 2 : 1;
+        }
+    }
+    return true;
+}

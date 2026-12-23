@@ -732,14 +732,14 @@ static Tree fusedIntoKey()
     return key();
 }
 
-void markLateTaps(Tree L)
+void markLateTaps(Tree L, Tree apart)
 {
     const TypedAttributes               exact;
     const std::unordered_set<Tree>      cone = decisionCone(L, /*discontinuities*/ false);
     std::vector<Tree>                   nodes;
     const std::unordered_map<Tree, int> reads = readCounts(L, nodes);
     for (Tree t : nodes) {
-        if ((isSigFIR(t) || isSigIIR(t)) && exact.nature(t) == kReal && cone.count(t) == 0) {
+        if (t != apart && (isSigFIR(t) || isSigIIR(t)) && exact.nature(t) == kReal && cone.count(t) == 0) {
             t->setProperty(lateTapsKey(), lateTapsKey());
         }
     }

@@ -56,14 +56,17 @@ class ComputeForm {
     /// the translated program
     Tree program() const { return fProgram; }
 
-    /// the FIR to compute by columns, a node of the program before the lowerings
+    /// the choice of the FIR to compute by columns, on the program before the lowerings
     const ColumnFir& columnFir() const { return fColumnFir; }
+    /// its node in the translated program, null when there is none
+    Tree columnFirNode() const { return fColumnFirNode; }
 
    private:
     std::unordered_map<Tree, Tree> fImage;  ///< every source node -> its translation
     Tree                           fSource;     ///< the certified program
     Tree                           fProgram;
     ColumnFir                      fColumnFir;
+    Tree                           fColumnFirNode = nullptr;
     void                           annotate();
     void                           lower(LaneOrder order, bool families, bool columns);
     void                           lowerCompounds();

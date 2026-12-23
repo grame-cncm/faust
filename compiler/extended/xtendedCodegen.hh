@@ -176,6 +176,8 @@ class xtendedCodegen : public xtended {
     static bool fNeedFmodHelpers;
     // the comparison of the arguments of a memoized call (faustdiff), written with them
     static bool fNeedMemoHelpers;
+    // the grain of a FIR computed by columns (faustfircolumns), C++ only, for the real type given
+    static std::string fNeedFirColumns;
     // byRef : the comparisons return a reference under clang, as the std::max cpp wrote (C++ only)
     static void printMinMaxHelpers(std::ostream& out, bool byRef = false);
 

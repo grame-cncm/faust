@@ -972,6 +972,11 @@ Tree ScalarCompiler::prepare(Tree LS)
                        /*columns*/ gGlobal->optionApplies(global::ScopedOption::kColumnFir));
         if (gGlobal->optionApplies(global::ScopedOption::kColumnFir)) {
             fClass->addZone3(subst("// fircol: $0", cf.columnFir().report));
+            fColumnFir = cf.columnFirNode();
+            if (tvec V; fColumnFir != nullptr && kernelWorkVec(fColumnFir, V)) {
+                fColumnX = V[0];
+                fColumnCoefs.assign(V.begin() + 1, V.end());
+            }
         }
         Lx = cf.program();
         stage(Lx, "ComputeForm");
@@ -5431,10 +5436,20 @@ void ScalarCompiler::cutSelect(int p)
  * topological orders (by ASAP levels, by ALAP levels, depth first) ; the cut kept has a balance
  * of at least 0.4, at most 2 buffers per 100 of the weight of the loop, and the fewest buffers, the
  * better balance between equals. A loop of the cut is cut again by the same search, up to four
- * loops per chunk
+ * loops per chunk.
+ *
+ * With columns (-fircol), two loops around the FIR computed by columns : the first one computes
+ * its input, the last one reads its output, the rest goes where the fewest values need a buffer.
+ * The line of the input holds the whole slice after the first loop : the last loop reads it as it
+ * is. Returns false when the loop is not cut
  */
-void ScalarCompiler::planCut(Tree Lg, const std::vector<Tree>& S0)
+bool ScalarCompiler::planCut(Tree Lg, const std::vector<Tree>& S0, bool columns)
 {
+    const std::string what = columns ? "fircol" : "cut";
+    if (columns && analyzeDelayType(fColumnX) != DelayType::kDenseDelay) {
+        fClass->addZone3("// fircol: not cut, the line of the input is not dense");
+        return false;
+    }
     // the schedule, then the capture points of the displays it does not hold
     std::vector<Tree> S = S0;
     {
@@ -5478,8 +5493,8 @@ void ScalarCompiler::planCut(Tree Lg, const std::vector<Tree>& S0)
     for (Tree t : V) {
         auto c = fConditionProperty.find(t);
         if (c != fConditionProperty.end() && c->second != nullptr && !isNil(c->second)) {
-            fClass->addZone3("// cut: none, the loop has conditional statements");
-            return;
+            fClass->addZone3(subst("// $0: $1, the loop has conditional statements", what, columns ? "not cut" : "none"));
+            return false;
         }
     }
     // the classes of the nodes that share a loop
@@ -5516,6 +5531,9 @@ void ScalarCompiler::planCut(Tree Lg, const std::vector<Tree>& S0)
             }
             for (int d : e.second) {
                 if (d >= 1) {
+                    if (columns && e.first == fColumnX) {
+                        continue;  // a past value of the input, in both loops
+                    }
                     unite(t, e.first);
                 } else {
                     preds[v].push_back(j->second);
@@ -5540,7 +5558,10 @@ void ScalarCompiler::planCut(Tree Lg, const std::vector<Tree>& S0)
         Tree x, y, w, tbl, ri;
         tvec W, Fv;
         int  i;
-        if (isSigDelay(t, x, y)) {
+        if (columns && (t == fColumnFir || (isSigDelay(t, x, y) && x == fColumnX) ||
+                        (kernelWorkVec(t, W) && W[0] == fColumnX))) {
+            // the FIR is computed between the loops ; the line of its input is read in both
+        } else if (isSigDelay(t, x, y)) {
             unite(t, x);
         } else if (isSigIIR(t, W)) {
             if (fusedFirInput(t) && firFusedIntoIIR(W[0]) && isSigFIR(W[0], Fv)) {
@@ -5564,8 +5585,12 @@ void ScalarCompiler::planCut(Tree Lg, const std::vector<Tree>& S0)
             }
             Tree size, gen, wi, ws;
             if (isSigWRTbl(tbl, size, gen, wi, ws)) {
-                unite(t, wi);
-                unite(t, ws);
+                if (!columns || wi != fColumnX) {
+                    unite(t, wi);
+                }
+                if (!columns || ws != fColumnX) {
+                    unite(t, ws);
+                }
             }
         }
     }
@@ -5788,7 +5813,7 @@ void ScalarCompiler::planCut(Tree Lg, const std::vector<Tree>& S0)
     // a number is read as it is in both loops (cutCS), it needs no buffer
     std::vector<int> values;
     for (int u = 0; u < n; u++) {
-        if (!readers[u].empty() && !isNum(V[u])) {
+        if (int d; !readers[u].empty() && !isNum(V[u]) && !(columns && columnLineRead(V[u], d))) {
             values.push_back(u);
         }
     }
@@ -6199,12 +6224,40 @@ void ScalarCompiler::planCut(Tree Lg, const std::vector<Tree>& S0)
         msg    = subst("$0 candidates", T(int(cands.size())));
         return true;
     };
-    if (W < gGlobal->gCutMin) {
+    if (columns) {
+        // the FIR reads its input and nothing else of the loop ; its node is in the last loop, where
+        // its value is read in the array of its outputs
+        std::vector<int>  held;
+        std::vector<char> side;
+        for (int c = 0; c < m; c++) {
+            if (first[c]) {
+                held.push_back(c);
+            }
+        }
+        held.push_back(comp[ix.at(fColumnX)]);
+        std::vector<std::vector<int>> succ(m);
+        for (int c = 0; c < m; c++) {
+            succ[c].assign(csucc[c].begin(), csucc[c].end());
+        }
+        std::vector<PieceValue> crossing;
+        for (int u : values) {
+            crossing.push_back({comp[u], {readers[u].begin(), readers[u].end()}});
+        }
+        if (!splitPieces(succ, held, {comp[ix.at(fColumnFir)]}, crossing, side)) {
+            fClass->addZone3("// fircol: not cut, a part of the loop is on both sides of the FIR");
+            return false;
+        }
+        chosen.assign(m, 0);
+        for (int c = 0; c < m; c++) {
+            chosen[c] = side[c] == 1;
+        }
+        why << "W = " << W;
+    } else if (W < gGlobal->gCutMin) {
         fClass->addZone3(subst("// cut: none, W = $0 < $1", T(int(W)), T(gGlobal->gCutMin)));
-        return;
+        return false;
     } else if (m < 2) {
         fClass->addZone3(subst("// cut: none, W = $0 in one component", T(int(W))));
-        return;
+        return false;
     } else {
         std::vector<char> all(m, 1), in1;
         std::vector<int>  loop0(m, 0);
@@ -6213,7 +6266,7 @@ void ScalarCompiler::planCut(Tree Lg, const std::vector<Tree>& S0)
         std::string       msg;
         if (!bisect(all, first, loop0, 0, true, in1, w1, s1, s2, ml, msg)) {
             fClass->addZone3(msg);
-            return;
+            return false;
         }
         chosen   = in1;
         chosenS1 = s1;
@@ -6232,7 +6285,7 @@ void ScalarCompiler::planCut(Tree Lg, const std::vector<Tree>& S0)
     }
     // at most four loops per chunk : from two to eight loops, the basket runs within 4 % (rizen,
     // clang 21 and g++ 15)
-    const int         kCutLoops = 4;
+    const int         kCutLoops = columns ? 2 : 4;
     const long        subMin    = gGlobal->gCutMin;
     int               nloops    = 2;
     std::vector<char> tried(nloops, 0);
@@ -6281,9 +6334,18 @@ void ScalarCompiler::planCut(Tree Lg, const std::vector<Tree>& S0)
     for (int v = 0; v < n; v++) {
         fCutPart[V[v]] = loopOfC[comp[v]];
     }
-    // each loop in breadth-first order on its own graph
+    // each loop in breadth-first order on its own graph ; around a FIR, in the order of the schedule
     std::vector<int> Rk(nloops, 0);
-    {
+    fCutOrder.clear();
+    if (columns) {
+        for (int k2 = 0; k2 < nloops; k2++) {
+            for (int v = 0; v < n; v++) {
+                if (loopOfC[comp[v]] == k2) {
+                    fCutOrder.push_back(V[v]);
+                }
+            }
+        }
+    } else {
         std::vector<int> part(n);
         for (int v = 0; v < n; v++) {
             part[v] = loopOfC[comp[v]];
@@ -6292,16 +6354,15 @@ void ScalarCompiler::planCut(Tree Lg, const std::vector<Tree>& S0)
         for (int k2 = 0; k2 < nloops; k2++) {
             ok[k2] = cutBreadthFirst(n, preds, part, stmt, k2, Rk[k2]);
         }
-        fCutOrder.clear();
         for (int k2 = 0; k2 < nloops; k2++) {
             for (int v : ok[k2]) {
                 fCutOrder.push_back(V[v]);
             }
         }
-    }
-    why << ", registers " << RL << " -> ";
-    for (int k2 = 0; k2 < nloops; k2++) {
-        why << (k2 ? "/" : "") << Rk[k2];
+        why << ", registers " << RL << " -> ";
+        for (int k2 = 0; k2 < nloops; k2++) {
+            why << (k2 ? "/" : "") << Rk[k2];
+        }
     }
     int nb = 0;
     for (int u : values) {
@@ -6322,7 +6383,7 @@ void ScalarCompiler::planCut(Tree Lg, const std::vector<Tree>& S0)
         nbCone += cone[u] && fCutBuf.count(V[u]);
     }
     if (nloops == 2) {
-        fClass->addZone3(subst("// cut: two loops, $0, $1 buffers, $2 of the cone", why.str(), T(nb), T(nbCone)));
+        fClass->addZone3(subst("// $3: two loops, $0, $1 buffers, $2 of the cone", why.str(), T(nb), T(nbCone), what));
     } else {
         fClass->addZone3(subst("// cut: $3 loops, $0, $1 buffers, $2 of the cone", why.str(), T(nb), T(nbCone), T(nloops)));
     }
@@ -6337,6 +6398,84 @@ void ScalarCompiler::planCut(Tree Lg, const std::vector<Tree>& S0)
             fClass->addCutStore(Statement("", subst("$0[i] = $1;", b->second, code)));
             cutConeRead(V[u], b->second, code);
         }
+    }
+    if (columns) {
+        fColumnOut = getFreshID("fFir");
+    }
+    return true;
+}
+
+/**
+ * -fircol : sig is the input of the FIR, at delay 0, or a constant delay d of it. After the first
+ * loop, its line holds every value of the slice : it needs no buffer
+ */
+bool ScalarCompiler::columnLineRead(Tree sig, int& d)
+{
+    Tree x, y;
+    if (sig == fColumnX) {
+        d = 0;
+        return true;
+    }
+    return isSigDelay(sig, x, y) && x == fColumnX && isSigInt(y, &d);
+}
+
+/**
+ * -fircol : the FIR between the two loops, sixteen outputs at once, then eight for the last ones.
+ * The value of x at the sample t of the slice is in the cell V - t of its line, y(t) goes to the
+ * cell V - t of fColumnOut : the grain that starts at i0 reads the cells from V - 15 - i0, and
+ * writes the outputs i0 to i0 + 15. The inputs after the end of a block shorter than its last
+ * grain are written as zeros ; the outputs they give are not read
+ */
+void ScalarCompiler::generateColumnFir()
+{
+    const int   V = gGlobal->gVecSize;
+    std::string line;
+    if (!getVectorNameProperty(fColumnX, line)) {
+        throw faustexception("ERROR : -fircol : the input of the FIR has no line\n");
+    }
+    // the coefficients, the zeros at both ends left out
+    int lead = 0, end = int(fColumnCoefs.size());
+    while (isZero(fColumnCoefs[lead])) {
+        lead++;
+    }
+    while (isZero(fColumnCoefs[end - 1])) {
+        end--;
+    }
+    const std::string coefs = getFreshID("fCoef");
+    std::string       values;
+    for (int k = lead; k < end; k++) {
+        double r;
+        int    i;
+        if (isSigInt(fColumnCoefs[k], &i)) {
+            r = i;
+        } else {
+            faustassert(isSigReal(fColumnCoefs[k], &r));
+        }
+        values += (k == lead ? "" : ", ") + realLiteral(r);
+    }
+    xtendedCodegen::fNeedFirColumns = ifloat();
+    fClass->addZone1(subst("static const $0 $1[$2] = {$3};", ifloat(), coefs, T(end - lead), values));
+    fClass->addZone2(subst("$0 \t$1[$2+1];", ifloat(), fColumnOut, T(V)));
+    auto grain = [&](int halves, const std::string& indent) {
+        const int w = 8 * halves;
+        fClass->addCutBetween(subst("$3for (int r = count; r < i0 + $0; r++) { $1Cache[$2 - r] = 0; }", T(w), line, T(V), indent));
+        fClass->addCutBetween(subst("$6faustfircolumns<$0, $1>($2, $3Cache + $4 - i0, $5 - i0);", T(halves), T(end - lead),
+                                    coefs, line, T(V + 1 - w + lead), subst("$0 + $1", fColumnOut, T(V + 1 - w)), indent));
+    };
+    fClass->addCutBetween(subst("// the FIR of $0 coefficients, by columns", T(end - lead)));
+    fClass->addCutBetween("{");
+    fClass->addCutBetween("\tint i0 = 0;");
+    fClass->addCutBetween("\tfor (; count - i0 > 8; i0 += 16) {");
+    grain(2, "\t\t");
+    fClass->addCutBetween("\t}");
+    fClass->addCutBetween("\tif (i0 < count) {");
+    grain(1, "\t\t");
+    fClass->addCutBetween("\t}");
+    fClass->addCutBetween("}");
+    // the last loop reads the line of x from the sample i of the slice, as the first one did
+    if (fClass->cutLoopMentions(1, line)) {
+        cutSelect(1);
+        fClass->addPreCode(Statement("", subst("const $0* $1 = $1Cache + $2 - i;", ifloat(), line, T(V))));
     }
 }
 
@@ -6408,6 +6547,11 @@ string ScalarCompiler::cutCS(Tree sig)
         return code;
     }
     if (p < cur) {
+        if (int d; fColumnFir != nullptr && !fColumnOut.empty() && columnLineRead(sig, d)) {
+            std::string line;
+            faustassert(getVectorNameProperty(fColumnX, line));
+            return subst("$0[$1]", line, T(d));
+        }
         auto b = fCutBuf.find(sig);
         if (b != fCutBuf.end()) {
             return subst("$0[i]", b->second);
@@ -6833,8 +6977,10 @@ void ScalarCompiler::compileMultiSignalAux(Tree L)
     // separate loops; on unsupported constructs, fall back to classic
     // emission (the pre-scan throws before anything has been written)
     // -cut : a program with a clock region is not cut (its loop is the classic one)
-    if (gGlobal->optionApplies(global::ScopedOption::kCut) && !fZones) {
-        planCut(Lg, S.elements());
+    // -fircol : the loop is cut around the FIR computed by columns, and not cut again
+    const bool around = fColumnFir != nullptr && planCut(Lg, S.elements(), /*columns*/ true);
+    if (!around && gGlobal->optionApplies(global::ScopedOption::kCut) && !fZones) {
+        planCut(Lg, S.elements(), /*columns*/ false);
     }
     bool loopSplitDone = false;
     const bool loopSplit = gGlobal->optionApplies(global::ScopedOption::kLoopSplit);
@@ -6996,6 +7142,9 @@ void ScalarCompiler::compileMultiSignalAux(Tree L)
     }
 
     ensureIotaCode();
+    if (around) {
+        generateColumnFir();
+    }
     if (fCutOn) {
         cutSelect(0);
     }
@@ -9860,6 +10009,9 @@ string ScalarCompiler::generateSum(Tree sig, const tvec& subs)
  */
 string ScalarCompiler::generateFIR(Tree sig, const tvec& coefs)
 {
+    if (sig == fColumnFir && !fColumnOut.empty()) {
+        return generateCacheCode(sig, subst("$0[$1 - i]", fColumnOut, T(gGlobal->gVecSize)));
+    }
     // the layout of the filters (sumLayout.hh, emitFIR) ; an int FIR wraps
     struct Ops {
         ScalarCompiler* fC;

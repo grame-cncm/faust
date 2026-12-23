@@ -3234,8 +3234,7 @@ string global::printHelp()
          << endl;
     sstr << tab
          << "-fircol     --fir-columns               (ocpp, experimental) the longest FIR of constant "
-            "coefficients that may be computed several outputs at once, named in the code (the code "
-            "does not change yet)."
+            "coefficients, 80 or more, computed 16 outputs at once, the scalar loop cut around it."
          << endl;
     sstr << tab
          << "-reassoc    --reassociate               (ocpp, experimental) late reassociation of "

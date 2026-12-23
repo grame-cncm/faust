@@ -713,6 +713,9 @@ void Klass::printCutLoops(int n, ostream& fout, const std::list<Statement>* head
     const int nl = int(fCutLoops.size());
     if (!settled || fCutConeReads.empty()) {
         for (int k = 0; k < nl; k++) {
+            if (k == 1) {
+                printlines(n, fCutBetween, fout);
+            }
             if (k > 0 && fCutIota) {
                 tab(n, fout);
                 fout << "IOTA = iCutIota;";
@@ -733,12 +736,29 @@ void Klass::printCutLoops(int n, ostream& fout, const std::list<Statement>* head
             const std::regex read("\\b" + cr.first + "\\[i\\]");
             a = std::regex_replace(a, read, cr.second);
         }
+        if (k == 1) {
+            printlines(n, fCutBetween, fout);
+        }
         if (k > 0 && fCutIota) {
             tab(n, fout);
             fout << "IOTA = iCutIota;";
         }
         fout << a;
     }
+}
+
+bool Klass::cutLoopMentions(int p, const std::string& vname) const
+{
+    const std::regex w("\\b" + vname + "\\b");
+    const Loop*      l = fCutLoops[p];
+    for (const auto* code : {&l->fPreCode, &l->fExecCode, &l->fPostCode}) {
+        for (const auto& st : *code) {
+            if (std::regex_search(st.code(), w)) {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 /**

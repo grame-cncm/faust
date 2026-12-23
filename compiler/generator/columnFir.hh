@@ -22,6 +22,7 @@
 #pragma once
 
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "families.hh"
@@ -42,6 +43,14 @@ struct ColumnFir {
     FirPartition partition;  ///< the loop around it
     std::string  report;     ///< the filter chosen, or why there is none, in a few words
 };
+
+/// The filter set aside through the lowerings : an operation of x that no rewrite knows, typed
+/// like the filter, in its place. x is lowered as the rest of the program, and the coefficients
+/// are neither factored nor shared
+Tree setAsideFir(Tree L, const FirFound& f, std::unordered_map<Tree, Tree>& image);
+
+/// The filter back in the program lowered ; fir : its node
+Tree putBackFir(Tree L, const FirFound& f, Tree& fir, std::unordered_map<Tree, Tree>& image);
 
 /// The filter of L (a list of roots, typed, before the sums are shared) to compute by
 /// columns : the longest one in floating point, of constant coefficients, at least

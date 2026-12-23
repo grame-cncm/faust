@@ -88,9 +88,10 @@ Tree gatherSums(Tree L, std::unordered_map<Tree, Tree>* image = nullptr);
  * adds the late term last, a FIR its taps from the last delay to the first, an IIR its
  * feedback taps from the last delay to y@1, then its input. The rounding changes ; the
  * recurrence of an IIR keeps two operations from y@1 to y. lateTapsLast tells the code
- * generators whether a filter is marked.
+ * generators whether a filter is marked. apart, when given, is a filter with a code of its own
+ * (the FIR computed by columns) : it is not marked.
  */
-void markLateTaps(Tree L);
+void markLateTaps(Tree L, Tree apart = nullptr);
 bool lateTapsLast(Tree sig);
 
 /**

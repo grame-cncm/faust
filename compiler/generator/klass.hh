@@ -104,6 +104,7 @@ class Klass {
     std::vector<Loop*> fCutLoops;
     bool  fCutIota     = false;
     std::vector<std::pair<std::string, std::string>> fCutConeReads;
+    std::list<std::string> fCutBetween;  ///< -fircol : the code between the first two loops
     property<Loop*> fLoopProperty;  ///< loops used to compute some signals
 
     bool fVec;
@@ -182,6 +183,8 @@ class Klass {
         return 0;
     }
     void setCutIota() { fCutIota = true; }
+    void addCutBetween(const std::string& str) { fCutBetween.push_back(str); }
+    bool cutLoopMentions(int p, const std::string& vname) const;  ///< loop p mentions vname (a whole word)
     // -cut : a value stored for a later loop, in the selected loop (where the value is computed)
     // even in the cone mode
     void addCutStore(const Statement& stmt) { fTopLoop->addExecCode(stmt); }

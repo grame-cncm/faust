@@ -249,7 +249,8 @@ FirPartition partitionAround(Tree L, const FirFound& f, const std::vector<std::v
 
     // the edges between the pieces, an operand and its readers ; the filter is between the loops
     const int                     fv = ix.at(f.fir);
-    std::vector<std::vector<int>> readers(n), pieceReaders(n), pieceOperands(n);
+    std::vector<std::vector<int>> readers(n), pieceReaders(n);
+    std::vector<int>              input, output;
     for (int v = 0; v < n; v++) {
         if (both[v] || v == fv) {
             continue;
@@ -260,87 +261,30 @@ FirPartition partitionAround(Tree L, const FirFound& f, const std::vector<std::v
                 return;
             }
             readers[j].push_back(v);
-            if (j != fv && root(j) != root(v)) {
+            if (j == fv) {
+                output.push_back(root(v));
+            } else if (root(j) != root(v)) {
                 pieceReaders[root(j)].push_back(root(v));
-                pieceOperands[root(v)].push_back(root(j));
             }
         });
     }
-
-    // the pieces held by the filter : side 1, the first loop ; side 2, the last one
-    std::vector<char> side(n, 0);
-    auto              hold = [&](std::vector<int> work, char where, const std::vector<std::vector<int>>& next) {
-        while (!work.empty()) {
-            int c = work.back();
-            work.pop_back();
-            if (c == fv || (side[c] != 0 && side[c] != where)) {
-                p.possible = false;
-                return;
-            }
-            if (side[c] == 0) {
-                side[c] = where;
-                work.insert(work.end(), next[c].begin(), next[c].end());
-            }
-        }
-    };
-    std::vector<int> input, output;
     if (int xv = ix.at(f.x); !both[xv]) {
         input.push_back(root(xv));
     }
-    for (int r : readers[fv]) {
-        output.push_back(root(r));
+    std::vector<PieceValue> values;
+    for (int v = 0; v < n; v++) {
+        if (!readers[v].empty() && v != fv && nodes[v] != f.x) {
+            PieceValue u{root(v), {}};
+            for (int r : readers[v]) {
+                u.readers.push_back(root(r));
+            }
+            values.push_back(u);
+        }
     }
-    hold(output, 2, pieceReaders);
-    hold(input, 1, pieceOperands);
+    std::vector<char> side;
+    p.possible = p.possible && splitPieces(pieceReaders, input, output, values, side);
     if (!p.possible) {
         return p;
-    }
-
-    // the free pieces, by a minimum cut whose source is the last loop : a piece of the last loop
-    // has its readers there, and a value of the first one read there costs a buffer
-    {
-        std::vector<int> free(n, -1);
-        int              m = 0;
-        for (int v = 0; v < n; v++) {
-            if (!both[v] && v != fv && root(v) == v && side[v] == 0) {
-                free[v] = m++;
-            }
-        }
-        if (m > 0) {
-            const int  s = m, t = m + 1;
-            const long big    = long(n) + 1;
-            auto       vertex = [&](int v) {
-                int c = root(v);
-                return side[c] == 2 ? s : side[c] == 1 ? t : free[c];
-            };
-            std::vector<int> valued;
-            for (int v = 0; v < n; v++) {
-                if (!readers[v].empty() && v != fv && nodes[v] != f.x && vertex(v) != s) {
-                    valued.push_back(v);
-                }
-            }
-            CutFlow G(m + 2 + int(valued.size()));
-            for (int c = 0; c < n; c++) {
-                if (free[c] >= 0) {
-                    for (int r : pieceReaders[c]) {
-                        G.add(free[c], vertex(r), big);
-                    }
-                }
-            }
-            for (size_t j = 0; j < valued.size(); j++) {
-                const int b = m + 2 + int(j);
-                G.add(b, vertex(valued[j]), 1);
-                for (int r : readers[valued[j]]) {
-                    G.add(vertex(r), b, big);
-                }
-            }
-            const std::vector<char> last = G.sourceSide(s, t);
-            for (int c = 0; c < n; c++) {
-                if (free[c] >= 0) {
-                    side[c] = last[free[c]] ? 2 : 1;
-                }
-            }
-        }
     }
 
     for (int v = 0; v < n; v++) {

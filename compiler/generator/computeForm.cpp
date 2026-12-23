@@ -878,6 +878,34 @@ void ComputeForm::cutSlowPrefixes()
     endTiming("slowPrefixes");
 }
 
+/// one of the nodes is t, or holds it
+static bool holds(const TreeSet& nodes, Tree t)
+{
+    std::vector<Tree>        work(nodes.begin(), nodes.end());
+    std::unordered_set<Tree> seen;
+    while (!work.empty()) {
+        Tree u = work.back();
+        work.pop_back();
+        if (u == t) {
+            return true;
+        }
+        Tree id, body;
+        if (!seen.insert(u).second) {
+            continue;
+        }
+        if (isRec(u, id, body)) {
+            if (body != nullptr) {
+                work.push_back(body);
+            }
+            continue;
+        }
+        for (int k = 0; k < u->arity(); k++) {
+            work.push_back(u->branch(k));
+        }
+    }
+    return false;
+}
+
 void ComputeForm::lower(LaneOrder order, bool families, bool columns)
 {
     std::unordered_map<Tree, Tree> memo;
@@ -907,13 +935,23 @@ void ComputeForm::lower(LaneOrder order, bool families, bool columns)
     }
     if (families) {
         startTiming("families");
-        const TreeSet nodes = familyFrozenSet(fProgram, plans);
+        TreeSet nodes = familyFrozenSet(fProgram, plans);
+        if (fColumnFir.fir.fir != nullptr && !nodes.empty() && holds(nodes, fColumnFir.fir.fir)) {
+            // the families read the filter : a node they hold is left as it is, with all it
+            // reads, and the filter would be there twice, with its input lowered or not
+            fColumnFir.fir    = FirFound();
+            fColumnFir.report = "none, a family reads the filter";
+        }
         if (!nodes.empty()) {
             fProgram = freezeFamilies(fProgram, nodes, frozen, memo);
             clockStage(fProgram, "freezeFamilies");
             composeImage(fImage, memo);
         }
         endTiming("families");
+    }
+    if (fColumnFir.fir.fir != nullptr) {
+        fProgram = setAsideFir(fProgram, fColumnFir.fir, memo);
+        composeImage(fImage, memo);
     }
     if (gGlobal->gScaleInPower) {
         // a power of two multiplying a power at the sample rate written in it, exactly : the
@@ -982,9 +1020,13 @@ void ComputeForm::lower(LaneOrder order, bool families, bool columns)
     // written out and the cuts change no rounding, and the members of a family change alike
     lowerCompounds();
     cutSlowPrefixes();
+    if (fColumnFir.fir.fir != nullptr) {
+        fProgram = putBackFir(fProgram, fColumnFir.fir, fColumnFirNode, memo);
+        composeImage(fImage, memo);
+    }
     if (gGlobal->gLateTaps) {
         // the late term of a filter added last (-nolt)
-        markLateTaps(fProgram);
+        markLateTaps(fProgram, fColumnFirNode);
     }
     if (gGlobal->gCallMemo) {
         // the costly calls whose arguments settle, called again only when one changed (-nomc)

@@ -45,6 +45,7 @@ int xtendedCodegen::zeroLiteral(ValueInst* v)
 bool xtendedCodegen::fNeedMinMaxHelpers = false;
 bool xtendedCodegen::fNeedFmodHelpers   = false;
 bool xtendedCodegen::fNeedMemoHelpers   = false;
+std::string xtendedCodegen::fNeedFirColumns;
 
 bool xtendedCodegen::fNeedInlineMath[xtendedCodegen::kInlineMathCount] = {};
 bool xtendedCodegen::fPairedSite                                       = false;
@@ -295,6 +296,38 @@ void xtendedCodegen::printInlineMath(std::ostream& out)
 void xtendedCodegen::printMinMaxHelpers(std::ostream& out, bool byRef)
 {
     printInlineMath(out);
+    if (!fNeedFirColumns.empty()) {
+        const string t = fNeedFirColumns, guard = "FAUST_FIRCOLUMNS_" + t;
+        fNeedFirColumns.clear();
+        out << "#ifndef " << guard << "\n";
+        out << "#define " << guard << "\n";
+        out << "/* H * 8 outputs of a FIR of N coefficients, a coefficient after the other :\n"
+               "   y[r] = c[0] * x[r] + c[1] * x[r+1] + ... for r in [0, H * 8). The even and the odd\n"
+               "   coefficients have their own sums, half the additions wait for each other. */\n";
+        out << "template <int H, int N>\n";
+        out << "static inline void faustfircolumns(const " << t << "* c, const " << t << "* x, " << t << "* y)\n{\n";
+        out << "#if defined(__GNUC__) || defined(__clang__)\n";
+        out << "\ttypedef " << t << " V __attribute__((vector_size(8 * sizeof(" << t << ")), aligned(sizeof(" << t
+            << ")), may_alias));\n";
+        out << "\tV a[H] = {}, b[H] = {};\n";
+        out << "\tint j = 0;\n";
+        out << "\tfor (; j + 1 < N; j += 2) {\n";
+        out << "\t\tfor (int h = 0; h < H; h++) { a[h] += c[j] * *(const V*)(x + j + 8 * h); }\n";
+        out << "\t\tfor (int h = 0; h < H; h++) { b[h] += c[j + 1] * *(const V*)(x + j + 1 + 8 * h); }\n";
+        out << "\t}\n";
+        out << "\tif (j < N) { for (int h = 0; h < H; h++) { a[h] += c[j] * *(const V*)(x + j + 8 * h); } }\n";
+        out << "\tfor (int h = 0; h < H; h++) { *(V*)(y + 8 * h) = a[h] + b[h]; }\n";
+        out << "#else\n";
+        out << "\t" << t << " a[8 * H] = {}, b[8 * H] = {};\n";
+        out << "\tint j = 0;\n";
+        out << "\tfor (; j + 1 < N; j += 2) {\n";
+        out << "\t\tfor (int r = 0; r < 8 * H; r++) { a[r] += c[j] * x[j + r]; b[r] += c[j + 1] * x[j + 1 + r]; }\n";
+        out << "\t}\n";
+        out << "\tif (j < N) { for (int r = 0; r < 8 * H; r++) { a[r] += c[j] * x[j + r]; } }\n";
+        out << "\tfor (int r = 0; r < 8 * H; r++) { y[r] = a[r] + b[r]; }\n";
+        out << "#endif\n}\n";
+        out << "#endif\n";
+    }
     if (fNeedMemoHelpers) {
         fNeedMemoHelpers = false;
         out << "#ifndef FAUST_MEMO\n";

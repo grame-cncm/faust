@@ -208,7 +208,15 @@ class ScalarCompiler : public Compiler {
     // the nodes of the loop in the order of emission : each loop in breadth-first order on its own
     // graph, the order on which its register pressure is evaluated (empty : the schedule's order)
     std::vector<Tree>                            fCutOrder;
-    void                                         planCut(Tree Lg, const std::vector<Tree>& S);
+    bool                                         planCut(Tree Lg, const std::vector<Tree>& S, bool columns);
+    // -fircol (LE-FIR-PAR-COLONNES) : the FIR computed by columns between two loops cut around it,
+    // its coefficients from delay 0, its input ; the array of its outputs over a slice
+    Tree                                         fColumnFir = nullptr;
+    tvec                                         fColumnCoefs;
+    Tree                                         fColumnX = nullptr;
+    std::string                                  fColumnOut;
+    bool                                         columnLineRead(Tree sig, int& d);
+    void                                         generateColumnFir();
     void                                         cutConeRead(Tree sig, const std::string& buf, const std::string& code);
     void                                         cutSelect(int p);
     std::string                                  cutCS(Tree sig);
