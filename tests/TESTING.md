@@ -127,9 +127,14 @@ everywhere, so running a subset is normal — but choose it knowingly:
   `long_fir` is the only program of the suite whose FIR (128 coefficients) is
   computed by columns ; `column-fir.py` (`check-scripts`) covers the other
   shapes of filters. Both are required for a change to `-fircol`.
+- `fir_iir` is the only program whose FIRs are longer than the IIR that reads
+  them, and most programs run with controls at which their filters do nothing :
+  for a change to the order of the taps (`emitIIR`), `fir_iir`, the `controls`
+  legs and `late-taps.py` (`check-scripts`) are the ones that see it. With
+  `-ffp-contract=off`, exchanging the two terms of an addition changes no value.
 - `ocpp-cut` runs the legacy backend under `-cut`, double and single
   precision, at the default threshold and at `-cut-min 20` (12 and 14 of
-  the 114 programs are cut, `long_fir` around its FIR). Required for a change to `-cut`
+  the 115 programs are cut, `long_fir` around its FIR). Required for a change to `-cut`
   (`planCut` and the cut loops of `compile_scal.cpp`, `Klass::printCutLoops`).
 
 **OpenMP (`-omp`) and the scheduler (`-sch`) are optional.** Neither is
@@ -307,7 +312,7 @@ list of programs.
 
 `sound` is not tested by the backends that have no soundfiles :
 `Make.java`, `Make.cmajor`, `Make.jsfx` and `Make.rnbo` leave it out of
-their list, so their legs compare 111 programs (110 for `rnbo`, which
+their list, so their legs compare 112 programs (111 for `rnbo`, which
 leaves out `bs` too), and each leg prints `SKIP sound.dsp: ...` ;
 `Make.dlang` keeps a rule for it that only prints
 `sound.ir cannot be tested with D backend`.
@@ -390,9 +395,9 @@ their paths). Both pass the tree's `libraries` (checked, as `FAUST_LIB_PATH`),
 print one verdict per script, and fail when one script fails.
 
 An exclusion is legitimate; an exclusion nobody can see is not. The suite
-holds 114 programs (`ls tests/impulse-tests/dsp/*.dsp | wc -l`), and a
-leg tests 112 of them (`prefix` and `osc_enable` left out), 111 under
-`-os` or `-ec` : a leg that yields 110 with no reported failure has silently
+holds 115 programs (`ls tests/impulse-tests/dsp/*.dsp | wc -l`), and a
+leg tests 113 of them (`prefix` and `osc_enable` left out), 112 under
+`-os` or `-ec` : a leg that yields 111 with no reported failure has silently
 dropped two programs, and a report must say which ones and why.
 
 ## Gate 2 — the library specifications
@@ -609,7 +614,7 @@ under the two execution contracts in place of `-O1` :
   file `mesure.py` writes beside its results) ;
 - the contract of the reference : `-O3 -march=native -ffast-math`.
 
-Expected, on every leg : the 112 programs compiled and run (`prefix` and
+Expected, on every leg : the 113 programs compiled and run (`prefix` and
 `osc_enable` are left out, see Gate 1), zero AddressSanitizer report, zero
 `runtime error`. The comparison with the references is not this gate's
 verdict, and a failed comparison deletes the `.ir` : count the programs
