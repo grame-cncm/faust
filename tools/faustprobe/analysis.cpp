@@ -8,7 +8,11 @@
  ************************************************************************/
 
 #include "analysis.h"
+#include "bands.h"
 #include "bs1770.h"
+#include "clicks.h"
+#include "modulation.h"
+#include "noise.h"
 #include "pitch.h"
 #include "psychoacoustics.h"
 #include "roughness.h"
@@ -374,43 +378,80 @@ std::string DescribeRange::text() const
     return plainNumber(from) + ".." + plainNumber(to);
 }
 
+// The name of a kind, without its parameters.
+static const char* kindName(Descriptor::Kind kind)
+{
+    switch (kind) {
+        case Descriptor::Kind::Loudness:
+            return "loudness";
+        case Descriptor::Kind::Attack:
+            return "attack";
+        case Descriptor::Kind::Decay:
+            return "decay";
+        case Descriptor::Kind::Sustain:
+            return "sustain";
+        case Descriptor::Kind::Centroid:
+            return "centroid";
+        case Descriptor::Kind::Width:
+            return "width";
+        case Descriptor::Kind::Roughness:
+            return "roughness";
+        case Descriptor::Kind::Sharpness:
+            return "sharpness";
+        case Descriptor::Kind::Pitch:
+            return "pitch";
+        case Descriptor::Kind::Clarity:
+            return "clarity";
+        case Descriptor::Kind::Band:
+            return "band";
+        case Descriptor::Kind::T60:
+            return "t60";
+        case Descriptor::Kind::Click:
+            return "click";
+        case Descriptor::Kind::ClickAt:
+            return "click-at";
+        case Descriptor::Kind::Noise:
+            return "noise";
+        case Descriptor::Kind::NoiseBand:
+            return "noise-band";
+        case Descriptor::Kind::Vibrato:
+            return "vibrato";
+        case Descriptor::Kind::VibratoRate:
+            return "vibrato-rate";
+        case Descriptor::Kind::Tremolo:
+            return "tremolo";
+        case Descriptor::Kind::TremoloRate:
+            return "tremolo-rate";
+        case Descriptor::Kind::Lufs:
+            return "lufs";
+        case Descriptor::Kind::LufsMomentary:
+            return "lufs-momentary";
+        case Descriptor::Kind::LufsShort:
+            return "lufs-short";
+        case Descriptor::Kind::Lra:
+            return "lra";
+        case Descriptor::Kind::SamplePeak:
+            return "sample-peak";
+        case Descriptor::Kind::TruePeak:
+            break;
+    }
+    return "true-peak";
+}
+
 // decay is always decay:30: one descriptor, one column name.
 std::string Descriptor::name() const
 {
-    switch (kind) {
-        case Kind::Loudness:
-            return "loudness";
-        case Kind::Attack:
-            return "attack";
-        case Kind::Decay:
-            return "decay:" + plainNumber(db);
-        case Kind::Sustain:
-            return "sustain:" + range.value.text();
-        case Kind::Centroid:
-            return range ? "centroid:" + range.value.text() : "centroid";
-        case Kind::Width:
-            return range ? "width:" + range.value.text() : "width";
-        case Kind::Roughness:
-            return range ? "roughness:" + range.value.text() : "roughness";
-        case Kind::Sharpness:
-            return range ? "sharpness:" + range.value.text() : "sharpness";
-        case Kind::Pitch:
-            return range ? "pitch:" + range.value.text() : "pitch";
-        case Kind::Clarity:
-            return range ? "clarity:" + range.value.text() : "clarity";
-        case Kind::Lufs:
-            return "lufs";
-        case Kind::LufsMomentary:
-            return "lufs-momentary";
-        case Kind::LufsShort:
-            return "lufs-short";
-        case Kind::Lra:
-            return "lra";
-        case Kind::SamplePeak:
-            return "sample-peak";
-        default:
-            return "true-peak";
+    std::string text = kindName(kind);
+    if (kind == Kind::Decay) {
+        text += ":" + plainNumber(db);
     }
+    if (band) {
+        text += ":" + plainNumber(*band);
+    }
+    if (range) {
+        text += ":" + range.value.text();
+    }
+    return text;
 }
 
 // Two spellings of one descriptor are the same.
@@ -431,20 +472,23 @@ bool Descriptor::isPsychoacoustic() const
 
 bool Descriptor::needsPitch() const
 {
-    return kind == Kind::Pitch || kind == Kind::Clarity;
+    return kind == Kind::Pitch || kind == Kind::Clarity || kind == Kind::Noise || kind == Kind::NoiseBand ||
+           kind == Kind::Vibrato || kind == Kind::VibratoRate;
 }
 
 bool Descriptor::isFollowed() const
 {
-    return !(kind == Kind::Attack || kind == Kind::Decay || kind == Kind::Sustain || kind == Kind::Lufs ||
-             kind == Kind::Lra || kind == Kind::TruePeak);
+    return !(kind == Kind::Attack || kind == Kind::Decay || kind == Kind::T60 || kind == Kind::Sustain ||
+             kind == Kind::Lufs || kind == Kind::Lra || kind == Kind::TruePeak);
 }
 
 // For the messages.
 static const char* kAcceptedDescriptors =
     "loudness, attack, decay[:DB], sustain:A..B, centroid[:A..B], width[:A..B], roughness[:A..B], "
-    "sharpness[:A..B], pitch[:A..B], clarity[:A..B], lufs, lufs-momentary, lufs-short, lra, sample-peak, "
-    "true-peak";
+    "sharpness[:A..B], pitch[:A..B], clarity[:A..B], band:HZ[:A..B], bands[:A..B], t60[:HZ][:A..B], "
+    "t60-bands[:A..B], click[:A..B], click-at[:A..B], noise[:A..B], noise-band:HZ[:A..B], "
+    "noise-bands[:A..B], vibrato[:A..B], vibrato-rate[:A..B], tremolo[:A..B], tremolo-rate[:A..B], "
+    "lufs, lufs-momentary, lufs-short, lra, sample-peak, true-peak";
 
 // The descriptors that take no parameter, by name.
 static const std::vector<std::pair<std::string, Descriptor::Kind>> kPlainDescriptors = {
@@ -466,6 +510,20 @@ static const std::vector<std::pair<std::string, Descriptor::Kind>> kStretchDescr
     {"sharpness", Descriptor::Kind::Sharpness},
     {"pitch", Descriptor::Kind::Pitch},
     {"clarity", Descriptor::Kind::Clarity},
+    {"click", Descriptor::Kind::Click},
+    {"click-at", Descriptor::Kind::ClickAt},
+    {"noise", Descriptor::Kind::Noise},
+    {"vibrato", Descriptor::Kind::Vibrato},
+    {"vibrato-rate", Descriptor::Kind::VibratoRate},
+    {"tremolo", Descriptor::Kind::Tremolo},
+    {"tremolo-rate", Descriptor::Kind::TremoloRate},
+};
+
+// The names that stand for one descriptor per band of bands::usual().
+static const std::vector<std::pair<std::string, Descriptor::Kind>> kBandedDescriptors = {
+    {"bands", Descriptor::Kind::Band},
+    {"t60-bands", Descriptor::Kind::T60},
+    {"noise-bands", Descriptor::Kind::NoiseBand},
 };
 
 // A..B in seconds, with 0 <= A < B.
@@ -489,6 +547,30 @@ static DescribeRange parseDescribeRange(const std::string& item, const std::stri
         throw Failure("`" + item + "`: the stretch must satisfy 0 <= A < B");
     }
     return range;
+}
+
+// HZ, A..B or HZ:A..B, into the band and the stretch of the descriptor.
+static void parseBand(const std::string& item, const std::string& parameter, Descriptor& descriptor)
+{
+    size_t      colon = parameter.find(':');
+    std::string hz    = parameter.substr(0, colon);
+    if (colon != std::string::npos) {
+        descriptor.range = parseDescribeRange(item, parameter.substr(colon + 1));
+    } else if (parameter.find("..") != std::string::npos) {
+        descriptor.range = parseDescribeRange(item, parameter);
+        return;
+    }
+    const std::vector<double>& all = bands::nominal();
+    double                     band;
+    if (!parseDouble(trim(hz), band) || std::find(all.begin(), all.end(), band) == all.end()) {
+        std::vector<std::string> names;
+        for (double one : all) {
+            names.push_back(plainNumber(one));
+        }
+        throw Failure("`" + hz + "` is not a third-octave band in `" + item + "`; they are " + join(names, ", ") +
+                      " (Hz)");
+    }
+    descriptor.band = band;
 }
 
 // One item of the list: a name, and after a colon its parameter.
@@ -534,6 +616,20 @@ static Descriptor parseDescriptor(const std::string& item)
         }
         descriptor.kind  = Descriptor::Kind::Sustain;
         descriptor.range = parseDescribeRange(item, parameter);
+    } else if (name == "t60") {
+        descriptor.kind = Descriptor::Kind::T60;
+        if (hasParameter) {
+            parseBand(item, parameter, descriptor);
+        }
+    } else if (name == "band" || name == "noise-band") {
+        descriptor.kind = name == "band" ? Descriptor::Kind::Band : Descriptor::Kind::NoiseBand;
+        if (hasParameter) {
+            parseBand(item, parameter, descriptor);
+        }
+        if (!descriptor.band) {
+            throw Failure("`" + name + "` needs the third-octave band it reads, in Hz: `" + name + ":1000`, or `" +
+                          name + "s` for those from 100 Hz to 10 kHz");
+        }
     } else {
         throw Failure("unknown descriptor `" + item + "`; expected " + kAcceptedDescriptors);
     }
@@ -549,11 +645,31 @@ std::vector<Descriptor> parseDescriptors(const std::string& text)
         if (item.empty()) {
             throw Failure("empty descriptor in `" + text + "`; expected " + kAcceptedDescriptors);
         }
-        Descriptor descriptor = parseDescriptor(item);
-        if (std::find(list.begin(), list.end(), descriptor) != list.end()) {
-            throw Failure("`" + descriptor.name() + "` is given twice in `" + text + "`");
+        std::vector<Descriptor> descriptors;
+        size_t                  colon = item.find(':');
+        for (const auto& banded : kBandedDescriptors) {
+            if (banded.first != item.substr(0, colon)) {
+                continue;
+            }
+            Descriptor descriptor;
+            descriptor.kind = banded.second;
+            if (colon != std::string::npos) {
+                descriptor.range = parseDescribeRange(item, item.substr(colon + 1));
+            }
+            for (double hz : bands::usual()) {
+                descriptor.band = hz;
+                descriptors.push_back(descriptor);
+            }
         }
-        list.push_back(descriptor);
+        if (descriptors.empty()) {
+            descriptors.push_back(parseDescriptor(item));
+        }
+        for (const Descriptor& descriptor : descriptors) {
+            if (std::find(list.begin(), list.end(), descriptor) != list.end()) {
+                throw Failure("`" + descriptor.name() + "` is given twice in `" + text + "`");
+            }
+            list.push_back(descriptor);
+        }
     }
     return list;
 }
@@ -630,6 +746,9 @@ static void checkLoudness(const std::vector<Descriptor>& descriptors, const Desc
     }
 }
 
+// The fewest envelope frames a decay is read over.
+static const size_t kT60Frames = 10;
+
 // See analysis.h. Each descriptor needs a stretch inside the window and enough of it.
 void checkDescriptors(const std::vector<Descriptor>& descriptors, const DescribeSettings& settings, size_t outputs,
                       size_t window, double sr)
@@ -670,6 +789,11 @@ void checkDescriptors(const std::vector<Descriptor>& descriptors, const Describe
         return samples;
     };
     for (const Descriptor& descriptor : descriptors) {
+        if (descriptor.band && bands::edges(*descriptor.band).second > 0.5 * sr) {
+            throw Failure("`" + descriptor.name() + "`: the band ends at " +
+                          str(static_cast<size_t>(round(bands::edges(*descriptor.band).second))) +
+                          " Hz, above half the sample rate (" + plainNumber(sr) + " Hz)");
+        }
         switch (descriptor.kind) {
             case Descriptor::Kind::Loudness:
             case Descriptor::Kind::Attack:
@@ -725,9 +849,42 @@ void checkDescriptors(const std::vector<Descriptor>& descriptors, const Describe
             }
             case Descriptor::Kind::Pitch:
             case Descriptor::Kind::Clarity:
+            case Descriptor::Kind::Noise:
+            case Descriptor::Kind::NoiseBand:
+            case Descriptor::Kind::Vibrato:
+            case Descriptor::Kind::VibratoRate:
                 // what they need depends on the pitch asked: checkPitch()
                 if (descriptor.range) {
                     within(descriptor, descriptor.range.value);
+                }
+                break;
+            case Descriptor::Kind::Band:
+            case Descriptor::Kind::T60:
+            case Descriptor::Kind::Tremolo:
+            case Descriptor::Kind::TremoloRate: {
+                std::pair<size_t, size_t> samples(0, window);
+                if (descriptor.range) {
+                    samples = within(descriptor, descriptor.range.value);
+                }
+                size_t needed = descriptor.kind == Descriptor::Kind::Band  ? bands::transform(*descriptor.band, sr)
+                                : descriptor.kind == Descriptor::Kind::T60 ? kT60Frames * hop
+                                                                           : modulation::shortest(sr);
+                if (samples.second - samples.first < needed) {
+                    throw Failure("`" + descriptor.name() + "` covers " + str(samples.second - samples.first) +
+                                  " samples; it needs " + str(needed) + " at " + plainNumber(sr) + " Hz");
+                }
+                break;
+            }
+            case Descriptor::Kind::Click:
+            case Descriptor::Kind::ClickAt:
+                if (descriptor.range) {
+                    within(descriptor, descriptor.range.value);
+                }
+                if (window < clicks::shortest(sr)) {
+                    throw Failure("`" + descriptor.name() +
+                                  "` compares a jump with 50 ms on each side: it needs a window of " +
+                                  str(clicks::shortest(sr)) + " samples at " + plainNumber(sr) + " Hz; it has " +
+                                  str(window));
                 }
                 break;
             default:
@@ -774,6 +931,22 @@ static std::pair<size_t, size_t> rangeOf(const Descriptor& descriptor, size_t wi
     return descriptor.range ? descriptor.range.value.samples(sr) : std::pair<size_t, size_t>(0, window);
 }
 
+// The fewest samples a descriptor needs to compare the render with every pitch asked; absent
+// when none of them is followed.
+static Optional<size_t> shortestPitched(const Descriptor& descriptor, const std::vector<double>& asked, double sr)
+{
+    switch (descriptor.kind) {
+        case Descriptor::Kind::Noise:
+        case Descriptor::Kind::NoiseBand:
+            return noise::shortest(asked, descriptor.band, sr);
+        case Descriptor::Kind::Vibrato:
+        case Descriptor::Kind::VibratoRate:
+            return modulation::shortestVibrato(asked, sr);
+        default:
+            return pitch::shortest(asked, sr);
+    }
+}
+
 void checkPitch(const std::vector<Descriptor>& descriptors, const std::vector<AskedPitch>& asked, size_t window,
                 double sr)
 {
@@ -789,7 +962,7 @@ void checkPitch(const std::vector<Descriptor>& descriptors, const std::vector<As
                 within.push_back(one.hz);
             }
         }
-        Optional<size_t> shortest = pitch::shortest(within, sr);
+        Optional<size_t> shortest = shortestPitched(descriptor, within, sr);
         if (!shortest) {
             throw Failure("`" + descriptor.name() + "` follows a pitch asked from 20 Hz to 5 kHz; none is");
         }
@@ -861,6 +1034,11 @@ class Window {
                 settings.weights ? settings.weights.value : std::vector<double>(channels.size(), 1.0);
             fPower = bs1770::weightedPower(channels, sr, weights);
         }
+        if (std::any_of(descriptors.begin(), descriptors.end(), [](const Descriptor& descriptor) {
+                return descriptor.kind == Descriptor::Kind::Click || descriptor.kind == Descriptor::Kind::ClickAt;
+            })) {
+            fJumps = clicks::track(channels, sr);
+        }
     }
 
     size_t size() const { return fMid.size(); }
@@ -876,13 +1054,20 @@ class Window {
             case Descriptor::Kind::Roughness:
             case Descriptor::Kind::Sharpness:
                 return psychoacoustics::frameSamples(fSampleRate);
+            case Descriptor::Kind::Band:
+                return bands::transform(*descriptor.band, fSampleRate);
+            case Descriptor::Kind::Tremolo:
+            case Descriptor::Kind::TremoloRate:
+                return modulation::shortest(fSampleRate);
             case Descriptor::Kind::Pitch:
             case Descriptor::Kind::Clarity:
-                return std::max<size_t>(
-                    pitch::shortest(std::vector<double>(fAsked.begin() + bounds.first, fAsked.begin() + bounds.second),
-                                    fSampleRate)
-                        .value,
-                    1);
+            case Descriptor::Kind::Noise:
+            case Descriptor::Kind::NoiseBand:
+            case Descriptor::Kind::Vibrato:
+            case Descriptor::Kind::VibratoRate: {
+                std::vector<double> asked(fAsked.begin() + bounds.first, fAsked.begin() + bounds.second);
+                return std::max<size_t>(shortestPitched(descriptor, asked, fSampleRate).value, 1);
+            }
             case Descriptor::Kind::LufsMomentary:
                 return bs1770::kBlockSteps * bs1770::stepSamples(fSampleRate);
             case Descriptor::Kind::LufsShort:
@@ -892,7 +1077,7 @@ class Window {
         }
     }
 
-    // A followed descriptor on the samples [from, to) alone.
+    // A followed descriptor, or a t60, on the samples [from, to) alone.
     double over(const Descriptor& descriptor, size_t from, size_t to) const
     {
         const double* mid  = fMid.data() + from;
@@ -914,6 +1099,33 @@ class Window {
                 return pitch::cents(pitch::track(mid, fAsked.data() + from, size, sr));
             case Descriptor::Kind::Clarity:
                 return pitch::clarity(pitch::track(mid, fAsked.data() + from, size, sr));
+            case Descriptor::Kind::Band:
+                return energyDb(bands::power(mid, size, sr, *descriptor.band));
+            case Descriptor::Kind::T60:
+                return bands::t60(descriptor.band ? bands::filter(mid, size, sr, *descriptor.band).data() : mid, size,
+                                  sr, fHop);
+            case Descriptor::Kind::Click:
+                return clicks::largest(fJumps.data() + from, size);
+            case Descriptor::Kind::ClickAt: {
+                Optional<size_t> place = clicks::place(fJumps.data() + from, size);
+                return place ? double(from + *place) / sr : kNaN;
+            }
+            case Descriptor::Kind::Noise:
+            case Descriptor::Kind::NoiseBand: {
+                Optional<noise::Noise> found = noise::split(mid, fAsked.data() + from, size, sr, descriptor.band);
+                if (!found || (!descriptor.band && !((*found).whole >= noise::kSilent))) {
+                    return kNaN;
+                }
+                return energyDb(descriptor.band ? (*found).noise : (*found).noise / (*found).whole);
+            }
+            case Descriptor::Kind::Vibrato:
+                return modulation::vibrato(mid, fAsked.data() + from, size, sr).depth;
+            case Descriptor::Kind::VibratoRate:
+                return modulation::vibrato(mid, fAsked.data() + from, size, sr).rate;
+            case Descriptor::Kind::Tremolo:
+                return modulation::tremolo(mid, size, sr).depth;
+            case Descriptor::Kind::TremoloRate:
+                return modulation::tremolo(mid, size, sr).rate;
             case Descriptor::Kind::LufsMomentary:
             case Descriptor::Kind::LufsShort:
                 return bs1770::maxSliding(std::vector<double>(fPower.begin() + from, fPower.begin() + to),
@@ -984,6 +1196,7 @@ class Window {
     size_t                     fHop;
     std::vector<double>        fMid;
     std::vector<double>        fPower;
+    std::vector<double>        fJumps;  // how each sample jumps against those around it
 };
 
 }  // namespace
@@ -995,8 +1208,9 @@ std::vector<double> describe(const Channels& channels, double sr, const std::vec
     std::vector<double> values;
     for (const Descriptor& descriptor : descriptors) {
         std::pair<size_t, size_t> samples = rangeOf(descriptor, window.size(), sr);
-        values.push_back(descriptor.isFollowed() ? window.over(descriptor, samples.first, samples.second)
-                                                 : window.whole(descriptor));
+        bool stretch = descriptor.isFollowed() || descriptor.kind == Descriptor::Kind::T60;
+        values.push_back(stretch ? window.over(descriptor, samples.first, samples.second)
+                                 : window.whole(descriptor));
     }
     return values;
 }
@@ -1074,8 +1288,8 @@ void checkEvery(const std::vector<Descriptor>& descriptors, double every, size_t
     if (std::none_of(descriptors.begin(), descriptors.end(),
                      [](const Descriptor& descriptor) { return descriptor.isFollowed(); })) {
         throw Failure(
-            "--describe-every follows loudness, centroid, width, roughness, sharpness, pitch, clarity, "
-            "lufs-momentary, lufs-short and sample-peak; none is asked");
+            "--describe-every follows every descriptor but attack, decay, t60, sustain, lufs, lra and "
+            "true-peak; no other is asked");
     }
     for (const Descriptor& descriptor : descriptors) {
         if (!descriptor.isFollowed() || !descriptor.range) {

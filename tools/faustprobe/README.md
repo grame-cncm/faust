@@ -66,6 +66,12 @@ faustprobe --double --sr 48000 -n 48000 --quiet --describe roughness,sharpness -
 # does it play the pitch it is asked, and when not? every 50 ms of the note
 faustprobe --double --sr 48000 -n 48000 --in zero --quiet --describe pitch,clarity --describe-pitch key --describe-every 0.05 tests/dsp/tone.dsp
 
+# where is the sound, how long does each band ring, is there a click and when?
+faustprobe --double --sr 48000 -n 96000 --quiet --describe bands,t60,t60:1000,click,click-at file.dsp
+
+# breath or aliasing beside the partials, and the vibrato
+faustprobe --double --sr 48000 -n 96000 --in zero --quiet --describe noise,noise-band:4000,vibrato,vibrato-rate --describe-pitch key tests/dsp/tone.dsp
+
 # fit controls by descent: a program whose outputs are a loss and its gradients
 faustprobe --double --in white:1 --block 256 --train g1,g2 --fd-check=both tests/dsp/gain_fit.dsp
 
@@ -262,7 +268,7 @@ window, with the smallest and the largest value of each and the start of the str
 that has it: a mean over a note hides an attack that starts flat. A value is the
 descriptor's own definition on that stretch alone; one that needs more (`centroid` a
 transform, `pitch` a window at that pitch, `lufs-momentary` 400 ms, ...) is read over
-its shortest, centred on the stretch. `attack`, `decay`, `sustain`, `lufs`, `lra` and
+its shortest, centred on the stretch. `attack`, `decay`, `t60`, `sustain`, `lufs`, `lra` and
 `true-peak` describe a whole note or programme and are not followed. A sweep gets the
 columns `NAME_min`, `NAME_min_at`, `NAME_max`, `NAME_max_at` and `NAME_missing` (the
 stretches without a value), a JSON document the object `describe_every`.
@@ -282,6 +288,33 @@ $ faustprobe --double --sr 48000 -n 24000 --in zero --quiet --at 9600 cents=-60 
 
 `pitch.cpp` is a port of the module of the same name of faust-rs's `probe`, whose user
 guide gives the limits of the measure.
+
+## Bands, decays, clicks, noise, modulations
+
+Each takes a stretch `[:A..B]`, and all but `t60` are followed by `--describe-every`. The
+bands are the third octaves of IEC 61260-1, by their nominal frequency from 20 to
+20000 Hz; `bands`, `t60-bands` and `noise-bands` stand for the 21 from 100 Hz to 10 kHz.
+
+- `band:HZ`: the level of the mid in a band, dB; a full-scale sine reads -3.01 in its
+  band (`bands.h`);
+- `t60`, `t60:HZ`: the time the mid, or a band of it, takes to fall by 60 dB, s: the
+  T30 of ISO 3382, by Schroeder's backward integration. `NaN` when the end is not
+  50 dB below the loudest frame;
+- `click`: the largest second difference of an output against those from 2 to 50 ms
+  around it, dB: about 0 for what repeats, tens of dB for a cut or a step in a smooth
+  sound. A step no sharper than the edges of the sound itself is not seen. `click-at`:
+  when it is, s; `NaN` under 6 dB (`clicks.h`);
+- `noise`: what is beside the harmonics of the pitch played, near the one of
+  `--describe-pitch`, dB against the whole: breath, hiss, aliasing, and what a vibrato
+  spreads. `noise-band:HZ`: its level in a band, to compare with `band:HZ` (`noise.h`);
+- `vibrato` (cents) and `vibrato-rate` (Hz), `tremolo` (dB) and `tremolo-rate`: the
+  sinusoid from 0.5 to 20 Hz that explains the most of the pitch, or of the level, on
+  half a second at least; the depth is half of what it moves from end to end
+  (`modulation.h`).
+
+They are ports of the modules of the same names of faust-rs's `probe`, whose user guide
+gives examples and the limits of each measure. `tests/unit` checks them on sounds of
+known answer: tones, noise, falls, cuts and modulations.
 
 ## How it was checked
 
@@ -314,7 +347,10 @@ guide gives the limits of the measure.
   the three implementations (tones at MIDI keys 28 to 108, sines, noise and an
   impulse, at 22.05 to 96 kHz, every descriptor in time, sweeps, JSON, `--nvoices`,
   the refusals), the same messages and the same values within 3e-11, but for a
-  `sample-peak` under -6400 dB, where the compilers round subnormals differently.
+  `sample-peak` under -6400 dB, where the compilers round subnormals differently;
+- bands, decays, clicks, noise and modulations (72 more commands): the same messages,
+  the same values within 3e-11, but for bands that hold nothing but rounding (2e-9 of a
+  level under -196 dB) and one `peak_at`, of a peak reached twice.
 
 ## Layout
 
@@ -332,6 +368,10 @@ guide gives the limits of the measure.
 | `roughness`, `sharpness` | the roughness of Daniel & Weber (1997), the sharpness of DIN 45692: no DSP |
 | `psychoacoustics` | the frames, the listening level and the Bark scale they share |
 | `pitch` | the pitch played against the pitch asked, and its clarity: no DSP |
+| `bands` | third-octave levels and decays: no DSP |
+| `clicks` | the largest jump of a sound and when it is: no DSP |
+| `noise` | what a pitched sound holds beside its partials: no DSP |
+| `modulation` | vibrato and tremolo, their depth and rate: no DSP |
 | `audio` | `.wav`, `.npy`, raw samples |
 | `text`, `json` | how a number and a document are written |
 | `provenance` | the tool, the build and the libfaust a document names |

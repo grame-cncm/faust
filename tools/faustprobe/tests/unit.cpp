@@ -17,8 +17,12 @@
 
 #include "../analysis.h"
 #include "../audio.h"
+#include "../bands.h"
 #include "../bs1770.h"
+#include "../clicks.h"
 #include "../json.h"
+#include "../modulation.h"
+#include "../noise.h"
 #include "../pitch.h"
 #include "../roughness.h"
 #include "../sharpness.h"
@@ -778,6 +782,239 @@ static void pitchTests()
     }
 }
 
+// n samples of a function of the time.
+static std::vector<double> made(size_t n, const std::function<double(double)>& f)
+{
+    std::vector<double> x(n);
+    for (size_t i = 0; i < n; i++) {
+        x[i] = f(double(i) / kSr);
+    }
+    return x;
+}
+
+// Third-octave levels and decays, on tones, a noise and falls made to measure.
+static void bandTests()
+{
+    const std::vector<double>& names = bands::nominal();
+    near(double(bands::usual().size()), 21, 0, "the usual bands");
+    near(bands::usual().front() + bands::usual().back(), 10100, 0, "from 100 Hz to 10 kHz");
+    for (size_t k = 0; k + 1 < names.size(); k++) {
+        near(bands::edges(names[k]).second / bands::edges(names[k + 1]).first, 1.0, 1e-12, "the bands touch");
+    }
+    auto level = [](const std::vector<double>& x, double hz) {
+        return 10.0 * log10(bands::power(x.data(), x.size(), kSr, hz));
+    };
+    for (size_t k : {4, 7, 17, 29}) {
+        double              middle = sqrt(bands::edges(names[k]).first * bands::edges(names[k]).second);
+        std::vector<double> x      = made(72000, [&](double t) { return sin(2.0 * M_PI * middle * t); });
+        near(level(x, names[k]), -3.0103, 0.02, "a tone in its band");
+        between(level(x, names[k - 1]), -400.0, -25.0, "the next band");
+        between(level(x, names[k - 2]), -400.0, -60.0, "the one after");
+    }
+    std::vector<double> noise = whiteNoise(480000);
+    for (double hz : {100.0, 1000.0, 10000.0}) {
+        double wide = bands::edges(hz).second - bands::edges(hz).first;
+        near(level(noise, hz), 10.0 * log10(power(noise) * wide / (kSr / 2.0)), 4.0 / sqrt(wide) + 0.05,
+             "white noise in a band");
+    }
+    for (double seconds : {0.3, 1.0, 2.0}) {
+        std::vector<double> x = whiteNoise(size_t(1.5 * seconds * kSr));
+        for (size_t i = 0; i < x.size(); i++) {
+            x[i] *= pow(10.0, -3.0 * double(i) / kSr / seconds);
+        }
+        near(bands::t60(x.data(), x.size(), kSr, 480) / seconds, 1.0, 0.03, "a decay");
+        nan(bands::t60(x.data(), x.size() / 2, kSr, 480), "a decay cut short");
+    }
+    // two bands of one sound, each with its own time
+    std::vector<double> x = made(96000, [](double t) {
+        return sin(2.0 * M_PI * 250.0 * t) * pow(10.0, -2.0 * t) + sin(2.0 * M_PI * 4000.0 * t) * pow(10.0, -7.5 * t);
+    });
+    for (const auto& one : {std::make_pair(250.0, 1.5), std::make_pair(4000.0, 0.4)}) {
+        std::vector<double> band = bands::filter(x.data(), x.size(), kSr, one.first);
+        near(bands::t60(band.data(), band.size(), kSr, 480) / one.second, 1.0, 0.02, "the decay of a band");
+    }
+    nan(bands::t60(std::vector<double>(48000, 0.0).data(), 48000, kSr, 480), "the decay of a silence");
+}
+
+// Clicks: none in what repeats, in a noise or in a fade; a cut and a step where they are.
+static void clickTests()
+{
+    auto click = [](const std::vector<double>& x, double& db) {
+        std::vector<double> ratios = clicks::track({x}, kSr);
+        db                         = clicks::largest(ratios.data(), ratios.size());
+        Optional<size_t> place     = clicks::place(ratios.data(), ratios.size());
+        return place ? double(*place) : -1.0;
+    };
+    double db;
+    auto   sine = [](double t) { return 0.5 * sin(2.0 * M_PI * 440.0 * t); };
+    near(click(made(48000, sine), db), -1, 0, "no click in a sine");
+    between(db, -1.0, 1.0, "the largest jump of a sine");
+    near(click(made(48000, [](double t) { return fmod(110.0 * t, 1.0) - 0.5; }), db), -1, 0, "none in a sawtooth");
+    near(click(whiteNoise(48000), db), -1, 0, "none in a noise");
+    near(click(std::vector<double>(48000, 0.0), db), -1, 0, "none in a silence");
+    near(db, -std::numeric_limits<double>::infinity(), 0, "the jumps of a silence");
+    near(click(made(48000, [&](double t) { return sine(t) * std::min(std::max((0.4 - t) / 0.01, 0.0), 1.0); }), db),
+         -1, 0, "none in a fade of 10 ms");
+    near(click(made(48000, [&](double t) { return t < 0.4004 ? sine(t) : 0.0; }), db), 19219, 2, "a cut");
+    between(db, 40.0, 60.0, "how sharp the cut is");
+    near(click(made(48000, [](double t) { return t < 0.4 ? 0.1 : 0.2; }), db), 19200, 2, "a step");
+    near(db, 80.0, 0.1, "0.1 against 1e-5");
+
+    // one output is enough, and two clicks within 50 ms hide one another
+    std::vector<double> quiet = made(48000, sine), clicked = quiet;
+    clicked[20000] += 0.2;
+    std::vector<double> ratios = clicks::track({quiet, clicked}, kSr);
+    near(double(*clicks::place(ratios.data(), ratios.size())), 20000, 0, "a click of the second output");
+    clicked[21000] += 0.2;
+    near(click(clicked, db), -1, 0, "two clicks close to one another");
+}
+
+// The noise beside the partials: none in a tone, all of a noise, what is mixed in between.
+static void noiseTests()
+{
+    auto share = [](const std::vector<double>& x, double hz) {
+        std::vector<double> asked(x.size(), hz);
+        noise::Noise        found = *noise::split(x.data(), asked.data(), x.size(), kSr, Optional<double>());
+        return 10.0 * log10(found.noise / found.whole);
+    };
+    std::vector<double> white = whiteNoise(96000);
+    for (double hz : {41.2, 196.0, 440.0, 1760.0, 4186.0}) {
+        for (double off : {0.0, 37.0, -80.0}) {
+            between(share(tone([&](double) { return hz * cents(off); }, 1.0, kSr), hz), -400.0, -75.0, "a tone alone");
+        }
+        between(share(white, hz), -0.5, 0.0, "a noise alone");
+    }
+    for (double hz : {55.0, 440.0, 1760.0}) {
+        std::vector<double> x = tone([&](double) { return hz; }, 2.0, kSr);
+        for (double below : {10.0, 20.0, 40.0, 60.0}) {
+            double              ratio = pow(10.0, below / 10.0), gain = sqrt(power(x) / power(white) / ratio);
+            std::vector<double> mixed(x), added(x.size());
+            for (size_t i = 0; i < x.size(); i++) {
+                added[i] = gain * white[i];
+                mixed[i] += added[i];
+            }
+            near(share(mixed, hz), -10.0 * log10(1.0 + ratio), 0.6, "a noise under a tone");
+            if (hz == 440.0 && below == 20.0) {
+                std::vector<double> asked(x.size(), hz);
+                for (double band : {1000.0, 5000.0}) {
+                    noise::Noise found = *noise::split(mixed.data(), asked.data(), x.size(), kSr, band);
+                    near(10.0 * log10(found.noise / bands::power(added.data(), added.size(), kSr, band)), 0.0, 0.8,
+                         "the noise of a band");
+                }
+            }
+        }
+    }
+    // a small change of the pitch asked: the partials are at the one played
+    std::vector<double> x = tone([](double) { return 220.0 * cents(45.0); }, 1.0, kSr), asked(x.size(), 220.0);
+    std::fill(asked.begin() + 24000, asked.end(), 220.0 * cents(45.0));
+    noise::Noise found = *noise::split(x.data(), asked.data(), x.size(), kSr, Optional<double>());
+    between(found.noise / found.whole, 0.0, 1e-7, "a change of the pitch asked");
+    // and one too low for what is left hides none after it
+    std::fill(asked.begin(), asked.end(), 220.0);
+    std::fill(asked.begin(), asked.begin() + 30000, 25.0);
+    found = *noise::split(x.data() + 18000, asked.data() + 18000, 30000, kSr, Optional<double>());
+    between(found.noise / found.whole, 0.0, 1e-7, "a low pitch before a higher one");
+    std::fill(asked.begin(), asked.end(), 0.0);
+    near(double(noise::split(x.data(), asked.data(), x.size(), kSr, Optional<double>()).has), 0, 0, "no pitch asked");
+}
+
+// Vibratos and tremolos of known depth and rate.
+static void modulationTests()
+{
+    auto swing = [](double rate, double t) { return sin(2.0 * M_PI * rate * t + 0.7); };
+    for (double hz : {110.0, 440.0, 1760.0}) {
+        std::vector<double> asked(96000, hz);
+        for (const auto& one : {std::make_pair(1.3, 10.0), std::make_pair(5.5, 30.0), std::make_pair(15.0, 20.0)}) {
+            // a glide under it is not a vibrato
+            std::vector<double> x = tone(
+                [&](double t) { return hz * cents(8.0 * t + one.second * swing(one.first, t)); }, 2.0, kSr);
+            modulation::Modulation got = modulation::vibrato(x.data(), asked.data(), x.size(), kSr);
+            near(got.rate, one.first, 0.05, "the rate of a vibrato");
+            near(got.depth / one.second, 1.0, 0.05, "its depth");
+        }
+    }
+    // a low note smooths a fast one away: next to nothing is left, and it is not made up
+    std::vector<double> low(96000, 41.2);
+    auto lowVibrato = [&](double rate) {
+        std::vector<double> x = tone([&](double t) { return 41.2 * cents(20.0 * swing(rate, t)); }, 2.0, kSr);
+        return modulation::vibrato(x.data(), low.data(), x.size(), kSr);
+    };
+    near(lowVibrato(8.0).depth, 20.0, 0.6, "the vibrato of a low note");
+    near(lowVibrato(8.0).rate, 8.0, 0.05, "its rate");
+    between(lowVibrato(19.0).depth, 0.0, 1.0, "one that a window smooths away");
+    nan(lowVibrato(19.0).rate, "its rate");
+    for (const auto& one : {std::make_pair(1.3, 0.5), std::make_pair(5.5, 0.1), std::make_pair(19.0, 0.2)}) {
+        std::vector<double> x = tone([](double) { return 440.0; }, 2.0, kSr);
+        for (size_t i = 0; i < x.size(); i++) {
+            // under a decay of 10 dB/s
+            double t = double(i) / kSr;
+            x[i] *= (1.0 + one.second * swing(one.first, t)) * pow(10.0, -0.5 * t);
+        }
+        double                 m     = one.second;
+        double                 depth = 40.0 / log(10.0) * (1.0 - sqrt(1.0 - m * m)) / m;
+        modulation::Modulation got   = modulation::tremolo(x.data(), x.size(), kSr);
+        near(got.rate, one.first, 0.05, "the rate of a tremolo");
+        near(got.depth / depth, 1.0, 0.05, "its depth");
+    }
+    std::vector<double> steady = tone([](double) { return 220.0; }, 1.0, kSr), asked(48000, 220.0);
+    nan(modulation::vibrato(steady.data(), asked.data(), 48000, kSr).rate, "a steady pitch");
+    nan(modulation::tremolo(steady.data(), 48000, kSr).rate, "a steady level");
+    std::vector<double> silence(48000, 0.0);
+    nan(modulation::vibrato(whiteNoise(48000).data(), asked.data(), 48000, kSr).depth, "the vibrato of a noise");
+    nan(modulation::vibrato(silence.data(), asked.data(), 48000, kSr).depth, "the vibrato of a silence");
+    nan(modulation::tremolo(silence.data(), 48000, kSr).depth, "the tremolo of a silence");
+}
+
+// Their names, what they are refused, and a click in time.
+static void bandedDescriptors()
+{
+    std::vector<std::string> names;
+    for (const Descriptor& one :
+         parseDescriptors("band:31.5,band:1000:0..1,t60,t60:0..1,t60:500,t60:500:0..1,click-at:0.1..0.2,noise,"
+                          "noise-band:12500,vibrato-rate:0..1,tremolo")) {
+        names.push_back(one.name());
+    }
+    same(join(names, ","),
+         "band:31.5,band:1000:0..1,t60,t60:0..1,t60:500,t60:500:0..1,click-at:0.1..0.2,noise,noise-band:12500,"
+         "vibrato-rate:0..1,tremolo",
+         "the names");
+    std::vector<Descriptor> all = parseDescriptors("t60-bands:0..1");
+    near(double(all.size()), 21, 0, "a descriptor per band");
+    same(all.front().name() + " " + all.back().name(), "t60:100:0..1 t60:10000:0..1", "the first and the last");
+    auto refused = [](const std::string& list, size_t window, double sr) {
+        try {
+            checkDescriptors(parseDescriptors(list), DescribeSettings(), 1, window, sr);
+            same("nothing", "a refusal", list.c_str());
+        } catch (const Failure&) {
+        }
+    };
+    for (const char* list : {"band", "band:0..1", "band:1050", "band:1000:", "t60:1000:2", "t60:inf", "noise-band",
+                             "noise:1000", "bands:1000", "bands,band:1000", "click:0.1"}) {
+        refused(list, 480000, 48000.0);
+    }
+    refused("band:16000", 96000, 32000.0);
+    refused("band:100", 4096, 48000.0);
+    refused("tremolo:0..0.5", 48000, 48000.0);
+    refused("t60:0..0.05", 48000, 48000.0);
+    refused("click", 4799, 48000.0);
+    refused("vibrato:0..2", 48000, 48000.0);
+
+    std::vector<double> x = made(48000, [](double t) { return 0.5 * sin(2.0 * M_PI * 440.0 * t); });
+    x[15000] += 0.1;
+    x[40000] += 0.3;
+    std::vector<Descriptor> list  = parseDescriptors("click-at,click-at:0.1..0.5");
+    std::vector<double>     whole = describe({x}, kSr, list, DescribeSettings(), {});
+    near(whole[0], 40000.0 / kSr, 0, "the largest click");
+    near(whole[1], 15000.0 / kSr, 0, "that of a stretch");
+    std::vector<Optional<double>> every = follow({x}, kSr, list, DescribeSettings(), {}, 0.25)[0].values;
+    nan(*every[0], "no click in a stretch");
+    near(*every[1], 15000.0 / kSr, 0, "the first click");
+    near(*every[3], 40000.0 / kSr, 0, "the second");
+    list  = parseDescriptors("noise");
+    nan(describe({std::vector<double>(48000, 0.5)}, kSr, list, DescribeSettings(), std::vector<double>(48000, 440.0))[0],
+        "the noise of a constant");
+}
+
 // --describe-every: which samples a stretch reads, its extremes, what is refused.
 static void followedDescriptors()
 {
@@ -936,6 +1173,11 @@ int main()
     sharpnessTests();
     psychoacousticDescriptors();
     pitchTests();
+    bandTests();
+    clickTests();
+    noiseTests();
+    modulationTests();
+    bandedDescriptors();
     followedDescriptors();
     printf(gFailures == 0 ? "unit: all passed\n" : "unit: %d failure(s)\n", gFailures);
     return gFailures == 0 ? 0 : 1;

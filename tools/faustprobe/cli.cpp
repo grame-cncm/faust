@@ -101,8 +101,17 @@ Sweeps and measures:
                                (Daniel & Weber, asper), sharpness[:A..B] (DIN
                                45692, acum), pitch[:A..B] (cents from the one
                                of --describe-pitch), clarity[:A..B] (how clear
-                               it is, 0 to 1), and the BS.1770 / EBU R 128
-                               measures lufs, lufs-momentary, lufs-short, lra,
+                               it is, 0 to 1), band:HZ[:A..B] (level in a
+                               third-octave band, dB), t60[:HZ][:A..B] (T30 of
+                               ISO 3382, s), click[:A..B] (largest jump against
+                               those around it, dB), click-at[:A..B] (when, s),
+                               noise[:A..B] (beside the partials of that pitch,
+                               dB against the whole), noise-band:HZ[:A..B] (its
+                               level, dB), vibrato[:A..B] (cents), tremolo[:A..B]
+                               (dB), vibrato-rate[:A..B], tremolo-rate[:A..B]
+                               (Hz), bands, t60-bands and noise-bands for the 21
+                               bands from 100 Hz to 10 kHz, and the BS.1770 / EBU
+                               R 128 measures lufs, lufs-momentary, lufs-short, lra,
                                sample-peak, true-peak
   --lufs-weights G0,G1,...     BS.1770 weight of each output for lufs,
                                lufs-momentary, lufs-short and lra [default: 1
@@ -111,7 +120,8 @@ Sweeps and measures:
   --describe-fft N             Transform length of centroid [default: 2048]
   --describe-spl DB            Sound pressure level at which roughness and
                                sharpness hear a signal of RMS 1 [default: 94]
-  --describe-pitch HZ|PATH     The pitch asked, for pitch and clarity: in Hz, or
+  --describe-pitch HZ|PATH     The pitch asked, for pitch, clarity, noise,
+                               noise-band, vibrato and vibrato-rate: in Hz, or
                                the control that asks for it (a MIDI key when it
                                is named key, note or midi, in Hz otherwise;
                                midi:PATH or hz:PATH says it)

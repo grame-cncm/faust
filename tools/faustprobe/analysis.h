@@ -113,8 +113,10 @@ struct DescribeRange {
 // reads the mid. The kinds from Lufs on are, and are defined in bs1770.h: they read every
 // output, K-weighted from the window's first frame, summed with --lufs-weights. Roughness and
 // Sharpness, defined in roughness.h and sharpness.h, read the mid at the level of
-// --describe-spl. Pitch and Clarity, defined in pitch.h, compare the mid with the pitch of
-// --describe-pitch.
+// --describe-spl. Pitch and Clarity, defined in pitch.h, Noise and NoiseBand, in noise.h, and
+// Vibrato and VibratoRate, in modulation.h, compare the mid with the pitch of
+// --describe-pitch. Band and T60 are defined in bands.h, Click and ClickAt in clicks.h,
+// Tremolo and TremoloRate in modulation.h.
 struct Descriptor {
     enum class Kind {
         Loudness,
@@ -127,6 +129,16 @@ struct Descriptor {
         Sharpness,      // of DIN 45692, acum; NaN without loudness
         Pitch,          // from the pitch asked to the pitch played, cents; NaN without a clear one
         Clarity,        // how clear that pitch is, 0 to 1; NaN when nothing can be compared
+        Band,           // level in a third-octave band, dB
+        T60,            // time to fall by 60 dB, in a band or not, seconds; NaN when it still rings
+        Click,          // largest jump of an output against those around it, dB
+        ClickAt,        // when it is, seconds from the window's start; NaN under 6 dB
+        Noise,          // what is beside the partials against the whole, dB
+        NoiseBand,      // the level of it in a band, dB
+        Vibrato,        // depth of the modulation of the pitch, cents
+        VibratoRate,    // its rate, Hz
+        Tremolo,        // depth of the modulation of the level, dB
+        TremoloRate,    // its rate, Hz
         Lufs,           // integrated loudness, LUFS; -inf when no block passes the gates
         LufsMomentary,  // largest 400 ms loudness at any frame, LUFS
         LufsShort,      // the same over 3 s
@@ -136,6 +148,7 @@ struct Descriptor {
     };
     Kind                    kind = Kind::Loudness;
     double                  db   = 30.0;  // the fall of Decay
+    Optional<double>        band;         // nominal frequency of Band, NoiseBand and maybe T60, Hz
     Optional<DescribeRange> range;
 
     // The canonical spelling, which heads the descriptor's column.
@@ -151,7 +164,8 @@ struct Descriptor {
     bool        isFollowed() const;
 };
 
-// Parses --describe. checkDescriptors() refuses, before any render, what cannot be
+// Parses --describe: bands, t60-bands and noise-bands stand for the descriptors of the
+// 21 bands from 100 Hz to 10 kHz. checkDescriptors() refuses, before any render, what cannot be
 // measured on that window; describe() then assumes what it verified.
 std::vector<Descriptor> parseDescriptors(const std::string& text);
 void                    checkDescriptors(const std::vector<Descriptor>& descriptors, const DescribeSettings& settings,
@@ -174,7 +188,8 @@ std::vector<double>     describe(const Channels& channels, double sr, const std:
 // In time, --describe-every: a descriptor on the consecutive stretches of the window. A
 // value is the descriptor's own definition on that stretch alone; one that needs more is read
 // over its shortest, centred on the stretch and moved within the window, or within its own
-// A..B, at the ends. attack, decay, sustain, lufs and lra describe a whole note or
+// A..B, at the ends. (A click alone is compared with what is around it, in the stretch or
+// not.) attack, decay, t60, sustain, lufs and lra describe a whole note or
 // programme, and true-peak reads across stretches: they are not followed.
 struct Followed {
     Descriptor                    descriptor;

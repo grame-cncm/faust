@@ -932,7 +932,8 @@ Measures::Measures(const Args& args, size_t outputs, size_t window, int sampleRa
         }
         if (compared == fDescriptors.end() && args.describePitch) {
             throw Failure(
-                "--describe-pitch is the pitch `pitch` and `clarity` compare the render with; neither is asked");
+                "--describe-pitch is the pitch `pitch`, `clarity`, `noise`, `noise-band`, `vibrato` and "
+                "`vibrato-rate` compare the render with; none is asked");
         }
         if (fEvery) {
             checkEvery(fDescriptors, *fEvery, window, fSampleRate);
@@ -1246,6 +1247,29 @@ static bool whyNoValue(const Descriptor& descriptor, double value, std::string& 
             break;
         case Descriptor::Kind::Clarity:
             why = "its stretch is silent, or asks no steady pitch";
+            break;
+        case Descriptor::Kind::T60:
+            why = "it does not fall by 50 dB, or still rings when its stretch ends (or is silent)";
+            break;
+        case Descriptor::Kind::ClickAt:
+            why = "no jump is 6 dB above those around it: there is no click";
+            break;
+        case Descriptor::Kind::Noise:
+        case Descriptor::Kind::NoiseBand:
+            why = "its stretch is silent, or asks no steady pitch";
+            break;
+        case Descriptor::Kind::Vibrato:
+            why = "fewer than half of its windows have a clear pitch within 120 cents of the one asked, or "
+                  "nothing moves from 0.5 to 20 Hz";
+            break;
+        case Descriptor::Kind::VibratoRate:
+            why = "there is no vibrato of 1 cent or more to time";
+            break;
+        case Descriptor::Kind::Tremolo:
+            why = "its stretch is silent, or nothing moves from 0.5 to 20 Hz";
+            break;
+        case Descriptor::Kind::TremoloRate:
+            why = "there is no tremolo of 0.1 dB or more to time";
             break;
         case Descriptor::Kind::Lra:
             why = "no 3 s block is above its gates (-70 LUFS, then -20 LU)";

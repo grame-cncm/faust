@@ -39,18 +39,38 @@
 #define __faustprobe_pitch__
 
 #include <cstddef>
+#include <utility>
 #include <vector>
 
 #include "text.h"
 
 namespace pitch {
 
+// Seconds between two windows.
+constexpr double kHopSeconds = 0.005;
+
 // One window's pitch.
 struct Frame {
     size_t start   = 0;    // its first sample
     double cents   = 0.0;  // from the pitch asked; NaN when no dip is found
     double clarity = 0.0;  // 1 for a periodic sound, 0 for one that does not repeat
+
+    // Whether it has a clear pitch around the one asked, no harmonic of it.
+    bool isNear() const;
 };
+
+// Cents as a ratio of frequencies.
+double                    ratio(double cents);
+// Whether a pitch asked is followed.
+bool                      isFollowed(double hz);
+// Whether the pitches asked stay within 50 cents of the first.
+bool                      isSteady(const double* asked, size_t size);
+// The seconds a window at the pitch asked lasts, and those between the two sounds it
+// compares.
+std::pair<double, double> spans(double asked, double sr);
+// The pitch played in the middle of 'size' samples, Hz: that of the window there, or the
+// one asked when it has no clear one around it.
+double                    atTheMiddle(const double* signal, const double* asked, size_t size, double sr);
 
 // The fewest samples a stretch needs for one window of every pitch asked, Hz;
 // absent when none of them is followed.

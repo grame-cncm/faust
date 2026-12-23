@@ -18,8 +18,6 @@
 namespace pitch {
 
 static const double kNaN = std::numeric_limits<double>::quiet_NaN();
-// Seconds between two windows.
-static const double kHopSeconds = 0.005;
 // The pitches that are followed, Hz.
 static const double kLowest  = 20.0;
 static const double kHighest = 5000.0;
@@ -39,15 +37,30 @@ static const double kSilent = 1e-12;
 // The clarity from which a pitch is one.
 static const double kClear = 0.8;
 
-// Cents as a ratio of frequencies.
-static double ratio(double cents)
+double ratio(double cents)
 {
     return exp2(cents / 1200.0);
 }
 
-static bool followed(double hz)
+bool isFollowed(double hz)
 {
     return hz >= kLowest && hz <= kHighest;
+}
+
+bool isSteady(const double* asked, size_t size)
+{
+    double steady = ratio(kSteady), first = asked[0];
+    for (size_t i = 0; i < size; i++) {
+        if (!(asked[i] / first <= steady && first / asked[i] <= steady)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool Frame::isNear() const
+{
+    return clarity >= kClear && fabs(cents) <= kSpan;
 }
 
 namespace {
@@ -72,7 +85,7 @@ Optional<size_t> shortest(const std::vector<double>& asked, double sr)
 {
     Optional<size_t> most;
     for (double hz : asked) {
-        if (followed(hz)) {
+        if (isFollowed(hz)) {
             most = std::max(most.value, Shape(hz, sr).reach);
         }
     }
@@ -112,7 +125,7 @@ static double variance(const double* x, size_t size)
 static bool window(const double* x, const double* asked, size_t size, double sr, Frame& frame)
 {
     double first = asked[0];
-    if (!followed(first)) {
+    if (!isFollowed(first)) {
         return false;
     }
     Shape shape(first, sr);
@@ -122,11 +135,8 @@ static bool window(const double* x, const double* asked, size_t size, double sr,
     double periods  = shape.periods;
     size_t width    = shape.width;
     size_t compared = width + static_cast<size_t>(periods * sr / first);
-    double steady   = ratio(kSteady);
-    for (size_t i = 0; i < compared; i++) {
-        if (!(asked[i] / first <= steady && first / asked[i] <= steady)) {
-            return false;
-        }
+    if (!isSteady(asked, compared)) {
+        return false;
     }
     if (variance(x, width) < kSilent) {
         return false;
@@ -179,6 +189,26 @@ static bool window(const double* x, const double* asked, size_t size, double sr,
     frame.cents   = cents;
     frame.clarity = std::min(std::max(1.0 - least, 0.0), 1.0);
     return true;
+}
+
+std::pair<double, double> spans(double asked, double sr)
+{
+    Shape shape(asked, sr);
+    return std::make_pair(double(shape.width) / sr, shape.periods / asked);
+}
+
+double atTheMiddle(const double* signal, const double* asked, size_t size, double sr)
+{
+    size_t half = size / 2;
+    Shape  shape(asked[half], sr);
+    size_t start = size > shape.reach ? (size - shape.reach) / 2 : 0;
+    // what window() counts its cents from
+    size_t want = start + (shape.width + static_cast<size_t>(shape.periods * sr / asked[start])) / 2;
+    Frame  frame;
+    if (window(signal + start, asked + start, size - start, sr, frame) && frame.isNear()) {
+        return asked[want] * ratio(frame.cents);
+    }
+    return asked[half];
 }
 
 std::vector<Frame> track(const double* signal, const double* asked, size_t size, double sr)

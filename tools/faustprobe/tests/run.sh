@@ -164,9 +164,26 @@ check pitch_alone 1 "compares the render with the pitch asked: give it with --de
 check pitch_unknown 1 "--describe-pitch: " --double --describe pitch --describe-pitch frequency $DSP/gain.dsp
 check pitch_short 1 "the lowest pitch asked needs" --double -n 1000 --describe pitch --describe-pitch 41 $DSP/gain.dsp
 check pitch_low_later 0 "# describe pitch:0..0.05=0.0" --double --quiet --sr 48000 -n 9600 --in zero --at 4800 key=20 --at 20000 key=10 --describe pitch:0..0.05 --describe-pitch key $DSP/tone.dsp
-check every_whole 1 "none is asked" --double --describe attack --describe-every 0.05 $DSP/gain.dsp
+check every_whole 1 "no other is asked" --double --describe attack --describe-every 0.05 $DSP/gain.dsp
 check every_long 1 "is longer than the window" --double --describe loudness --describe-every 9 $DSP/gain.dsp
 check every_needs_describe 2 "--describe <LIST>" --describe-every 0.05 $DSP/gain.dsp
+
+# Bands, decays, clicks, noise beside the partials, slow modulations: a tone switched at 0.25 s,
+# noise alone, silence, and what is refused
+check band 0 "band:315=" $TONE --set key=63 --describe band:315,pitch $DSP/tone.dsp
+check bands 0 "gain,band:100,band:125,band:160," --double -n 44100 --in white:1 --sweep gain=1 --describe bands $DSP/gain.dsp
+check t60_missing 0 "# note: t60:500 is NaN: it does not fall by 50 dB, or still rings when its stretch ends (or is silent)" --double --quiet -n 44100 --in white:1 --describe t60:500 $DSP/gain.dsp
+check click_at 0 "# every 2 0.2..0.3 click-at=0.2494" --double --quiet -n 22050 --in sine:440 --set gain=1 --at 11000 gain=0.1 --describe click-at --describe-every 0.1 $DSP/gain.dsp
+check click_none 0 "# note: click-at is NaN: no jump is 6 dB above those around it: there is no click" --double --quiet -n 22050 --in sine:440 --describe click-at $DSP/gain.dsp
+check noise_alone 0 "noise=-0." --double --quiet -n 44100 --in white:1 --describe noise --describe-pitch 440 $DSP/gain.dsp
+check noise_silent 0 "# describe noise=NaN noise-band:1000=-inf" --double --quiet -n 44100 --in zero --describe noise,noise-band:1000 --describe-pitch 440 $DSP/gain.dsp
+check vibrato_none 0 "# note: vibrato-rate is NaN: there is no vibrato of 1 cent or more to time" --double --quiet --sr 48000 -n 48000 --in zero --describe vibrato-rate --describe-pitch key $DSP/tone.dsp
+check tremolo_silent 0 "# note: tremolo is NaN: its stretch is silent, or nothing moves from 0.5 to 20 Hz" --double --quiet -n 44100 --in zero --describe tremolo $DSP/gain.dsp
+check band_unknown 1 "is not a third-octave band in \`band:1100\`; they are 20, 25, 31.5, 40," --double --describe band:1100 $DSP/gain.dsp
+check band_high 1 "the band ends at 17783 Hz, above half the sample rate (32000 Hz)" --double --sr 32000 -n 32000 --describe band:16000 $DSP/gain.dsp
+check band_short 1 "\`band:100\` covers 4096 samples; it needs 8192 at 44100 Hz" --double -n 4096 --describe band:100 $DSP/gain.dsp
+check click_short 1 "it needs a window of 4410 samples at 44100 Hz; it has 4096" --double -n 4096 --describe click $DSP/gain.dsp
+check vibrato_short 1 "the lowest pitch asked needs 23115" --double -n 22050 --describe vibrato --describe-pitch 440 $DSP/gain.dsp
 
 # --eval: a geometric impulse response, read in a library that has no process
 check eval 0 "3,0.125" --double -n 4 --eval 'onepole(0.5)' $DSP/small.lib
