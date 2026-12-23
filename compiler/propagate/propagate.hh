@@ -44,9 +44,15 @@ Tree boxPropagateSig(Tree path, Tree box, const siglist& lsig);
 void clearPropagateMemo();
 
 /**
+ * Bind a slot to a signal in the environment of propagate(). The bindings are kept in the
+ * order propagate() relies on : the slots last created first, each of them once.
+ */
+Tree pushSlotEnv(Tree slot, Tree sig, Tree slotenv);
+
+/**
  * Propagate a list of signals into a block diagram. Do memoization.
  *
- * @param slotenv environment associating slots and signals
+ * @param slotenv environment associating slots and signals, built by pushSlotEnv()
  * @param path user interface group path
  * @param box the block diagram
  * @param lsig the list of input signals to propagate

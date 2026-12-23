@@ -82,7 +82,7 @@ python3 tests/compile-tests/multiplicative-algebra.py --faust build/bin/faust
 `nested-abstractions.py` checks that an abstraction left in the diagram, `A : \(x).(B)`,
 gives the same code as its application, and that nested ones compile in a time that does not
 explode : `propagate()` keeps in its memo only the slots that occur free in a box. With the
-whole environment in the key, a chain of 18 abstractions took 2 s, twice as much for each one
+whole environment in the key, a chain of 18 abstractions took 1.3 s, twice as much for each one
 more, and `ba.selectn` in the index of `ba.selectn` three times as much for each level. The
 shallow cases (slots of outer abstractions, one abstraction with two arguments, slots inside
 recursions, groups, a route) would read a wrong slot if the reduced environment lost one.

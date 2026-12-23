@@ -60,6 +60,10 @@ CASES = {
     "exchanged": (
         UI + "F = \\(x,y).(x - 2 * y); process = (a, b : F), (b, a : F);",
         UI + "F(x,y) = x - 2 * y; process = F(a, b), F(b, a);"),
+    # an abstraction met first alone, then under another one : its slot is the older of the two
+    "older-slot": (
+        UI + "F = \\(y).(y * y + sin(y)); process = (a : F), (b : \\(x).((a + x : F) * x));",
+        UI + "F(y) = y * y + sin(y); process = F(a), F(a + b) * b;"),
     # slots read inside recursions, where the environment is lifted
     "recursion": (
         UI + "process = a, _ : \\(x,u).(b : \\(y).(u : (+ : *(x)) ~ (*(y) : + ~ *(x))));",

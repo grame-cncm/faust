@@ -137,9 +137,12 @@ static PropagateMemo gPropagateMemo;
 //
 // How: propagate() first reduces its environment to the free slots of its box. A free slot
 // that the environment does not bind is left out, so that realPropagate() still finds it
-// unbound. The reduced environment lists the slots in the order of the set, whatever the order
-// of the environment it comes from: equal bindings give the same tree. Both tables are filled
-// only below an abstraction, a program without any pays nothing.
+// unbound. Sets and environments list the slots in one order, the last created first: equal
+// bindings give the same tree, one walk along both lists reduces an environment, and nested
+// abstractions, whose inner slots are usually the last created, share the tails of their
+// lists. A program can hold more than a thousand abstractions (construction.dsp of mi-faust
+// has 1589), where a list copied at every level is felt. Both tables are filled only below an
+// abstraction, a program without any pays nothing.
 class FreeSlots {
     struct PairHash {
         size_t operator()(const std::pair<Tree, Tree>& p) const
@@ -156,6 +159,45 @@ class FreeSlots {
     SlotsMap fSlots;    // box -> set of its free slots
     EnvMap   fReduced;  // (environment, set of slots) -> reduced environment
 
+    // put the elements back in front of the list l, the last one first
+    static Tree prepend(const tvec& elements, Tree l)
+    {
+        for (auto it = elements.rbegin(); it != elements.rend(); ++it) {
+            l = cons(*it, l);
+        }
+        return l;
+    }
+
+    static Tree unionOf(Tree a, Tree b)
+    {
+        tvec front;
+        while (a != b && isList(a) && isList(b)) {
+            Tree x = hd(a);
+            Tree y = hd(b);
+            if (x->serial() >= y->serial()) {
+                front.push_back(x);
+                a = tl(a);
+            } else {
+                front.push_back(y);
+            }
+            if (y->serial() >= x->serial()) {
+                b = tl(b);
+            }
+        }
+        return prepend(front, isList(a) ? a : b);
+    }
+
+    static Tree without(Tree slot, Tree set)
+    {
+        tvec front;
+        Tree l = set;
+        while (isList(l) && hd(l)->serial() > slot->serial()) {
+            front.push_back(hd(l));
+            l = tl(l);
+        }
+        return (isList(l) && hd(l) == slot) ? prepend(front, tl(l)) : set;
+    }
+
     // Every branch is visited, not only those realPropagate() goes through: a slot too many
     // only costs a hit, a slot forgotten would be read as an unbound one.
     Tree slots(Tree box)
@@ -163,7 +205,7 @@ class FreeSlots {
         Tree slot, body;
 
         if (isBoxSlot(box)) {
-            return singleton(box);
+            return list1(box);
         }
         // a waveform holds numbers only, possibly very many
         if (box->arity() == 0 || isBoxWaveform(box)) {
@@ -175,13 +217,11 @@ class FreeSlots {
         }
         Tree res = gGlobal->nil;
         if (isBoxSymbolic(box, slot, body)) {
-            res = remElement(slot, slots(body));
+            res = without(slot, slots(body));
         } else {
             for (Tree b : box->branches()) {
                 Tree s = slots(b);
-                if (s != res) {
-                    res = setUnion(res, s);
-                }
+                res    = unionOf(res, s);
             }
         }
         fSlots.emplace(box, res);
@@ -189,6 +229,7 @@ class FreeSlots {
     }
 
    public:
+    // The environment slotenv, built by pushSlotEnv(), reduced to the free slots of box
     Tree reduce(Tree slotenv, Tree box)
     {
         if (isNil(slotenv)) {
@@ -203,14 +244,34 @@ class FreeSlots {
         if (it != fReduced.end()) {
             return it->second;
         }
-        Tree res = gGlobal->nil;
-        Tree sig;
-        for (Tree l = free; isList(l); l = tl(l)) {
-            if (searchEnv(hd(l), sig, slotenv)) {
-                res = pushEnv(hd(l), sig, res);
+        tvec front;
+        Tree env  = slotenv;
+        Tree set  = free;
+        Tree tail = gGlobal->nil;
+        while (isList(env) && isList(set)) {
+            // the body of an abstraction : its slot, then the environment of the abstraction,
+            // already reduced to the rest of the set
+            it = fReduced.find(std::make_pair(env, set));
+            if (it != fReduced.end()) {
+                tail = it->second;
+                break;
+            }
+            Tree bound = hd(hd(env));
+            Tree slot  = hd(set);
+            if (bound == slot) {
+                front.push_back(hd(env));
+            }
+            if (bound->serial() >= slot->serial()) {
+                env = tl(env);
+            }
+            if (slot->serial() >= bound->serial()) {
+                set = tl(set);
             }
         }
+        Tree res = prepend(front, tail);
         fReduced.emplace(key, res);
+        // the reduced environment is its own reduction
+        fReduced.emplace(std::make_pair(res, free), res);
         return res;
     }
 
@@ -223,6 +284,20 @@ class FreeSlots {
 };
 
 static FreeSlots gFreeSlots;
+
+Tree pushSlotEnv(Tree slot, Tree sig, Tree slotenv)
+{
+    if (isList(slotenv) && hd(hd(slotenv))->serial() >= slot->serial()) {
+        // the slot is not the last created : keep the order, an inner binding hides an outer one
+        Tree first = hd(slotenv);
+        if (hd(first) == slot) {
+            return pushEnv(slot, sig, tl(slotenv));
+        }
+        Tree rest = pushSlotEnv(slot, sig, tl(slotenv));
+        return cons(first, rest);
+    }
+    return pushEnv(slot, sig, slotenv);
+}
 
 // The memo lives as long as one compilation : its entries point to the trees of the
 // compilation, deleted with it (global::destroy, libfaust compiles again in the same
@@ -630,7 +705,7 @@ static siglist realPropagate(Tree slotenv, Tree path, Tree box, const siglist& l
 
     else if (isBoxSymbolic(box, slot, body)) {
         faustassert(lsig.size() > 0);
-        return propagate(pushEnv(slot, lsig[0], slotenv), path, body,
+        return propagate(pushSlotEnv(slot, lsig[0], slotenv), path, body,
                          listRange(lsig, 1, (int)lsig.size()));
     }
 
@@ -907,7 +982,7 @@ static siglist realPropagate(Tree slotenv, Tree path, Tree box, const siglist& l
 /**
  * Propagate a list of signals into a block diagram. Do memoization.
  *
- * @param slotenv environment associating slots and signals, first reduced to the free slots of box
+ * @param slotenv environment associating slots and signals, built by pushSlotEnv()
  * @param path user interface group path
  * @param box the block diagram
  * @param lsig the list of input signals to propagate

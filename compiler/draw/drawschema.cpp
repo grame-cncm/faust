@@ -893,7 +893,7 @@ static schema* generateAbstractionSchema(Tree slot, Tree t, const StepContext* c
             StepContext cs = body;
             cs.fIns        = siglist(1, ctx->fIns[k]);
             stepRecord(s, cs, siglist(), kStepWiring, "");
-            body.fSlotEnv = pushEnv(sl, ctx->fIns[k], body.fSlotEnv);
+            body.fSlotEnv = pushSlotEnv(sl, ctx->fIns[k], body.fSlotEnv);
             k++;
         }
         return s;
