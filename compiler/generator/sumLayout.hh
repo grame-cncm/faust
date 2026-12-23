@@ -392,10 +392,13 @@ bool filterNegative(Ops& ops, Tree coef, Tree& magnitude)
  *   computed in the sample, last ; an IIR its feedback taps from y@n to y@1, then X, or,
  *   its FIR input fused (fusedFirInput, Ops::fusable), the delayed taps of the FIR, the
  *   feedback taps, then the tap of delay 0 of the FIR. The early terms read delay lines,
- *   ready from the start of the sample, and one operation waits for the late term ; y@1
- *   last keeps the recurrence at two operations. The chain of the early terms takes the
- *   sign of its first term (no negation), and the late term is written on the left of the
- *   last addition : of two products, a C++ compiler contracts the left one into the FMA.
+ *   ready from the start of the sample, and one operation waits for the late term. y@1 is
+ *   added last to the feedback, on the left, and the late term on the left of the last
+ *   addition : of two products, a C++ compiler contracts the left one into the FMA, and the
+ *   recurrence keeps two operations. The taps of a fused FIR and of the IIR are paired by
+ *   delay ; those of the FIR beyond the order of the IIR are a chain of their own, added
+ *   after the pairs, so that the recurrence does not go through them. The chain of the early
+ *   terms carries its sign (no negation).
  * - A real FIR whose first tap is negative and the second positive starts with the second
  *   (-a + b and b - a are the same value, bit for bit) ; a first tap of coefficient -1 is a
  *   negation, not a product by -1.
@@ -490,6 +493,9 @@ V emitIIR(Tree sig, const tvec& iir, Ops& ops)
             // -> 0.78 against master-dev under -ffast-math)
             const size_t                    n = std::max(fir.size() - 1, iir.size());
             std::vector<std::pair<bool, V>> pairs;
+            // the taps of the FIR beyond the order of the IIR : in the chain of the pairs, each
+            // would be one more addition from y@1 to y
+            std::vector<std::pair<bool, V>> tail;
             for (size_t k = 1; k < n; k++) {
                 std::vector<std::pair<bool, V>> terms;
                 if (k + 1 < fir.size() && !(ops.fixed(fir[k + 1]) && isZero(fir[k + 1]))) {
@@ -503,17 +509,24 @@ V emitIIR(Tree sig, const tvec& iir, Ops& ops)
                 if (terms.size() == 2) {
                     pairs.push_back(signedSum(ops, terms[0], terms[1]));
                 } else if (terms.size() == 1) {
-                    pairs.push_back(terms[0]);
+                    (k < iir.size() ? pairs : tail).push_back(terms[0]);
                 }
             }
             V access = ops.firTap(0);
             last     = product(fir[1], access);
-            if (pairs.empty()) {
+            if (pairs.empty() && tail.empty()) {
                 return last.first ? ops.neg(last.second) : last.second;
             }
-            std::pair<bool, V> acc = pairs[0];
-            for (size_t k = 1; k < pairs.size(); k++) {
-                acc = signedSum(ops, acc, pairs[k]);
+            auto chain = [&](const std::vector<std::pair<bool, V>>& terms) {
+                std::pair<bool, V> acc = terms[0];
+                for (size_t k = 1; k < terms.size(); k++) {
+                    acc = signedSum(ops, acc, terms[k]);
+                }
+                return acc;
+            };
+            std::pair<bool, V> acc = chain(pairs.empty() ? tail : pairs);
+            if (!pairs.empty() && !tail.empty()) {
+                acc = signedSum(ops, acc, chain(tail));
             }
             flip = acc.first;
             fb   = acc.second;
@@ -530,8 +543,14 @@ V emitIIR(Tree sig, const tvec& iir, Ops& ops)
             }
             flip = early[0].first;
             fb   = early[0].second;
-            for (size_t k = 1; k < early.size(); k++) {
+            for (size_t k = 1; k + 1 < early.size(); k++) {
                 fb = (early[k].first != flip) ? ops.sub(fb, early[k].second) : ops.add(fb, early[k].second);
+            }
+            if (early.size() >= 2) {
+                // y@1 on the left : -(y@1 - fb) for fb - y@1, the sign carried to the last addition
+                const std::pair<bool, V>& y1 = early.back();
+                fb   = (y1.first != flip) ? ops.sub(y1.second, fb) : ops.add(y1.second, fb);
+                flip = y1.first;
             }
         }
         if (!flip && !last.first) {

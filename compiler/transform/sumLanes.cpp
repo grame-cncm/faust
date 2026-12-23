@@ -20,6 +20,7 @@
 #include "rewrite.hh"
 #include "decisionCone.hh"
 #include "exception.hh"
+#include "global.hh"
 #include "typedAttributes.hh"
 #include "sigtype.hh"
 #include "sumLanes.hh"
@@ -600,12 +601,19 @@ Tree gatherAndLay(Tree L, const LaneOrder* order, std::unordered_map<Tree, Tree>
             }
         }
     }
-    // the FIRs an IIR reads as its input : the emission may fuse them into it (markLateTaps)
+    // the FIRs an IIR reads as its input : the emission may fuse them into it (markLateTaps),
+    // unless enough of their taps are beyond the order of the IIR to make partial sums
     std::unordered_set<Tree> iirInputs;
     for (Tree t : nodes) {
-        tvec V;
-        if (isSigIIR(t, V) && isSigFIR(V[0])) {
-            iirInputs.insert(V[0]);
+        tvec V, F;
+        if (isSigIIR(t, V) && isSigFIR(V[0], F)) {
+            int beyond = 0;
+            for (size_t k = V.size() + 1; k < F.size(); k++) {
+                beyond += isZero(F[k]) ? 0 : 1;
+            }
+            if (!gGlobal->gLateTaps || beyond < 2 * kLanes) {
+                iirInputs.insert(V[0]);
+            }
         }
     }
     // a gathered sum -> its terms with their rates

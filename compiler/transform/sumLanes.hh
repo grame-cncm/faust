@@ -27,9 +27,10 @@
  * sum in chains of 4 terms themselves added as a balanced tree.
  *
  * A long FIR, FIR(x; c0, ..., cn), real, at the sample rate, with at least 8 taps of nonzero
- * coefficient, that no IIR reads as its input (the emission may fuse it into the IIR), is
- * the sum of its taps c_k * x@k, laid out the same way : the code generators would compute
- * it as one chain of n multiply-adds.
+ * coefficient, is the sum of its taps c_k * x@k, laid out the same way : the code generators
+ * would compute it as one chain of n multiply-adds. A FIR that an IIR reads as its input is
+ * left to the emission, which may fuse it into the IIR, unless at least 8 of its taps are
+ * beyond the order of the IIR (with -nolt, in every case).
  *
  * A sum first takes in its nested sums (step 3f.1 of the computation form) : a term that
  * is a real sum at the sample rate, or its negation, that no other signal reads, is

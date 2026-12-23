@@ -4,8 +4,10 @@
 A real FIR outside the cone of the memory decisions adds its taps from the last delay to the
 first, the tap of delay 0 (computed in the sample) last ; a real IIR adds its feedback taps
 from the last delay to y@1, then its input ; an IIR whose input is such a FIR, read by it
-alone, takes the taps of the FIR in its own chain : the delayed taps of the FIR, the feedback
-taps, then the tap of delay 0. The chain takes the sign of its first term. The cascades of
+alone, takes the taps of the FIR in its own chain : the taps of the two filters paired by
+delay, those of the FIR beyond the order of the IIR in a chain of their own, then the tap of
+delay 0. A FIR with 8 taps or more beyond the order of its IIR is not fused : it is computed in
+partial sums. The cascades of
 biquads below (coefficients of a control, and numbers) and the resonators (a positive y@1
 tap, a negative y@2 tap) give FIR and IIR nodes, in cpp, ocpp and ocpp -ls, single and double
 precision.
@@ -20,6 +22,10 @@ is computed once, and its IIRs read it).
    reassociation : over 2 000 samples of a deterministic input, the largest difference is
    below 1e-5 (single) or 1e-12 (double) of the largest output. A tap subtracted instead of
    added, or lost, is far beyond.
+3. The recurrence, in the scalar code of ocpp : y@1 goes through a bounded number of additions
+   to y, whatever the length of the FIR read by the IIR ; and when no FIR is fused into an IIR
+   of order 2, the product of y@1 is the left operand of its addition to the one of y@2 : the
+   one a C++ compiler contracts into a fused multiply-add.
 """
 
 import argparse
@@ -55,6 +61,26 @@ res(k) = + ~ (_ <: *(2 * r * cos(f * (k + 1))), (_' : *(0 - r * r)) :> _) : *(1 
 process = _ <: par(k, 4, res(k)) :> _ <: _, (_ <: _, _' :> *(0.5));
 """,
 }
+# a FIR longer than the IIR that reads it : (the program, the most additions from y@1 to y,
+# whether y@1 is on the left of the first)
+LONG = """
+fir(n) = _ <: par(k, n, @(k) * (0.9 - 0.23 * k + 0.017 * k * k)) :> _;
+gap(n) = _ <: par(k, n, @(3 * k) * (0.4 - 0.13 * k)) :> _;
+pole(a) = + ~ *(a);
+iir(a1, a2) = + ~ (_ <: *(0-a1), (_' : *(0-a2)) :> _);
+"""
+RECURRENCE = {
+    "fir5 pole": (LONG + "process = fir(5) : pole(0.5);", 3, False),
+    "fir8 pole": (LONG + "process = fir(8) : pole(-0.5);", 3, False),
+    "fir9 iir2": (LONG + "process = fir(9) : iir(-1.2, 0.7);", 4, False),
+    "gap5 iir2": (LONG + "process = gap(5) : iir(0.3, 0.2);", 4, False),
+    "fir12 pole": (LONG + "process = fir(12) : pole(0.5);", 1, False),
+    "fir40 iir2": (LONG + "process = fir(40) : iir(-1.2, 0.7);", 2, True),
+    "iir2": (LONG + "process = iir(-1.2, 0.7);", 2, True),
+    "iir2 minus": (LONG + 'g = hslider("g", 0.3, 0, 1, 0.01);\nprocess = iir(g, 0.2 * g);', 2, True),
+    "iir2 signs": (LONG + 'g = hslider("g", 0.3, 0, 1, 0.01);\nprocess = iir(0 - g, 0.2 * g);', 2, True),
+}
+DSP.update({name: src for name, (src, _, _) in RECURRENCE.items()})
 
 RUNNER = r"""
 #include <faust/dsp/dsp.h>
@@ -118,6 +144,37 @@ def operations(text):
     return (len(re.findall(r" \* ", c)), len(re.findall(r" [-+] ", c)))
 
 
+def recurrences(text):
+    """for each statement of the code of ocpp that defines y and reads y@1 : the additions the
+    read goes through, and whether it is in the left operand of the first ; the code of ocpp
+    writes every operation between parentheses"""
+    found = []
+    for line in text[text.index("virtual void compute"):].splitlines():
+        m = re.match(r"\s*(?:(?:float|double)\s+)?(\w+)(\[0\])? = (\(.*\));", line)
+        if not m:
+            continue
+        expr = m[3]
+        read = re.search(re.escape(m[1]) + (r"\[1\]" if m[2] else r"\b"), expr)
+        if not read:
+            continue
+        additions, left = 0, None
+        for i in range(read.start(), -1, -1):
+            if expr[i] != "(":
+                continue
+            depth, op = 0, None
+            for j in range(i, len(expr)):
+                depth += (expr[j] == "(") - (expr[j] == ")")
+                if depth == 1 and op is None and expr[j:j + 3] in (" + ", " - "):
+                    op = j
+                if depth == 0:
+                    break
+            if j > read.start() and op is not None:
+                additions += 1
+                left = read.start() < op if left is None else left
+        found.append((additions, left))
+    return found
+
+
 def body(text):
     """the generated code without its header lines"""
     return "\n".join(l for l in text.splitlines()
@@ -164,6 +221,14 @@ def main():
                         fails.append(f"{case} : operations {operations(dflt)} against {operations(nosl)} under -nolt")
                         print(f"FAIL {case} : (multiplications, additions) {operations(dflt)}, under -nolt {operations(nosl)}")
                         continue
+                    if name in RECURRENCE and lang == "ocpp" and not extra:
+                        most, left = RECURRENCE[name][1:]
+                        got = recurrences(dflt)
+                        if len(got) != 1 or got[0][0] > most or (left and not got[0][1]):
+                            fails.append(f"{case} : (additions from y@1 to y, on the left) {got}")
+                            print(f"FAIL {case} : (additions from y@1 to y, on the left) {got}, at most {most}"
+                                  f"{', on the left' if left else ''}")
+                            continue
                     a, b = run(args, work, dflt, prec), run(args, work, nosl, prec)
                     scale = max(abs(v) for row in b for v in row)
                     diff = max(abs(x - y) for ra, rb in zip(a, b) for x, y in zip(ra, rb))
