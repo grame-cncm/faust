@@ -24,8 +24,9 @@ benchmark tools, against the library of the build tree, and `make devinstall`
 installs it.
 
 `make test` runs `tests/unit` (the text of numbers, JSON, audio files, the
-analyses, the EBU loudness test signals) and `tests/run.sh` (the command line, on small programs in `tests/dsp`
-whose outputs are known). Neither needs the Faust standard libraries.
+analyses, the EBU loudness test signals, the roughness and the sharpness against
+published values) and `tests/run.sh` (the command line, on small programs in
+`tests/dsp` whose outputs are known). Neither needs the Faust standard libraries.
 
 ## Using it
 
@@ -58,6 +59,9 @@ faustprobe --double --nvoices 8 --note 60:100@0..22050 -n 44100 --quiet file.dsp
 
 # BS.1770 / EBU R 128 loudness, loudness range and true peak of a stereo render
 faustprobe --double --in sine:1000 -n 441000 --quiet --describe lufs,lufs-short,lra,true-peak file.dsp
+
+# how rough (asper) and how sharp (acum) does it sound, played at 74 dB SPL for -20 dBFS?
+faustprobe --double --sr 48000 -n 48000 --quiet --describe roughness,sharpness --describe-spl 94 file.dsp
 
 # fit controls by descent: a program whose outputs are a loss and its gradients
 faustprobe --double --in white:1 --block 256 --train g1,g2 --fd-check=both tests/dsp/gain_fit.dsp
@@ -196,6 +200,42 @@ the contraction to fused multiply-adds, which Rust never does). `tests/unit`
 synthesizes the test signals of Tech 3341 (cases 1 to 6, 9, 10, 12, 13, 15 to 23)
 and Tech 3342 (cases 1 to 4).
 
+## Roughness and sharpness
+
+Two other descriptors of `--describe` say how a sound is heard, in the units of
+psychoacoustics:
+
+- `roughness[:A..B]`, asper: the sensation of beats of about 20 to 250 Hz, too
+  fast to be followed. The definition is the published one of P. Daniel and
+  R. Weber, *Psychoacoustical roughness: implementation of an optimized model*,
+  Acustica united with Acta Acustica 83 (1997) 113-123. One asper is a 1 kHz
+  tone at 60 dB SPL, fully modulated in amplitude at 70 Hz;
+- `sharpness[:A..B]`, acum: how much of the loudness lies high. DIN 45692:2009 on
+  the loudness of ISO 532-1:2017. One acum is a critical band of noise around
+  1 kHz at 60 dB SPL.
+
+Both read the mid in frames of 200 ms every 100 ms, whatever the sample rate, and
+depend on the level the sound is heard at: `--describe-spl DB` is the sound
+pressure level of an RMS of 1, 94 by default, so that a render at -20 dB of
+`loudness` is heard at 74 dB. A stretch shorter than a frame is refused; one in
+which nothing is heard gives `NaN` and a note.
+
+```
+$ faustprobe --double --sr 48000 -n 48000 --in zero --sweep fm=4,70,500 --describe roughness,sharpness tests/dsp/am.dsp
+fm,roughness,sharpness
+4,0.00013531988983719688,1.0097178294046476
+70,1.0000839281220244,1.0007947771326464
+500,0.00038472843545893354,0.9992231482519467
+```
+
+`roughness.cpp`, `sharpness.cpp` and `psychoacoustics.cpp` are ports of the
+modules of the same names of faust-rs's `probe`, whose user guide gives more
+values and the limits of the model (the roughness of a low note depends on the
+phases of its partials). `tests/unit` checks the reference tone at four sample
+rates, steady sines, the measurements of Fastl & Zwicker for modulated tones
+(within 0.12 asper up to 1 kHz and at 8 kHz, 0.2 at 2 and 4 kHz) and the 41 sounds
+of DIN 45692 (within 4 %, for the 5 % it allows).
+
 ## How it was checked
 
 - the 306 hand-written commands of the faust-rs snapshot test, run through both
@@ -217,7 +257,12 @@ and Tech 3342 (cases 1 to 4).
   the 31 commands of their faust-rs snapshots run by the three implementations,
   the same text, JSON and exit status but for the last digits of the compilers
   (the last digits of an RMS or a DC in 5 runs, and in one the gaps
-  `--check width` measures in single precision); `tests/run.sh` checks each option.
+  `--check width` measures in single precision); `tests/run.sh` checks each option;
+- `roughness`, `sharpness` and `--describe-spl`: 37 commands run by the three
+  implementations (tones modulated at 4 to 500 Hz, sines from 60 Hz to 9 kHz, white
+  noise, at 8 to 192 kHz; silence, the refusals), the same values within 5e-10 and
+  the same messages but for the `Usage:` lines; `tests/unit` also under
+  AddressSanitizer and UndefinedBehaviorSanitizer.
 
 ## Layout
 
@@ -232,6 +277,8 @@ and Tech 3342 (cases 1 to 4).
 | `eval` | `--eval` |
 | `analysis` | comparison, spectrum, descriptors, frequency response, timing: no DSP |
 | `bs1770` | BS.1770 loudness, loudness range and true peak: no DSP |
+| `roughness`, `sharpness` | the roughness of Daniel & Weber (1997), the sharpness of DIN 45692: no DSP |
+| `psychoacoustics` | the frames, the listening level and the Bark scale they share |
 | `audio` | `.wav`, `.npy`, raw samples |
 | `text`, `json` | how a number and a document are written |
 | `provenance` | the tool, the build and the libfaust a document names |

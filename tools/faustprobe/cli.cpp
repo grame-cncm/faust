@@ -97,14 +97,18 @@ Sweeps and measures:
                                sfdr, thd
   --f0 HZ                      Fundamental of --reduce sfdr / thd
   --describe LIST              loudness, attack, decay[:DB], sustain:A..B,
-                               centroid[:A..B], width[:A..B], and the BS.1770 /
-                               EBU R 128 measures lufs, lufs-momentary,
-                               lufs-short, lra, sample-peak, true-peak
+                               centroid[:A..B], width[:A..B], roughness[:A..B]
+                               (Daniel & Weber, asper), sharpness[:A..B] (DIN
+                               45692, acum), and the BS.1770 / EBU R 128
+                               measures lufs, lufs-momentary, lufs-short, lra,
+                               sample-peak, true-peak
   --lufs-weights G0,G1,...     BS.1770 weight of each output for lufs,
                                lufs-momentary, lufs-short and lra [default: 1
                                for each of 1 to 3 outputs]
   --describe-hop SECONDS       Envelope frame of --describe [default: 0.01]
   --describe-fft N             Transform length of centroid [default: 2048]
+  --describe-spl DB            Sound pressure level at which roughness and
+                               sharpness hear a signal of RMS 1 [default: 94]
 
 Polyphony:
   --nvoices N                  Polyphonic voice count; 0 renders the DSP directly
@@ -515,6 +519,7 @@ class Parser {
         text("--describe", "LIST", a.describe);
         number("--describe-hop", "SECONDS", a.describeHop);
         size("--describe-fft", "N", a.describeFft);
+        number("--describe-spl", "DB", a.describeSpl);
         valued("--lufs-weights", "G0,G1,...", [this, &a](const std::string& value) {
             for (const std::string& item : split(value, ',')) {
                 double weight;
@@ -652,6 +657,7 @@ class Parser {
         }
         needs("--describe-hop", "--describe");
         needs("--describe-fft", "--describe");
+        needs("--describe-spl", "--describe");
         needs("--lufs-weights", "--describe");
         needs("--repeat", "--time");
         for (const char* name : {"--fold", "--fold-complexity", "--max-name-size", "--simplify-diagrams",
@@ -667,7 +673,7 @@ class Parser {
                   "--out",       "--compare",      "--ref",         "--tolerance",        "--rel-tolerance",
                   "--compare-outputs", "--check",  "--fail-above",  "--sweep",            "--points",
                   "--reduce",    "--f0",           "--describe",    "--describe-hop",     "--describe-fft",
-                  "--lufs-weights",
+                  "--describe-spl", "--lufs-weights",
                   "--at",        "--note",         "--chord",       "--nvoices",          "--effect",
                   "--voice-stop-level", "--train", "--loss-lane",   "--grad-lane",        "--optimizer",
                   "--lr",        "--blocks",       "--reset-per-block", "--fd-check",     "--fd-step",

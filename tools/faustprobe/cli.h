@@ -83,6 +83,7 @@ struct Args {
     Optional<std::string>    describe;
     double                   describeHop = 0.01;
     size_t                   describeFft = 2048;
+    Optional<double>         describeSpl;
     std::vector<double>      lufsWeights;  // --lufs-weights, empty when not given
     std::vector<std::string> ats;  // FRAME, PATH=VALUE, FRAME, PATH=VALUE...
     std::vector<std::string> notes, chords;

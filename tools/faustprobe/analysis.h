@@ -96,6 +96,9 @@ struct DescribeSettings {
     // The BS.1770 weight of each output, --lufs-weights; absent is 1 for each of 1 to 3
     // outputs.
     Optional<std::vector<double>> weights;
+    // The sound pressure level of an RMS of 1, dB, --describe-spl, which roughness and
+    // sharpness hear the render at; absent is 94.
+    Optional<double> spl;
 };
 
 // A stretch of the window, in seconds from its first frame.
@@ -108,7 +111,9 @@ struct DescribeRange {
 
 // One descriptor of --describe. loudness is not BS.1770 loudness: it is unweighted and
 // reads the mid. The kinds from Lufs on are, and are defined in bs1770.h: they read every
-// output, K-weighted from the window's first frame, summed with --lufs-weights.
+// output, K-weighted from the window's first frame, summed with --lufs-weights. Roughness and
+// Sharpness, defined in roughness.h and sharpness.h, read the mid at the level of
+// --describe-spl.
 struct Descriptor {
     enum class Kind {
         Loudness,
@@ -117,6 +122,8 @@ struct Descriptor {
         Sustain,
         Centroid,
         Width,
+        Roughness,      // of Daniel & Weber (1997), asper; NaN when nothing is audible
+        Sharpness,      // of DIN 45692, acum; NaN without loudness
         Lufs,           // integrated loudness, LUFS; -inf when no block passes the gates
         LufsMomentary,  // largest 400 ms loudness at any frame, LUFS
         LufsShort,      // the same over 3 s
@@ -133,6 +140,8 @@ struct Descriptor {
     bool        operator==(const Descriptor& other) const;
     // Whether --lufs-weights weights it.
     bool        isBs1770Loudness() const;
+    // Whether it depends on the level the render is heard at, --describe-spl.
+    bool        isPsychoacoustic() const;
 };
 
 // Parses --describe. checkDescriptors() refuses, before any render, what cannot be

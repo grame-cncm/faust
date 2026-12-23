@@ -916,6 +916,7 @@ Measures::Measures(const Args& args, size_t outputs, size_t window, int sampleRa
     }
     fSettings.hopSeconds = args.describeHop;
     fSettings.fft        = args.describeFft;
+    fSettings.spl        = args.describeSpl;
     if (!args.lufsWeights.empty()) {
         fSettings.weights = args.lufsWeights;
     }
@@ -1063,6 +1064,12 @@ static bool whyNoValue(const Descriptor& descriptor, double value, std::string& 
             break;
         case Descriptor::Kind::Width:
             why = "both outputs are silent over its stretch";
+            break;
+        case Descriptor::Kind::Roughness:
+            why = "nothing in its stretch is above the threshold of hearing (see --describe-spl)";
+            break;
+        case Descriptor::Kind::Sharpness:
+            why = "its stretch has no loudness (see --describe-spl)";
             break;
         case Descriptor::Kind::Lra:
             why = "no 3 s block is above its gates (-70 LUFS, then -20 LU)";

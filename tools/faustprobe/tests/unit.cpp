@@ -19,6 +19,8 @@
 #include "../audio.h"
 #include "../bs1770.h"
 #include "../json.h"
+#include "../roughness.h"
+#include "../sharpness.h"
 #include "../text.h"
 
 static int gFailures = 0;
@@ -480,6 +482,189 @@ static void loudnessDescriptors()
     refused([&]() { checkDescriptors(lufs, s, 1, 32000, 3000.0); }, "shelf above Nyquist");
 }
 
+// The test signals of roughness and sharpness: a level is that of an RMS of 1 = 94 dB SPL.
+static const double kSpl = psychoacoustics::kDefaultSpl;
+
+// x brought to db dB SPL.
+static std::vector<double> at(std::vector<double> x, double db)
+{
+    double sum = 0.0;
+    for (double v : x) sum += v * v;
+    double gain = pow(10.0, (db - kSpl) / 20.0) / sqrt(sum / double(x.size()));
+    for (double& v : x) v *= gain;
+    return x;
+}
+
+// A tone modulated in amplitude: 1 + depth sin at fm Hz.
+static std::vector<double> am(double sr, double seconds, double fc, double fm, double depth, double db)
+{
+    std::vector<double> x(size_t(round(seconds * sr)));
+    for (size_t i = 0; i < x.size(); i++) {
+        double t = 2.0 * M_PI * double(i) / sr;
+        x[i]     = sin(fc * t) * (1.0 + depth * sin(fm * t));
+    }
+    return at(x, db);
+}
+
+static double asper(const std::vector<double>& x, double sr = kSr)
+{
+    return roughness(x.data(), x.size(), sr, kSpl);
+}
+
+// Whether lo <= got <= hi.
+static void between(double got, double lo, double hi, const char* what)
+{
+    if (!(lo <= got && got <= hi)) {
+        printf("FAIL %s: got %.17g, expected %g to %g\n", what, got, lo, hi);
+        gFailures++;
+    }
+}
+
+// The model of Daniel & Weber (1997) against published values.
+static void roughnessTests()
+{
+    // the unit, at every rate
+    for (double sr : {32000.0, 44100.0, 48000.0, 96000.0}) {
+        near(asper(am(sr, 0.2, 1000.0, 70.0, 1.0, 60.0), sr), 1.0, 0.005, "reference tone, asper");
+    }
+    // steady sines
+    struct Sine {
+        double hz, db;
+    };
+    for (const Sine& s : std::vector<Sine>{{50.0, 80.0}, {100.0, 70.0}, {440.0, 74.0}, {1003.7, 60.0}, {6000.0, 90.0}}) {
+        between(asper(am(kSr, 0.2, s.hz, 0.0, 0.0, s.db)), 0.0, 0.005, "a steady sine, asper");
+    }
+    // slower than 15 Hz the ear follows the beats, much faster it hears three tones
+    between(asper(am(kSr, 0.2, 1000.0, 4.0, 1.0, 60.0)), 0.0, 0.005, "modulated at 4 Hz, asper");
+    between(asper(am(kSr, 0.2, 1000.0, 500.0, 1.0, 60.0)), 0.0, 0.005, "modulated at 500 Hz, asper");
+    // Fastl & Zwicker, figure 11.2: carrier, modulation, asper measured, and how far the model is
+    struct Measured {
+        double fc, fm, asper, within;
+    };
+    for (const Measured& m : std::vector<Measured>{{125.0, 40.0, 0.33, 0.12},
+                                                   {250.0, 40.0, 0.48, 0.12},
+                                                   {500.0, 50.0, 0.67, 0.12},
+                                                   {1000.0, 30.0, 0.43, 0.12},
+                                                   {1000.0, 50.0, 0.85, 0.12},
+                                                   {1000.0, 100.0, 0.75, 0.12},
+                                                   {8000.0, 70.0, 0.44, 0.12},
+                                                   {2000.0, 70.0, 0.84, 0.2},
+                                                   {4000.0, 100.0, 0.49, 0.2}}) {
+        near(asper(am(kSr, 0.2, m.fc, m.fm, 1.0, 60.0)), m.asper, m.within, "measured roughness");
+    }
+    // Daniel & Weber, figure 5, at 70 dB: 1.36 m^1.6; the smallest difference heard is 17 %
+    for (double depth : {0.25, 0.5, 1.0}) {
+        near(asper(am(kSr, 0.2, 1000.0, 70.0, depth, 70.0)), 1.36 * pow(depth, 1.6), 0.17, "depth of modulation");
+    }
+    // two compilers' last digits: a channel moved by rounding alone must not count
+    for (double fm : {4.0, 30.0, 70.0}) {
+        std::vector<double> x = am(kSr, 0.2, 1000.0, fm, 1.0, 60.0), rounded = x;
+        for (size_t i = 0; i < x.size(); i++) rounded[i] *= 1.0 + 1e-14 * double((i * i) % 17);
+        near(asper(x) / asper(rounded), 1.0, 1e-8, "last digits of the samples");
+    }
+    // nothing audible, and less than a frame
+    if (!std::isnan(asper(std::vector<double>(9600))) || !std::isnan(asper(am(kSr, 0.2, 1000.0, 0.0, 0.0, -5.0))) ||
+        !std::isnan(asper(am(kSr, 0.19, 1000.0, 70.0, 1.0, 60.0)))) {
+        printf("FAIL roughness of what is not heard is not NaN\n");
+        gFailures++;
+    }
+}
+
+// Loudness and sharpness of a flat band, from its spectrum: what a long measure of the noise
+// tends to.
+struct FlatBand {
+    double sone, acum;
+
+    FlatBand(double from, double to, double db)
+    {
+        psychoacoustics::Spectrum spectrum;
+        spectrum.binHz = 1.0;
+        spectrum.first = 20;
+        spectrum.re.assign(19981, 0.0);
+        spectrum.im.assign(19981, 0.0);
+        static const ThirdOctaves filters(spectrum);
+        double                    power = pow(10.0, db / 10.0) * psychoacoustics::kNoiseBandwidth / (to - from);
+        for (size_t hz = size_t(from); hz < size_t(to); hz++) spectrum.re[hz - 20] = sqrt(power);
+        SpecificLoudness specific(filters.levels(spectrum));
+        sone = specific.total;
+        acum = SpecificLoudness::acum(specific.weightedMoment(), specific.total);
+    }
+};
+
+// The sharpness of a flat band brought to 4 sone, as DIN 45692 asks, within 4 % of its value.
+static void din45692(double from, double to, double expected)
+{
+    double low = 30.0, high = 90.0;
+    for (int i = 0; i < 12; i++) {
+        double middle = (low + high) / 2.0;
+        (FlatBand(from, to, middle).sone < 4.0 ? low : high) = middle;
+    }
+    near(FlatBand(from, to, low).acum / expected, 1.0, 0.04, "a sound of DIN 45692");
+}
+
+static void sharpnessTests()
+{
+    // the definition of the sone: 1 at 40 dB, doubled every 10 dB
+    near(FlatBand(1000.0, 1001.0, 40.0).sone, 1.0, 0.05, "1 kHz at 40 dB, sone");
+    near(FlatBand(1000.0, 1001.0, 60.0).sone, 4.0, 0.2, "1 kHz at 60 dB, sone");
+    near(FlatBand(1000.0, 1001.0, 80.0).sone, 16.0, 0.8, "1 kHz at 80 dB, sone");
+    // tables A.2 and A.3: the critical bands from 2 to 23 Bark, then the bands from the centre
+    // of each to 10 kHz
+    const std::vector<double> edges = {200,  300,  400,  510,  630,  770,  920,  1080, 1270, 1480,  1720,
+                                       2000, 2320, 2700, 3150, 3700, 4400, 5300, 6400, 7700, 9500, 12000};
+    const std::vector<double> narrow = {0.38, 0.49, 0.60, 0.71, 0.82, 0.93, 1.00, 1.13, 1.26, 1.35, 1.49,
+                                        1.64, 1.78, 2.06, 2.40, 2.82, 3.48, 4.43, 5.52, 6.81, 8.55};
+    const std::vector<double> centres = {250,  350,  450,  570,  700,  840,  1000, 1170, 1370, 1600,
+                                         1850, 2150, 2500, 2900, 3400, 4000, 4800, 5800, 7000, 8500};
+    const std::vector<double> wide    = {2.70, 2.74, 2.78, 2.85, 2.91, 2.96, 3.05, 3.12, 3.20, 3.30,
+                                         3.42, 3.53, 3.69, 3.89, 4.12, 4.49, 5.04, 5.69, 6.47, 7.46};
+    for (size_t i = 0; i < narrow.size(); i++) din45692(edges[i], edges[i + 1], narrow[i]);
+    for (size_t i = 0; i < wide.size(); i++) din45692(centres[i], 10000.0, wide[i]);
+    // a tone, at every rate; the silence after it does not count
+    for (double sr : {44100.0, 48000.0, 96000.0}) {
+        std::vector<double> x     = am(sr, 0.4, 1000.0, 0.0, 0.0, 60.0);
+        double              alone = sharpness(x.data(), x.size(), sr, kSpl);
+        near(alone, 1.0, 0.02, "1 kHz, acum");
+        size_t n = x.size();
+        x.resize(3 * n);
+        near(sharpness(x.data(), x.size(), sr, kSpl) / alone, 1.0, 0.02, "silence after a tone");
+        if (!std::isnan(sharpness(x.data() + 2 * n, n, sr, kSpl))) {
+            printf("FAIL the sharpness of silence is not NaN\n");
+            gFailures++;
+        }
+    }
+}
+
+static void psychoacousticDescriptors()
+{
+    std::vector<Descriptor> list = parseDescriptors("roughness,sharpness:0.1..0.4");
+    same(list[0].name() + "," + list[1].name(), "roughness,sharpness:0.1..0.4", "psychoacoustic names");
+    // the level they hear is that of the samples plus --describe-spl
+    std::vector<double> x = am(kSr, 0.4, 1000.0, 70.0, 1.0, 60.0), louder = at(x, 74.0);
+    DescribeSettings    s, lower;
+    lower.spl = 80.0;
+    std::vector<double> reference = describe({x}, kSr, list, s);
+    std::vector<double> shifted   = describe({louder}, kSr, list, lower);
+    near(reference[0], 1.0, 0.005, "roughness of the reference tone");
+    near(shifted[0], reference[0], 1e-9, "--describe-spl and roughness");
+    near(shifted[1], reference[1], 1e-9, "--describe-spl and sharpness");
+    auto refused = [](const std::function<void()>& run, const std::string& message) {
+        try {
+            run();
+            same("nothing", message, "not refused");
+        } catch (const Failure& failure) {
+            same(failure.what(), message, "refusal");
+        }
+    };
+    checkDescriptors(parseDescriptors("roughness,sharpness:0..0.2"), lower, 1, 9600, kSr);
+    refused([&]() { checkDescriptors(parseDescriptors("roughness"), s, 1, 9599, kSr); },
+            "`roughness` covers 9599 samples, fewer than one frame of 0.2 s (9600)");
+    refused([&]() { checkDescriptors(parseDescriptors("sharpness:0.1..0.2"), s, 1, 9600, kSr); },
+            "`sharpness:0.1..0.2` covers 4800 samples, fewer than one frame of 0.2 s (9600)");
+    refused([&]() { checkDescriptors(parseDescriptors("loudness"), lower, 1, 9600, kSr); },
+            "--describe-spl is the level `roughness` and `sharpness` are heard at; neither is asked");
+}
+
 // Each group counts its failures; the exit status is the verdict.
 // The delays of the time-invariance checks.
 static void linearityShifts()
@@ -536,6 +721,9 @@ int main()
     linearityShifts();
     bs1770Tests();
     loudnessDescriptors();
+    roughnessTests();
+    sharpnessTests();
+    psychoacousticDescriptors();
     printf(gFailures == 0 ? "unit: all passed\n" : "unit: %d failure(s)\n", gFailures);
     return gFailures == 0 ? 0 : 1;
 }

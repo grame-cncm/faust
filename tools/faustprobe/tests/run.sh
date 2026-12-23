@@ -130,6 +130,19 @@ check lufs_weights_count 1 "--lufs-weights gives 2 weight(s); this program has 1
 check lufs_weights_negative 1 "\`-1\` is not a finite non-negative weight" --double --describe lufs --lufs-weights 1,-1,1,1 $DSP/quad.dsp
 check lufs_weights_no_loudness 1 "none is asked" --double --describe true-peak --lufs-weights 1 $DSP/gain.dsp
 check lufs_weights_needs_describe 2 "--describe <LIST>" --double --lufs-weights 1 $DSP/gain.dsp
+# Roughness and sharpness: the tone that defines the asper (1 kHz at 60 dB SPL, 70 Hz of
+# modulation) also heard 20 dB louder, and what is refused or has no value
+AM="--double --quiet --sr 48000 -n 9600 --in zero"
+check roughness 0 "# describe roughness=1.0000" $AM --describe roughness $DSP/am.dsp
+check roughness_slow 0 "4,2.387" --double --sr 48000 -n 9600 --in zero --sweep fm=4,70 --describe roughness $DSP/am.dsp
+check roughness_spl 0 "# describe roughness=1.3596" $AM --describe roughness --describe-spl 114 $DSP/am.dsp
+check sharpness 0 "sharpness:0..0.2=1.0007" $AM --describe roughness,sharpness:0..0.2 $DSP/am.dsp
+check roughness_silent 0 "# note: roughness is NaN: nothing in its stretch is above the threshold of hearing (see --describe-spl)" $AM --describe roughness $DSP/gain.dsp
+check sharpness_silent 0 "# note: sharpness is NaN: its stretch has no loudness (see --describe-spl)" $AM --describe sharpness $DSP/gain.dsp
+check roughness_short 1 "\`roughness\` covers 9599 samples, fewer than one frame of 0.2 s (9600)" --double --sr 48000 -n 9599 --describe roughness $DSP/am.dsp
+check describe_spl_alone 1 "neither is asked" --double --describe loudness --describe-spl 80 $DSP/am.dsp
+check describe_spl_nan 1 "--describe-spl NaN is not a number of dB" $AM --describe roughness --describe-spl NaN $DSP/am.dsp
+check describe_spl_needs_describe 2 "--describe <LIST>" --describe-spl 80 $DSP/am.dsp
 
 # --eval: a geometric impulse response, read in a library that has no process
 check eval 0 "3,0.125" --double -n 4 --eval 'onepole(0.5)' $DSP/small.lib

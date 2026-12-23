@@ -9,6 +9,9 @@
 
 #include "analysis.h"
 #include "bs1770.h"
+#include "psychoacoustics.h"
+#include "roughness.h"
+#include "sharpness.h"
 
 #include <algorithm>
 #include <cmath>
@@ -386,6 +389,10 @@ std::string Descriptor::name() const
             return range ? "centroid:" + range.value.text() : "centroid";
         case Kind::Width:
             return range ? "width:" + range.value.text() : "width";
+        case Kind::Roughness:
+            return range ? "roughness:" + range.value.text() : "roughness";
+        case Kind::Sharpness:
+            return range ? "sharpness:" + range.value.text() : "sharpness";
         case Kind::Lufs:
             return "lufs";
         case Kind::LufsMomentary:
@@ -412,10 +419,15 @@ bool Descriptor::isBs1770Loudness() const
     return kind == Kind::Lufs || kind == Kind::LufsMomentary || kind == Kind::LufsShort || kind == Kind::Lra;
 }
 
+bool Descriptor::isPsychoacoustic() const
+{
+    return kind == Kind::Roughness || kind == Kind::Sharpness;
+}
+
 // For the messages.
 static const char* kAcceptedDescriptors =
-    "loudness, attack, decay[:DB], sustain:A..B, centroid[:A..B], width[:A..B], lufs, lufs-momentary, "
-    "lufs-short, lra, sample-peak, true-peak";
+    "loudness, attack, decay[:DB], sustain:A..B, centroid[:A..B], width[:A..B], roughness[:A..B], "
+    "sharpness[:A..B], lufs, lufs-momentary, lufs-short, lra, sample-peak, true-peak";
 
 // The descriptors that take no parameter, by name.
 static const std::vector<std::pair<std::string, Descriptor::Kind>> kPlainDescriptors = {
@@ -427,6 +439,14 @@ static const std::vector<std::pair<std::string, Descriptor::Kind>> kPlainDescrip
     {"lra", Descriptor::Kind::Lra},
     {"sample-peak", Descriptor::Kind::SamplePeak},
     {"true-peak", Descriptor::Kind::TruePeak},
+};
+
+// The descriptors that take a stretch of the window, or read the whole of it.
+static const std::vector<std::pair<std::string, Descriptor::Kind>> kStretchDescriptors = {
+    {"centroid", Descriptor::Kind::Centroid},
+    {"width", Descriptor::Kind::Width},
+    {"roughness", Descriptor::Kind::Roughness},
+    {"sharpness", Descriptor::Kind::Sharpness},
 };
 
 // A..B in seconds, with 0 <= A < B.
@@ -469,6 +489,15 @@ static Descriptor parseDescriptor(const std::string& item)
             return descriptor;
         }
     }
+    for (const auto& stretch : kStretchDescriptors) {
+        if (stretch.first == name) {
+            descriptor.kind = stretch.second;
+            if (hasParameter) {
+                descriptor.range = parseDescribeRange(item, parameter);
+            }
+            return descriptor;
+        }
+    }
     if (name == "decay") {
         descriptor.kind = Descriptor::Kind::Decay;
         if (hasParameter) {
@@ -486,11 +515,6 @@ static Descriptor parseDescriptor(const std::string& item)
         }
         descriptor.kind  = Descriptor::Kind::Sustain;
         descriptor.range = parseDescribeRange(item, parameter);
-    } else if (name == "centroid" || name == "width") {
-        descriptor.kind = name == "centroid" ? Descriptor::Kind::Centroid : Descriptor::Kind::Width;
-        if (hasParameter) {
-            descriptor.range = parseDescribeRange(item, parameter);
-        }
     } else {
         throw Failure("unknown descriptor `" + item + "`; expected " + kAcceptedDescriptors);
     }
@@ -606,6 +630,16 @@ void checkDescriptors(const std::vector<Descriptor>& descriptors, const Describe
     if (outputs == 0) {
         throw Failure("--describe needs a program with outputs");
     }
+    if (settings.spl) {
+        if (!std::isfinite(settings.spl.value)) {
+            throw Failure("--describe-spl " + plainNumber(settings.spl.value) + " is not a number of dB");
+        }
+        if (std::none_of(descriptors.begin(), descriptors.end(),
+                         [](const Descriptor& descriptor) { return descriptor.isPsychoacoustic(); })) {
+            throw Failure(
+                "--describe-spl is the level `roughness` and `sharpness` are heard at; neither is asked");
+        }
+    }
     double duration = double(window) / sr;
     // A stretch in samples, refused when it ends beyond the window.
     auto   within   = [&](const Descriptor& descriptor, const DescribeRange& range) {
@@ -656,6 +690,20 @@ void checkDescriptors(const std::vector<Descriptor>& descriptors, const Describe
                     within(descriptor, descriptor.range.value);
                 }
                 break;
+            case Descriptor::Kind::Roughness:
+            case Descriptor::Kind::Sharpness: {
+                std::pair<size_t, size_t> samples(0, window);
+                if (descriptor.range) {
+                    samples = within(descriptor, descriptor.range.value);
+                }
+                size_t frame = psychoacoustics::frameSamples(sr);
+                if (samples.second - samples.first < frame) {
+                    throw Failure("`" + descriptor.name() + "` covers " + str(samples.second - samples.first) +
+                                  " samples, fewer than one frame of " +
+                                  plainNumber(psychoacoustics::kFrameSeconds) + " s (" + str(frame) + ")");
+                }
+                break;
+            }
             default:
                 // the BS.1770 descriptors, checked by checkLoudness()
                 break;
@@ -800,6 +848,17 @@ std::vector<double> describe(const Channels& channels, double sr, const std::vec
                     center += (l + r) * (l + r);
                 }
                 value = energyDb(side) - energyDb(center);
+                break;
+            }
+            case Descriptor::Kind::Roughness:
+            case Descriptor::Kind::Sharpness: {
+                std::pair<size_t, size_t> samples(0, length);
+                if (descriptor.range) {
+                    samples = descriptor.range.value.samples(sr);
+                }
+                double spl = settings.spl ? settings.spl.value : psychoacoustics::kDefaultSpl;
+                value      = (descriptor.kind == Descriptor::Kind::Roughness ? roughness : sharpness)(
+                    mid.data() + samples.first, samples.second - samples.first, sr, spl);
                 break;
             }
             case Descriptor::Kind::Lufs:
