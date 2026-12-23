@@ -557,6 +557,7 @@ void global::reset()
     gReassoc        = false;
     gCut            = false;
     gCutMin         = 200;
+    gColumnFir      = false;
     gRingPreload    = false;
     gPrintSignature = false;
     gLazySelect     = false;
@@ -1101,6 +1102,14 @@ const ScopedOptionRow kScopedOptions[] = {
     {SO::kCut, "-cut", [](const global& g) { return g.gCut; }, kOcppBackend,
      nullptr,
      [](const global& g) { return !ocppSplits(g) && !g.gSchedulerSwitch && !g.gOpenMPSwitch; }},
+    // the classic scalar loop of ocpp around a FIR computed by columns (LE-FIR-PAR-COLONNES) :
+    // not under the emissions that build their own loops ; vectors of float or double only
+    {SO::kColumnFir, "-fircol", [](const global& g) { return g.gColumnFir; }, kOcppBackend,
+     nullptr,
+     [](const global& g) {
+         return !ocppSplits(g) && !g.gSchedulerSwitch && !g.gOpenMPSwitch &&
+                (g.gFloatSize == 1 || g.gFloatSize == 2);
+     }},
 };
 
 static_assert(sizeof(kScopedOptions) / sizeof(kScopedOptions[0]) == size_t(SO::kCount),
@@ -1233,6 +1242,7 @@ void global::printCompilationOptions(stringstream& dst, bool backend)
             dst << "-vs " << gVecSize << " ";
         }
     }
+    scoped(SO::kColumnFir);
     scoped(SO::kRingPreload);
     scoped(SO::kGateEquiv);
     scoped(SO::kLazySelect);
@@ -2392,6 +2402,10 @@ bool global::processCmdline(int argc, const char* argv[])
             gCutMin = std::atoi(argv[i + 1]);
             i += 2;
 
+        } else if (isCmd(argv[i], "-fircol", "--fir-columns")) {
+            gColumnFir = true;
+            i += 1;
+
         } else if (isCmd(argv[i], "-reassoc", "--reassociate")) {
             gReassoc = true;
             i += 1;
@@ -3217,6 +3231,11 @@ string global::printHelp()
     sstr << tab
          << "-cut-min <W> --scalar-cut-min <W>       (ocpp) no cut below W operations per sample "
             "(default 200), and no loop of a cut is cut again below W."
+         << endl;
+    sstr << tab
+         << "-fircol     --fir-columns               (ocpp, experimental) the longest FIR of constant "
+            "coefficients that may be computed several outputs at once, named in the code (the code "
+            "does not change yet)."
          << endl;
     sstr << tab
          << "-reassoc    --reassociate               (ocpp, experimental) late reassociation of "

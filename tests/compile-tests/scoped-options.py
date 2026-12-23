@@ -113,6 +113,8 @@ ROWS = [
     ("-fpga-mem-th", ["-fpga-mem-th", "8"], ["-fpga-mem-th", "0"], ("lowpass3", "ring"), set(), False),
     # the classic scalar loop cut in two (or a comment that says why not) ; not under -ls or -vec
     ("-cut", ["-cut"], [], ("reverb", "matrix"), set(), True),
+    # a comment names the FIR to compute by columns, or says why there is none
+    ("-fircol", ["-fircol"], [], ("ring", "matrix"), set(), True),
 ]
 
 # where each option with a witness must apply, named and changing the code (backend, context)
@@ -158,7 +160,7 @@ OPTIONS = re.compile(r"-lang [^\"\\'\n]*")
 # read for it, not tested for the option itself (> 0).
 SCOPED_FLAGS = ["gCallMemo", "gInlineMath", "gSettledRegime", "gGuardedTemps", "gFamilies", "gLazySelect",
                 "gSelectN", "gIIRTransposed", "gLoopSplit", "gReassoc", "gRingPreload", "gGateEquiv", "gLowerSums",
-                "gMatrixRows", "gCut"]
+                "gMatrixRows", "gCut", "gColumnFir"]
 VALUE_FLAGS = ["gStagingOps", "gTempOps", "gMinDelay", "gFPGAMemoryThreshold"]
 # the reads that do not decide an option : the markings of the shared compute form only set
 # properties (the emission asks the matrix), compileOCPP routes -vec to -ls

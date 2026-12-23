@@ -15,6 +15,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#include "columnFir.hh"
 #include "signals.hh"
 #include "sumLanes.hh"
 
@@ -38,9 +39,11 @@ class ComputeForm {
     /// each under its option, outside the cone of the memory decisions (a delay amount, an
     /// index, an integer conversion), never under -fx (whose fixed-point types are read in
     /// the intervals). With families (-fam, LES-FAMILLES-DE-LA-FORME-DE-CALCUL), the sum
-    /// families are found first and frozen through the lowerings, which leave them as they are
+    /// families are found first and frozen through the lowerings, which leave them as they are.
+    /// With columns (-fircol), the FIR to compute by columns is chosen at the same point, before
+    /// the lowerings that factor the filters
     explicit ComputeForm(Tree L, bool lower = false, LaneOrder order = LaneOrder::kInterleaved,
-                         bool families = false);
+                         bool families = false, bool columns = false);
 
     /// translates t, a part of the program or another root the emitter compiles (a
     /// condition atom, a display signal) : the same translation, shared nodes once
@@ -53,12 +56,16 @@ class ComputeForm {
     /// the translated program
     Tree program() const { return fProgram; }
 
+    /// the FIR to compute by columns, a node of the program before the lowerings
+    const ColumnFir& columnFir() const { return fColumnFir; }
+
    private:
     std::unordered_map<Tree, Tree> fImage;  ///< every source node -> its translation
     Tree                           fSource;     ///< the certified program
     Tree                           fProgram;
+    ColumnFir                      fColumnFir;
     void                           annotate();
-    void                           lower(LaneOrder order, bool families);
+    void                           lower(LaneOrder order, bool families, bool columns);
     void                           lowerCompounds();
     void                           cutSlowPrefixes();
     static void                    markSettlingCalls(Tree L);

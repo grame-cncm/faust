@@ -822,7 +822,7 @@ static void clockStage(Tree L, const char* pass)
     }
 }
 
-ComputeForm::ComputeForm(Tree L, bool lower, LaneOrder order, bool families) : fSource(L)
+ComputeForm::ComputeForm(Tree L, bool lower, LaneOrder order, bool families, bool columns) : fSource(L)
 {
     fProgram = translate(L);
     {
@@ -835,7 +835,7 @@ ComputeForm::ComputeForm(Tree L, bool lower, LaneOrder order, bool families) : f
         endTiming("shareOppositeFirs");
     }
     if (lower && gGlobal->gFloatSize != 4) {
-        this->lower(order, families);
+        this->lower(order, families, columns);
     } else {
         if (gGlobal->gFloatSize != 4) {
             lowerCompounds();
@@ -878,25 +878,36 @@ void ComputeForm::cutSlowPrefixes()
     endTiming("slowPrefixes");
 }
 
-void ComputeForm::lower(LaneOrder order, bool families)
+void ComputeForm::lower(LaneOrder order, bool families, bool columns)
 {
     std::unordered_map<Tree, Tree> memo;
     std::unordered_map<Tree, Tree> frozen;  // opaque leaf -> the node of a family it stands for
+    std::vector<FamilyPlan>        plans;   // the families of the program
     if (families) {
         // the sum families are found before the rewrites that change the rounding, and
         // frozen through them : a family split into partial sums, or sharing a sub-sum with
         // another member, would no longer be one
         startTiming("families");
-        std::vector<FamilyPlan> families;
         {
             std::unordered_map<Tree, Tree> flat;
-            Tree                           P = flattenFamilyHosts(fProgram, families, flat);
+            Tree                           P = flattenFamilyHosts(fProgram, plans, flat);
             if (P != fProgram) {
                 fProgram = P;
                 composeImage(fImage, flat);
             }
         }
-        const TreeSet nodes = familyFrozenSet(fProgram, families);
+        endTiming("families");
+    }
+    if (columns) {
+        // the filters are whole here : the sharing of the sums factors their equal
+        // coefficients, and gives their term at delay 0 to the sum that reads them
+        startTiming("columnFir");
+        fColumnFir = chooseColumnFir(fProgram, plans);
+        endTiming("columnFir");
+    }
+    if (families) {
+        startTiming("families");
+        const TreeSet nodes = familyFrozenSet(fProgram, plans);
         if (!nodes.empty()) {
             fProgram = freezeFamilies(fProgram, nodes, frozen, memo);
             clockStage(fProgram, "freezeFamilies");

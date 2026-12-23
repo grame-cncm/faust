@@ -40,6 +40,7 @@
 
 #include "mixForm.hh"
 #include "aterm.hh"
+#include "cutFlow.hh"
 #include "Schedule.hh"
 #include "compatibility.hh"
 #include "compile.hh"
@@ -967,7 +968,11 @@ Tree ScalarCompiler::prepare(Tree LS)
             extra++;
         }
         ComputeForm cf(Lx, /*lower*/ true, LaneOrder::kContiguous,
-                       /*families*/ gGlobal->optionApplies(global::ScopedOption::kFamilies) && !regions);
+                       /*families*/ gGlobal->optionApplies(global::ScopedOption::kFamilies) && !regions,
+                       /*columns*/ gGlobal->optionApplies(global::ScopedOption::kColumnFir));
+        if (gGlobal->optionApplies(global::ScopedOption::kColumnFir)) {
+            fClass->addZone3(subst("// fircol: $0", cf.columnFir().report));
+        }
         Lx = cf.program();
         stage(Lx, "ComputeForm");
         L2 = Lx;
@@ -5267,86 +5272,6 @@ void ScalarCompiler::compileMultiSignal(Tree L)
  *****************************************************************************/
 
 namespace {
-
-// the maximum flow of a graph of integer capacities (Dinic), then the side of the source of a
-// minimum cut : the vertices the source still reaches in the residual graph
-struct CutFlow {
-    struct Edge {
-        int  to, rev;
-        long cap;
-    };
-    std::vector<std::vector<Edge>> g;
-    std::vector<int>               level, next;
-
-    explicit CutFlow(int n) : g(n), level(n), next(n) {}
-
-    void add(int a, int b, long c)
-    {
-        int ra = int(g[b].size());
-        int rb = int(g[a].size());
-        g[a].push_back({b, ra, c});
-        g[b].push_back({a, rb, 0});
-    }
-
-    bool levels(int s, int t)
-    {
-        std::fill(level.begin(), level.end(), -1);
-        std::vector<int> q{s};
-        level[s] = 0;
-        for (size_t h = 0; h < q.size(); h++) {
-            int v = q[h];
-            for (const Edge& e : g[v]) {
-                if (e.cap > 0 && level[e.to] < 0) {
-                    level[e.to] = level[v] + 1;
-                    q.push_back(e.to);
-                }
-            }
-        }
-        return level[t] >= 0;
-    }
-
-    long push(int v, int t, long f)
-    {
-        if (v == t) {
-            return f;
-        }
-        for (int& i = next[v]; i < int(g[v].size()); i++) {
-            Edge& e = g[v][i];
-            if (e.cap > 0 && level[e.to] == level[v] + 1) {
-                long d = push(e.to, t, std::min(f, e.cap));
-                if (d > 0) {
-                    e.cap -= d;
-                    g[e.to][e.rev].cap += d;
-                    return d;
-                }
-            }
-        }
-        return 0;
-    }
-
-    std::vector<char> sourceSide(int s, int t)
-    {
-        while (levels(s, t)) {
-            std::fill(next.begin(), next.end(), 0);
-            while (push(s, t, LONG_MAX) > 0) {
-            }
-        }
-        std::vector<char> seen(g.size(), 0);
-        std::vector<int>  st{s};
-        seen[s] = 1;
-        while (!st.empty()) {
-            int v = st.back();
-            st.pop_back();
-            for (const Edge& e : g[v]) {
-                if (e.cap > 0 && !seen[e.to]) {
-                    seen[e.to] = 1;
-                    st.push_back(e.to);
-                }
-            }
-        }
-        return seen;
-    }
-};
 
 // the name of the function of the C library a node calls, empty when it calls none
 static std::string cutMathCall(Tree t)
