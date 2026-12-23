@@ -121,7 +121,7 @@ SCRIPTS_CORE := affine-root dead-recursion-members defined-integer-operations di
                 empty-letrec exe-path family-term-loop family-writable filter-gain gathered-sums late-taps llvm-foreign-functions \
                 hoist-negation infinite-coefficients inline-math-pairs integer-pow mapp-remainders memory-threshold multiplicative-algebra power-nature \
                 minmax-ieee minmax-zeros nested-abstractions phase-decisions primitive-labels real-power-ocpp rules-as-argument scale-in-power scoped-options smoother-error-form svg-inner-process \
-                soundfile-sample-range svg-root-name tables-read-by-generators \
+                soundfile-sample-range svg-root-name svg-step-table-generators tables-read-by-generators \
                 trig-special-angles
 SCRIPTS_ALL  := $(SCRIPTS_CORE) fixed-point-tables integer-pow-backends java-math \
                 julia-float-to-int math-domain nonfinite-constants signal-renderer-pow

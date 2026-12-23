@@ -20,7 +20,7 @@ FAUST=<binary>` runs those that need only faust and a C/C++ compiler
 `mapp-remainders`, `multiplicative-algebra`, `nested-abstractions`, `phase-decisions`,
 `infinite-coefficients`, `integer-pow`, `defined-integer-operations`, `power-nature`,
 `rules-as-argument`,
-`svg-inner-process`, `svg-root-name`, `trig-special-angles`) ;
+`svg-inner-process`, `svg-root-name`, `svg-step-table-generators`, `trig-special-angles`) ;
 `make check-scripts-all` runs every one, the others needing Java, Julia,
 Cargo, Node, the Xilinx `ap_fixed.h` header or the static libfaust of the build
 (`SCRIPT_ARGS` passes their paths). One verdict per script ; the target fails when one script fails.
@@ -672,4 +672,21 @@ diagram as root, no `process.svg`, a changed file).
 
 ```sh
 python3 tests/compile-tests/svg-root-name.py --faust build/bin/faust
+```
+
+### Tables of a steppable diagram
+
+`svg-step-table-generators.py` draws, with `-svg -sst 4`, programs that read a
+table filled by a foreign function or constant, directly, in a `rwtable`, or
+through the table that its generator reads. The step mode computes the values
+of the wires with the interpreter of the signals, which cannot call a foreign
+function outside the C math library : such wires have no values. The check did
+not look into the generators, which the interpreter computes to fill the
+tables, and faust stopped on an assertion of `signalRenderer.cpp`
+(`modalBar.dsp` of faust-stk). The table must have no values and the other
+output of the program its own ; a table filled by `sinh` or a waveform keeps
+its values. Single and double precision :
+
+```sh
+python3 tests/compile-tests/svg-step-table-generators.py --faust build/bin/faust
 ```

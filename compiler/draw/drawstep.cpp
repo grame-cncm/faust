@@ -290,11 +290,14 @@ class StepSignalPrefix : public SignalIdentity {
 
 // Signals the renderer cannot compute from the program alone : foreign functions (except those of
 // the C math library, isRenderedFFun), variables and constants (except the sample rate),
-// soundfiles. Tested without exceptions, unlike
+// soundfiles. The generators of the tables are visited too : the renderer computes them to fill
+// the tables. Tested without exceptions, unlike
 // signal_dsp_factory::SignalChecker : libfaust-wasm is built without exception catching, so a
 // thrown exception ends the compilation even when it would be caught.
 struct StepRenderable : public SignalVisitor {
     bool fOK = true;
+
+    StepRenderable() { fVisitGen = true; }
 
     void visit(Tree sig) override
     {
