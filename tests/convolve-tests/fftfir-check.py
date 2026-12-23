@@ -31,6 +31,10 @@ Judge 7, the two callers of the preparation : process = _ <: convolve("a", 1, M)
 element prepared with the response h ; the two outputs are the same bits, and the block prepared by
 prepare and the block prepared by classInit are equal, byte for byte.
 
+With -fircol, programs of several FIRs, one computed by the construction and another by columns. Their
+judges : both, the code holds the two ; direct, the error against the program without either option,
+below the threshold, with blocks of several sizes and after instanceClear.
+
 Each planted fault (a mutation of the generated code of a FIR of 1000 coefficients or more) must make
 one of the judges fail : the response not prepared, its last coefficient dropped, its first one.
 
@@ -380,6 +384,30 @@ def main():
             except RuntimeError as err:
                 verdicts = [("judge 7", False, str(err))]
             report(name, verdicts)
+        # 4. with -fircol, which computes by columns the longest of the FIRs left (80 coefficients or more)
+        a300, b100, c100 = (f"fi.conv(({','.join(literal(k) for k in coefficients(M, r))}))" for M, r in ((300, 1), (100, 2), (100, 3)))
+        together = [
+            ("read by columns", f"{a300} : *(0.5) : {b100}"),
+            ("reading columns", f"{b100} : *(0.5) : {a300}"),
+            ("beside columns", f"_ <: {a300}, {b100}"),
+            ("between two FIRs", f"{b100} : {a300} : *(0.25) : {c100}"),
+            ("columns, then a pole", f"{a300} : {b100} : + ~ *(0.5)"),
+        ]
+        total = 30000
+        for name, expr in together:
+            src = 'import("stdfaust.lib");\nprocess = ' + expr + ";\n"
+            try:
+                direct = w.run(w.build("direct", w.faust("together-direct", src, ["-nofircol"])), total, 64)
+                code = w.faust("together", src, ["-fftfir", "150"])
+                both = re.search(r"fFFTFir\d+Coefs", code) is not None and "// the FIR of " in code
+                verdicts = [("both", both, "the construction and the columns" if both else "one of them is missing")]
+                exe = w.build("together", code)
+                # a FIR computed by columns does not add its terms in the same order in a short block
+                e = max(db(w.run(exe, total, block, runs=runs) - direct, direct) for block, runs in ((64, 1), (0, 1), (17, 1), (64, 2)))
+                verdicts.append(("direct", e <= threshold, f"{e:.1f} dB from the direct form"))
+            except RuntimeError as err:
+                verdicts = [("run", False, str(err))]
+            report(f"with -fircol, {name}", verdicts)
     finally:
         if args.keep:
             print(f"# kept : {work}")

@@ -82,6 +82,7 @@ are compiled under `FAUST_OPT=FAUST_FFTFIR_NOMODEL` (the threshold alone, `-fftf
 | blocks, cleared | the same samples, bit for bit, with blocks of varying sizes and after `instanceClear` |
 | kept | the code under `-fftfir 1` is the code without it, for a FIR of 128 coefficients, a sparse FIR (under the model), a FIR read by an integer conversion, a table index, a delay amount or a comparison, and a FIR with a coefficient of `ma.SR` |
 | judge 7 | `_ <: convolve("a", 1, M), fi.conv(h)`: the two outputs are the same bits, and the blocks prepared by `prepare` and by `classInit` are equal, byte for byte |
+| both, direct | in a program of several FIRs, one is computed by the construction and another by columns (`-fircol`): the code holds the two, and the output is the one of the direct forms |
 
 `--plant` mutates the code: the response not prepared, its last coefficient dropped, its first one.
 The longest FIR is 8192 coefficients: the normal form of `fi.conv`, a chain of M additions, costs
