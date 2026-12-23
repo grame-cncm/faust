@@ -779,6 +779,32 @@ make -C tests/signal-tests check-shared-api -k \
   INC="$(pwd)/architecture" CXX=c++ CXXFLAGS="-O2 -ffp-contract=off"
 ```
 
+`make compiler` leaves the LLVM backend out. A change to the files of that
+backend, to their compilation flags or to the exceptions of libfaust runs
+the gate a second time on a library that contains it (`clean-api` first):
+
+```sh
+make most CMAKEOPT="-DINCLUDE_DYNAMIC=ON"
+```
+
+The C++ signal client also catches, as `std::exception`, what
+`sigBpf`, `sigIIR` and `sigFIR` throw when they refuse their arguments.
+When it stops on macOS arm64 with `terminating due to uncaught exception
+of type faustexception`, the library has its own copy of the `type_info`
+of `std::exception`, whose address the C++ runtime compares with the one of
+the client. A file that throws or catches exceptions compiled with
+`-fno-rtti` puts it there: until 2026-12-24 `llvm_dsp_aux.cpp` and
+`llvm_dynamic_dsp_aux.cpp` were, and the copy was in every library
+with LLVM, and in none without. Only `llvm_object_cache.cpp`, which needs it, is
+compiled so (its comment says why). This command must print nothing:
+
+```sh
+nm build/lib/libfaust.dylib | c++filt | grep "typeinfo for std::exception$" | grep -v " U "
+```
+
+A program linked with the static library had the same defect: it could not
+catch as `std::exception` what the C++ library itself throws (`std::stoi`).
+
 The gate prints the compiler's full version output, including
 `Source commit:`, the C++ compiler, machine, shared-library path and
 header path, then the dates of the compiler and of the library. Read these

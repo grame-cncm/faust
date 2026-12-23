@@ -146,6 +146,21 @@ dsp_factory_table<SDsp_factory> llvm_dsp_factory_aux::gLLVMFactoryTable;
 // Set of externally defined functions, to be linked with the LLVM module
 set<string> llvm_dsp_factory_aux::gForeignFunctions;
 
+FaustObjectCache::FaustObjectCache(const string& machine_code)
+    : fMachineCode(machine_code), fAdapter(createObjectCacheAdapter(this))
+{
+}
+
+void FaustObjectCache::setObject(MemoryBufferRef obj)
+{
+    fMachineCode = obj.getBuffer().str();
+}
+
+unique_ptr<MemoryBuffer> FaustObjectCache::getObject()
+{
+    return (fMachineCode == "") ? nullptr : MemoryBuffer::getMemBuffer(StringRef(fMachineCode));
+}
+
 uint64_t llvm_dsp_factory_aux::loadOptimize(const string& function, bool strict)
 {
     uint64_t fun = fJIT->getFunctionAddress(function);
@@ -298,7 +313,7 @@ bool llvm_dsp_factory_aux::initJIT(string& error_msg)
         return false;
     }
 
-    fJIT->setObjectCache(fObjectCache);
+    fJIT->setObjectCache(fObjectCache->getObjectCache());
     return initJITAux(error_msg);
 }
 

@@ -143,8 +143,15 @@ if (INCLUDE_LLVM)
     # the declarations below are redundant but necessary to cope with different cmake behaviors on different platforms
     set (TMP ${SRCDIR}/generator/llvm)
     if (NOT MSVC)
-        set_property(SOURCE ${TMP}/llvm_dsp_aux.cpp ${TMP}/llvm_dynamic_dsp_aux.cpp APPEND_STRING PROPERTY COMPILE_FLAGS "-fno-rtti ${LLVM_DEFINITIONS}")
-        set_property(SOURCE ${TMP}/llvm_dsp_aux.cpp ${TMP}/llvm_dynamic_dsp_aux.cpp APPEND_STRING PROPERTY CMAKE_CXX_FLAGS "-fno-rtti ${LLVM_DEFINITIONS}")
+        # LLVM is often built without RTTI: a class that derives from one of its classes must
+        # then be compiled without RTTI too. Only llvm_object_cache.cpp is. Never extend
+        # -fno-rtti to a file that throws or catches an exception: on macOS arm64, the clients
+        # of libfaust could no longer catch as std::exception what it throws (see
+        # llvm_object_cache.cpp).
+        foreach (PROP COMPILE_FLAGS CMAKE_CXX_FLAGS)
+            set_property(SOURCE ${TMP}/llvm_object_cache.cpp APPEND_STRING PROPERTY ${PROP} "-fno-rtti ${LLVM_DEFINITIONS}")
+            set_property(SOURCE ${TMP}/llvm_dsp_aux.cpp ${TMP}/llvm_dynamic_dsp_aux.cpp APPEND_STRING PROPERTY ${PROP} "${LLVM_DEFINITIONS}")
+        endforeach()
     endif()
 
     set (FAUST_LIBS ${FAUST_LIBS} ${LLVM_LD_FLAGS} ${LLVM_LIBS})

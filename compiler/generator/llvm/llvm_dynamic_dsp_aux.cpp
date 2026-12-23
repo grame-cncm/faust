@@ -37,7 +37,6 @@
 #include "rn_base64.h"
 
 #include <llvm/ExecutionEngine/MCJIT.h>
-#include <llvm/ExecutionEngine/ObjectCache.h>
 #include <llvm/IR/Constants.h>
 #include <llvm/IR/IRPrintingPasses.h>
 #include <llvm/IR/LegacyPassManager.h>
@@ -512,7 +511,7 @@ bool llvm_dynamic_dsp_factory_aux::initJIT(string& error_msg)
     }
 
     fObjectCache = new FaustObjectCache();
-    fJIT->setObjectCache(fObjectCache);
+    fJIT->setObjectCache(fObjectCache->getObjectCache());
     return initJITAux(error_msg);
 }
 

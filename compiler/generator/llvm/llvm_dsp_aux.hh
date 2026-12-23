@@ -36,10 +36,10 @@
 
 #include "dsp_aux.hh"
 #include "dsp_factory.hh"
+#include "llvm_object_cache.hh"
 #include "smartpointer.h"
 #include "timing.hh"
 
-#include <llvm/ExecutionEngine/ObjectCache.h>
 #include <llvm/Support/MemoryBuffer.h>
 
 #define LLVM_MAX_OPT_LEVEL 5
@@ -116,33 +116,6 @@ class LIBFAUST_API llvm_dsp : public dsp {
     virtual void metadata(MetaGlue* glue);
 
     virtual void compute(int count, FAUSTFLOAT** input, FAUSTFLOAT** output);
-};
-
-// Used with machine code loaded from a file.
-class FaustObjectCache : public llvm::ObjectCache {
-   private:
-    std::string fMachineCode;
-
-    virtual void anchor() {}
-
-   public:
-    FaustObjectCache(const std::string& machine_code = "") : fMachineCode(machine_code) {}
-
-    virtual ~FaustObjectCache() {}
-
-    virtual void notifyObjectCompiled(const llvm::Module* M, llvm::MemoryBufferRef Obj)
-    {
-        fMachineCode = Obj.getBuffer().str();
-    }
-
-    virtual std::unique_ptr<llvm::MemoryBuffer> getObject(const llvm::Module* M)
-    {
-        return (fMachineCode == "")
-                   ? nullptr
-                   : llvm::MemoryBuffer::getMemBuffer(llvm::StringRef(fMachineCode));
-    }
-
-    std::string getMachineCode() { return fMachineCode; }
 };
 
 typedef class faust_smartptr<llvm_dsp_factory> SDsp_factory;
