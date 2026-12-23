@@ -9,6 +9,7 @@
 
 #include "analysis.h"
 #include "bs1770.h"
+#include "pitch.h"
 #include "psychoacoustics.h"
 #include "roughness.h"
 #include "sharpness.h"
@@ -393,6 +394,10 @@ std::string Descriptor::name() const
             return range ? "roughness:" + range.value.text() : "roughness";
         case Kind::Sharpness:
             return range ? "sharpness:" + range.value.text() : "sharpness";
+        case Kind::Pitch:
+            return range ? "pitch:" + range.value.text() : "pitch";
+        case Kind::Clarity:
+            return range ? "clarity:" + range.value.text() : "clarity";
         case Kind::Lufs:
             return "lufs";
         case Kind::LufsMomentary:
@@ -424,10 +429,22 @@ bool Descriptor::isPsychoacoustic() const
     return kind == Kind::Roughness || kind == Kind::Sharpness;
 }
 
+bool Descriptor::needsPitch() const
+{
+    return kind == Kind::Pitch || kind == Kind::Clarity;
+}
+
+bool Descriptor::isFollowed() const
+{
+    return !(kind == Kind::Attack || kind == Kind::Decay || kind == Kind::Sustain || kind == Kind::Lufs ||
+             kind == Kind::Lra || kind == Kind::TruePeak);
+}
+
 // For the messages.
 static const char* kAcceptedDescriptors =
     "loudness, attack, decay[:DB], sustain:A..B, centroid[:A..B], width[:A..B], roughness[:A..B], "
-    "sharpness[:A..B], lufs, lufs-momentary, lufs-short, lra, sample-peak, true-peak";
+    "sharpness[:A..B], pitch[:A..B], clarity[:A..B], lufs, lufs-momentary, lufs-short, lra, sample-peak, "
+    "true-peak";
 
 // The descriptors that take no parameter, by name.
 static const std::vector<std::pair<std::string, Descriptor::Kind>> kPlainDescriptors = {
@@ -447,6 +464,8 @@ static const std::vector<std::pair<std::string, Descriptor::Kind>> kStretchDescr
     {"width", Descriptor::Kind::Width},
     {"roughness", Descriptor::Kind::Roughness},
     {"sharpness", Descriptor::Kind::Sharpness},
+    {"pitch", Descriptor::Kind::Pitch},
+    {"clarity", Descriptor::Kind::Clarity},
 };
 
 // A..B in seconds, with 0 <= A < B.
@@ -704,6 +723,13 @@ void checkDescriptors(const std::vector<Descriptor>& descriptors, const Describe
                 }
                 break;
             }
+            case Descriptor::Kind::Pitch:
+            case Descriptor::Kind::Clarity:
+                // what they need depends on the pitch asked: checkPitch()
+                if (descriptor.range) {
+                    within(descriptor, descriptor.range.value);
+                }
+                break;
             default:
                 // the BS.1770 descriptors, checked by checkLoudness()
                 break;
@@ -742,147 +768,363 @@ static double centroid(const double* signal, size_t size, double sr, size_t n)
     return total > 0.0 ? weighted / total : kNaN;
 }
 
-// The mid signal, its envelope and its loudest frame are what most descriptors share.
-std::vector<double> describe(const Channels& channels, double sr, const std::vector<Descriptor>& descriptors,
-                             const DescribeSettings& settings)
+// The samples a descriptor is given, or the whole window.
+static std::pair<size_t, size_t> rangeOf(const Descriptor& descriptor, size_t window, double sr)
 {
-    size_t              length = channels.empty() ? 0 : channels[0].size();
-    // the mean of the outputs
-    std::vector<double> mid(length);
-    for (size_t i = 0; i < length; i++) {
-        double sum = 0.0;
-        for (const std::vector<double>& channel : channels) {
-            sum += channel[i];
-        }
-        mid[i] = sum / double(channels.size());
-    }
-    // the K-weighted power of every output, once for every loudness
-    std::vector<double> power;
-    if (std::any_of(descriptors.begin(), descriptors.end(),
-                    [](const Descriptor& descriptor) { return descriptor.isBs1770Loudness(); })) {
-        std::vector<double> weights =
-            settings.weights ? settings.weights.value : std::vector<double>(channels.size(), 1.0);
-        power = bs1770::weightedPower(channels, sr, weights);
-    }
-    size_t              step = bs1770::stepSamples(sr);
-    size_t              hop  = secondsToSamples(settings.hopSeconds, sr);
-    // mean of the mid's square over whole frames: a last partial frame is left out
-    std::vector<double> envelope;
-    for (size_t start = 0; start + hop <= length; start += hop) {
-        double sum = 0.0;
-        for (size_t i = 0; i < hop; i++) {
-            sum += mid[start + i] * mid[start + i];
-        }
-        envelope.push_back(sum / double(hop));
-    }
-    // the first largest frame
-    size_t peakFrame = 0;
-    double peak      = 0.0;
-    for (size_t k = 0; k < envelope.size(); k++) {
-        if (envelope[k] > peak) {
-            peakFrame = k;
-            peak      = envelope[k];
-        }
-    }
-    auto seconds = [&](size_t frames) { return double(frames * hop) / sr; };
+    return descriptor.range ? descriptor.range.value.samples(sr) : std::pair<size_t, size_t>(0, window);
+}
 
-    std::vector<double> values;
+void checkPitch(const std::vector<Descriptor>& descriptors, const std::vector<AskedPitch>& asked, size_t window,
+                double sr)
+{
     for (const Descriptor& descriptor : descriptors) {
-        double value = kNaN;
+        if (!descriptor.needsPitch()) {
+            continue;
+        }
+        std::pair<size_t, size_t> samples = rangeOf(descriptor, window, sr);
+        // a pitch asked outside its stretch is none of its own
+        std::vector<double> within;
+        for (const AskedPitch& one : asked) {
+            if (std::max(one.from, samples.first) < std::min(one.to, samples.second)) {
+                within.push_back(one.hz);
+            }
+        }
+        Optional<size_t> shortest = pitch::shortest(within, sr);
+        if (!shortest) {
+            throw Failure("`" + descriptor.name() + "` follows a pitch asked from 20 Hz to 5 kHz; none is");
+        }
+        if (samples.second - samples.first < *shortest) {
+            throw Failure("`" + descriptor.name() + "` covers " + str(samples.second - samples.first) +
+                          " samples; the lowest pitch asked needs " + str(*shortest));
+        }
+    }
+}
+
+// Side against mid energy of two outputs, dB.
+static double width(const double* left, const double* right, size_t size)
+{
+    double side = 0.0, center = 0.0;
+    for (size_t i = 0; i < size; i++) {
+        double l = left[i], r = right[i];
+        side += (l - r) * (l - r);
+        center += (l + r) * (l + r);
+    }
+    return energyDb(side) - energyDb(center);
+}
+
+namespace {
+
+// The mean of the mid's square over whole frames (a last partial frame is left out), and
+// the first largest of them.
+struct Envelope {
+    std::vector<double> energy;
+    size_t              peakFrame = 0;
+    double              peak      = 0.0;
+
+    Envelope(const double* mid, size_t size, size_t hop)
+    {
+        for (size_t start = 0; start + hop <= size; start += hop) {
+            double sum = 0.0;
+            for (size_t i = 0; i < hop; i++) {
+                sum += mid[start + i] * mid[start + i];
+            }
+            energy.push_back(sum / double(hop));
+            if (energy.back() > peak) {
+                peakFrame = energy.size() - 1;
+                peak      = energy.back();
+            }
+        }
+    }
+};
+
+// The window of a render, and what several descriptors read of it.
+class Window {
+   public:
+    Window(const Channels& channels, double sr, const std::vector<Descriptor>& descriptors,
+           const DescribeSettings& settings, const std::vector<double>& asked)
+        : fChannels(channels), fSettings(settings), fAsked(asked), fSampleRate(sr),
+          fHop(secondsToSamples(settings.hopSeconds, sr))
+    {
+        // the mean of the outputs
+        fMid.resize(channels.empty() ? 0 : channels[0].size());
+        for (size_t i = 0; i < fMid.size(); i++) {
+            double sum = 0.0;
+            for (const std::vector<double>& channel : channels) {
+                sum += channel[i];
+            }
+            fMid[i] = sum / double(channels.size());
+        }
+        // the K-weighted power of every output, once for every loudness
+        if (std::any_of(descriptors.begin(), descriptors.end(),
+                        [](const Descriptor& descriptor) { return descriptor.isBs1770Loudness(); })) {
+            std::vector<double> weights =
+                settings.weights ? settings.weights.value : std::vector<double>(channels.size(), 1.0);
+            fPower = bs1770::weightedPower(channels, sr, weights);
+        }
+    }
+
+    size_t size() const { return fMid.size(); }
+
+    // The fewest samples a followed descriptor is read over, within its own stretch.
+    size_t shortest(const Descriptor& descriptor, const std::pair<size_t, size_t>& bounds) const
+    {
         switch (descriptor.kind) {
             case Descriptor::Kind::Loudness:
-                value = energyDb(peak);
-                break;
-            case Descriptor::Kind::Attack:
-                if (peak > 0.0) {
-                    for (size_t k = 0; k < envelope.size(); k++) {
-                        if (envelope[k] >= 0.81 * peak) {
-                            value = seconds(k);
-                            break;
-                        }
-                    }
-                }
-                break;
-            case Descriptor::Kind::Decay:
-                if (peak > 0.0) {
-                    // from the loudest frame down; not reached stays NaN, which is not the window's end
-                    double floorLevel = peak * pow(10.0, -descriptor.db / 10.0);
-                    for (size_t k = peakFrame; k < envelope.size(); k++) {
-                        if (envelope[k] <= floorLevel) {
-                            value = seconds(k - peakFrame);
-                            break;
-                        }
-                    }
-                }
-                break;
-            case Descriptor::Kind::Sustain: {
-                std::pair<size_t, size_t> samples = descriptor.range.value.samples(sr);
-                std::pair<size_t, size_t> frames  = framesWithin(samples.first, samples.second, hop);
-                double                    sum     = 0.0;
-                for (size_t k = frames.first; k < frames.second; k++) {
-                    sum += envelope[k];
-                }
-                double mean = sum / double(frames.second - frames.first);
-                if (peak > 0.0) {
-                    value = energyDb(mean) - energyDb(peak);
-                }
-                break;
-            }
-            case Descriptor::Kind::Centroid: {
-                std::pair<size_t, size_t> samples(0, length);
-                if (descriptor.range) {
-                    samples = descriptor.range.value.samples(sr);
-                }
-                value = centroid(mid.data() + samples.first, samples.second - samples.first, sr, settings.fft);
-                break;
-            }
-            case Descriptor::Kind::Width: {
-                std::pair<size_t, size_t> samples(0, length);
-                if (descriptor.range) {
-                    samples = descriptor.range.value.samples(sr);
-                }
-                double side = 0.0, center = 0.0;
-                for (size_t i = samples.first; i < samples.second; i++) {
-                    double l = channels[0][i], r = channels[1][i];
-                    side += (l - r) * (l - r);
-                    center += (l + r) * (l + r);
-                }
-                value = energyDb(side) - energyDb(center);
-                break;
-            }
+                return fHop;
+            case Descriptor::Kind::Centroid:
+                return fSettings.fft;
             case Descriptor::Kind::Roughness:
-            case Descriptor::Kind::Sharpness: {
-                std::pair<size_t, size_t> samples(0, length);
-                if (descriptor.range) {
-                    samples = descriptor.range.value.samples(sr);
-                }
-                double spl = settings.spl ? settings.spl.value : psychoacoustics::kDefaultSpl;
-                value      = (descriptor.kind == Descriptor::Kind::Roughness ? roughness : sharpness)(
-                    mid.data() + samples.first, samples.second - samples.first, sr, spl);
-                break;
-            }
-            case Descriptor::Kind::Lufs:
-                value = bs1770::integrated(power, sr);
-                break;
+            case Descriptor::Kind::Sharpness:
+                return psychoacoustics::frameSamples(fSampleRate);
+            case Descriptor::Kind::Pitch:
+            case Descriptor::Kind::Clarity:
+                return std::max<size_t>(
+                    pitch::shortest(std::vector<double>(fAsked.begin() + bounds.first, fAsked.begin() + bounds.second),
+                                    fSampleRate)
+                        .value,
+                    1);
             case Descriptor::Kind::LufsMomentary:
-                value = bs1770::maxSliding(power, bs1770::kBlockSteps * step);
-                break;
+                return bs1770::kBlockSteps * bs1770::stepSamples(fSampleRate);
             case Descriptor::Kind::LufsShort:
-                value = bs1770::maxSliding(power, bs1770::kShortTermSteps * step);
-                break;
+                return bs1770::kShortTermSteps * bs1770::stepSamples(fSampleRate);
+            default:
+                return 1;
+        }
+    }
+
+    // A followed descriptor on the samples [from, to) alone.
+    double over(const Descriptor& descriptor, size_t from, size_t to) const
+    {
+        const double* mid  = fMid.data() + from;
+        size_t        size = to - from;
+        double        sr   = fSampleRate;
+        double        spl  = fSettings.spl ? fSettings.spl.value : psychoacoustics::kDefaultSpl;
+        switch (descriptor.kind) {
+            case Descriptor::Kind::Loudness:
+                return energyDb(Envelope(mid, size, fHop).peak);
+            case Descriptor::Kind::Centroid:
+                return centroid(mid, size, sr, fSettings.fft);
+            case Descriptor::Kind::Width:
+                return width(fChannels[0].data() + from, fChannels[1].data() + from, size);
+            case Descriptor::Kind::Roughness:
+                return roughness(mid, size, sr, spl);
+            case Descriptor::Kind::Sharpness:
+                return sharpness(mid, size, sr, spl);
+            case Descriptor::Kind::Pitch:
+                return pitch::cents(pitch::track(mid, fAsked.data() + from, size, sr));
+            case Descriptor::Kind::Clarity:
+                return pitch::clarity(pitch::track(mid, fAsked.data() + from, size, sr));
+            case Descriptor::Kind::LufsMomentary:
+            case Descriptor::Kind::LufsShort:
+                return bs1770::maxSliding(std::vector<double>(fPower.begin() + from, fPower.begin() + to),
+                                          shortest(descriptor, std::make_pair(from, to)));
+            case Descriptor::Kind::SamplePeak: {
+                Channels stretch;
+                for (const std::vector<double>& channel : fChannels) {
+                    stretch.push_back(std::vector<double>(channel.begin() + from, channel.begin() + to));
+                }
+                return bs1770::samplePeak(stretch);
+            }
+            default:
+                return kNaN;
+        }
+    }
+
+    // A descriptor of the whole window, one that is not followed.
+    double whole(const Descriptor& descriptor) const
+    {
+        switch (descriptor.kind) {
+            case Descriptor::Kind::Lufs:
+                return bs1770::integrated(fPower, fSampleRate);
             case Descriptor::Kind::Lra:
-                value = bs1770::loudnessRange(power, sr);
-                break;
-            case Descriptor::Kind::SamplePeak:
-                value = bs1770::samplePeak(channels);
-                break;
+                return bs1770::loudnessRange(fPower, fSampleRate);
             case Descriptor::Kind::TruePeak:
-                value = bs1770::truePeak(channels, sr);
+                return bs1770::truePeak(fChannels, fSampleRate);
+            default:
                 break;
         }
-        values.push_back(value);
+        // times and levels against the loudest frame, which a silent window has not
+        Envelope envelope(fMid.data(), fMid.size(), fHop);
+        double   peak = envelope.peak;
+        if (peak <= 0.0) {
+            return kNaN;
+        }
+        auto seconds = [this](size_t frames) { return double(frames * fHop) / fSampleRate; };
+        if (descriptor.kind == Descriptor::Kind::Attack) {
+            for (size_t k = 0; k < envelope.energy.size(); k++) {
+                if (envelope.energy[k] >= 0.81 * peak) {
+                    return seconds(k);
+                }
+            }
+        } else if (descriptor.kind == Descriptor::Kind::Decay) {
+            // from the loudest frame down; not reached stays NaN, which is not the window's end
+            double floorLevel = peak * pow(10.0, -descriptor.db / 10.0);
+            for (size_t k = envelope.peakFrame; k < envelope.energy.size(); k++) {
+                if (envelope.energy[k] <= floorLevel) {
+                    return seconds(k - envelope.peakFrame);
+                }
+            }
+        } else if (descriptor.kind == Descriptor::Kind::Sustain) {
+            std::pair<size_t, size_t> samples = descriptor.range.value.samples(fSampleRate);
+            std::pair<size_t, size_t> frames  = framesWithin(samples.first, samples.second, fHop);
+            double                    sum     = 0.0;
+            for (size_t k = frames.first; k < frames.second; k++) {
+                sum += envelope.energy[k];
+            }
+            return energyDb(sum / double(frames.second - frames.first)) - energyDb(peak);
+        }
+        return kNaN;
+    }
+
+   private:
+    const Channels&            fChannels;
+    const DescribeSettings&    fSettings;
+    const std::vector<double>& fAsked;
+    double                     fSampleRate;
+    size_t                     fHop;
+    std::vector<double>        fMid;
+    std::vector<double>        fPower;
+};
+
+}  // namespace
+
+std::vector<double> describe(const Channels& channels, double sr, const std::vector<Descriptor>& descriptors,
+                             const DescribeSettings& settings, const std::vector<double>& asked)
+{
+    Window              window(channels, sr, descriptors, settings, asked);
+    std::vector<double> values;
+    for (const Descriptor& descriptor : descriptors) {
+        std::pair<size_t, size_t> samples = rangeOf(descriptor, window.size(), sr);
+        values.push_back(descriptor.isFollowed() ? window.over(descriptor, samples.first, samples.second)
+                                                 : window.whole(descriptor));
     }
     return values;
+}
+
+// ---------------------------------------------------------------- --describe-every
+
+// The first of the values within 1e-6 of the least, and of the most: rounding alone would
+// name another stretch of a constant sound in each implementation.
+bool Followed::extremes(std::pair<size_t, double>& least, std::pair<size_t, double>& most) const
+{
+    bool found = false;
+    for (const Optional<double>& value : values) {
+        if (value && !std::isnan(*value)) {
+            least.second = found ? std::min(least.second, *value) : *value;
+            most.second  = found ? std::max(most.second, *value) : *value;
+            found        = true;
+        }
+    }
+    auto first = [this](double extreme) {
+        size_t k = 0;
+        while (!(values[k] && (*values[k] == extreme || fabs(*values[k] - extreme) <= 1e-6))) {
+            k++;
+        }
+        return k;
+    };
+    if (found) {
+        least.first = first(least.second);
+        most.first  = first(most.second);
+    }
+    return found;
+}
+
+size_t Followed::missing() const
+{
+    return static_cast<size_t>(std::count_if(values.begin(), values.end(), [](const Optional<double>& value) {
+        return value && std::isnan(*value);
+    }));
+}
+
+// The samples of the stretch k.
+static std::pair<size_t, size_t> stretch(size_t k, double every, double sr)
+{
+    return std::make_pair(secondsToSamples(double(k) * every, sr), secondsToSamples(double(k + 1) * every, sr));
+}
+
+// Whether the samples 'inner' lie within 'outer'.
+static bool holds(const std::pair<size_t, size_t>& outer, const std::pair<size_t, size_t>& inner)
+{
+    return outer.first <= inner.first && inner.second <= outer.second;
+}
+
+size_t stretches(size_t window, double every, double sr)
+{
+    size_t count = static_cast<size_t>(double(window) / (every * sr)) + 1;
+    while (count > 0 && stretch(count - 1, every, sr).second > window) {
+        count--;
+    }
+    return count;
+}
+
+void checkEvery(const std::vector<Descriptor>& descriptors, double every, size_t window, double sr)
+{
+    if (!(std::isfinite(every) && every > 0.0)) {
+        throw Failure("--describe-every must be a positive number of seconds");
+    }
+    if (every * sr < 1.0) {
+        throw Failure("--describe-every " + plainNumber(every) + " is shorter than one sample at " + plainNumber(sr) +
+                      " Hz");
+    }
+    size_t count = stretches(window, every, sr);
+    if (count == 0) {
+        throw Failure("--describe-every " + plainNumber(every) + " is longer than the window of " +
+                      plainNumber(double(window) / sr) + " s (" + str(window) + " frames)");
+    }
+    if (std::none_of(descriptors.begin(), descriptors.end(),
+                     [](const Descriptor& descriptor) { return descriptor.isFollowed(); })) {
+        throw Failure(
+            "--describe-every follows loudness, centroid, width, roughness, sharpness, pitch, clarity, "
+            "lufs-momentary, lufs-short and sample-peak; none is asked");
+    }
+    for (const Descriptor& descriptor : descriptors) {
+        if (!descriptor.isFollowed() || !descriptor.range) {
+            continue;
+        }
+        std::pair<size_t, size_t> samples = descriptor.range.value.samples(sr);
+        bool                      any     = false;
+        for (size_t k = 0; k < count && !any; k++) {
+            any = holds(samples, stretch(k, every, sr));
+        }
+        if (!any) {
+            throw Failure("`" + descriptor.name() + "` holds no whole stretch of --describe-every " +
+                          plainNumber(every));
+        }
+    }
+}
+
+std::vector<Followed> follow(const Channels& channels, double sr, const std::vector<Descriptor>& descriptors,
+                             const DescribeSettings& settings, const std::vector<double>& asked, double every)
+{
+    Window                window(channels, sr, descriptors, settings, asked);
+    size_t                count = stretches(window.size(), every, sr);
+    std::vector<Followed> all;
+    for (const Descriptor& descriptor : descriptors) {
+        if (!descriptor.isFollowed()) {
+            continue;
+        }
+        std::pair<size_t, size_t> bounds   = rangeOf(descriptor, window.size(), sr);
+        size_t                    shortest = window.shortest(descriptor, bounds);
+        Followed                  followed;
+        followed.descriptor = descriptor;
+        for (size_t k = 0; k < count; k++) {
+            std::pair<size_t, size_t> samples = stretch(k, every, sr);
+            if (!holds(bounds, samples)) {
+                followed.values.push_back(Optional<double>());
+                continue;
+            }
+            // its own samples, or the shortest it can be read over, around them
+            size_t length  = samples.second - samples.first;
+            size_t wanted  = std::max(shortest, length);
+            size_t before  = (wanted - length) / 2;
+            size_t start   = samples.first > before ? samples.first - before : 0;
+            size_t latest  = bounds.second > wanted ? bounds.second - wanted : 0;
+            start          = std::max(std::min(start, latest), bounds.first);
+            followed.values.push_back(window.over(descriptor, start, std::min(start + wanted, bounds.second)));
+        }
+        all.push_back(followed);
+    }
+    return all;
 }
 
 // ---------------------------------------------------------------- --freqresp

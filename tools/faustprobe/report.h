@@ -227,6 +227,15 @@ std::string polyFailureContext(size_t frame, const Assignments& fixed, const Sch
 struct Measured {
     Optional<std::vector<double>> reduced;    // per output, under --reduce
     std::vector<double>           described;  // the descriptors' values
+    std::vector<Followed>         followed;   // those that --describe-every follows
+};
+
+// What the controls of a scalar program go through in a run.
+struct Writes {
+    const ControlMap&         controls;
+    const Assignments&        fixed;
+    const std::vector<Point>& points;
+    const Schedule&           schedule;
 };
 
 // --reduce and --describe, validated before any render.
@@ -235,23 +244,30 @@ class Measures {
     // Parses the flags and checks the descriptors against this program and window.
     Measures(const Args& args, size_t outputs, size_t window, int sampleRate);
 
+    // Reads --describe-pitch: a frequency, or a control of a scalar program, which 'writes'
+    // gives (null for a polyphonic one, which has a value per voice). Called once the writes
+    // are known to be valid, before any render.
+    void ask(const Optional<std::string>& pitch, const Writes* writes);
+
     // The reduction, as such and as the JSON field of a document.
     const Optional<Reduction>& reduction() const { return fReduction; }
     Json                       reductionJson() const;
     // Whether a render must keep its window's samples.
     bool                       needsSamples() const;
     // The columns of a sweep's row after the swept controls: per output the reduction, or
-    // without one and without descriptors the three statistics; then one per descriptor.
+    // without one and without descriptors the three statistics; then one per descriptor, and
+    // five per descriptor that --describe-every follows.
     std::vector<std::string>   header(size_t outputs) const;
-    // Measures one render; 'collected' holds its window when needsSamples().
-    Measured                   measure(const RenderStats& stats, const Channels& collected) const;
+    // Measures one render, that of a sweep's point (its row); 'collected' holds its window
+    // when needsSamples().
+    Measured                   measure(const RenderStats& stats, const Channels& collected, size_t point) const;
     // The columns header() names.
     std::vector<std::string>   row(const Measured& measured, const RenderStats& stats, const NumberFormat& fmt) const;
     // Adds what the reduction says to a JSON entry; false without one.
     bool                       addReduced(Json& entry, const Measured& measured) const;
-    // Adds the describe object; a non-finite value is null.
+    // Adds the describe object, and describe_every; a non-finite value is null.
     void                       addDescribed(Json& entry, const Measured& measured) const;
-    // The # describe line of a single render, and why a value is NaN.
+    // The # describe line of a single render, why a value is NaN, and the # every lines.
     std::vector<std::string>   lines(const Measured& measured, const NumberFormat& fmt) const;
     // After a sweep's rows: at how many points a descriptor was NaN, and why.
     std::vector<std::string>   sweepNotes(const std::vector<Measured>& all) const;
@@ -262,6 +278,21 @@ class Measures {
     DescribeSettings        fSettings;
     Optional<double>        fF0;
     double                  fSampleRate;
+    size_t                  fWindow;  // the frames of the window, and the first of them
+    size_t                  fSkip;
+    Optional<double>        fEvery;   // --describe-every, seconds
+    // The pitch asked, Hz: before the first frame at each point, then the writes of --at.
+    std::vector<double>                    fInitial;
+    std::vector<std::pair<size_t, double>> fPitchWrites;
+
+    // The pitch asked at each frame of the window; empty without --describe-pitch.
+    std::vector<double>      asked(size_t point) const;
+    void                     askControl(const std::string& pitch, const Writes& writes);
+    // Where the stretch k starts, in seconds.
+    double                   startOf(size_t k) const;
+    // min, min_at, max, max_at; NaN without a value.
+    std::vector<double>      extremes(const Followed& followed) const;
+    std::vector<std::string> everyLines(const std::vector<Followed>& followed, const NumberFormat& fmt) const;
 };
 
 // ---------------------------------------------------------------- modes

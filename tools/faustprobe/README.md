@@ -25,7 +25,7 @@ installs it.
 
 `make test` runs `tests/unit` (the text of numbers, JSON, audio files, the
 analyses, the EBU loudness test signals, the roughness and the sharpness against
-published values) and `tests/run.sh` (the command line, on small programs in
+published values, the pitch of tones of known pitch) and `tests/run.sh` (the command line, on small programs in
 `tests/dsp` whose outputs are known). Neither needs the Faust standard libraries.
 
 ## Using it
@@ -62,6 +62,9 @@ faustprobe --double --in sine:1000 -n 441000 --quiet --describe lufs,lufs-short,
 
 # how rough (asper) and how sharp (acum) does it sound, played at 74 dB SPL for -20 dBFS?
 faustprobe --double --sr 48000 -n 48000 --quiet --describe roughness,sharpness --describe-spl 94 file.dsp
+
+# does it play the pitch it is asked, and when not? every 50 ms of the note
+faustprobe --double --sr 48000 -n 48000 --in zero --quiet --describe pitch,clarity --describe-pitch key --describe-every 0.05 tests/dsp/tone.dsp
 
 # fit controls by descent: a program whose outputs are a loss and its gradients
 faustprobe --double --in white:1 --block 256 --train g1,g2 --fd-check=both tests/dsp/gain_fit.dsp
@@ -236,6 +239,50 @@ rates, steady sines, the measurements of Fastl & Zwicker for modulated tones
 (within 0.12 asper up to 1 kHz and at 8 kHz, 0.2 at 2 and 4 kHz) and the 41 sounds
 of DIN 45692 (within 4 %, for the 5 % it allows).
 
+## Pitch, and descriptors in time
+
+Two descriptors compare the mid with the pitch it is asked, given by
+`--describe-pitch`: a frequency in Hz, or the control that asks for it, whose value
+is then followed through `--set`, a sweep and `--at` (a MIDI key when the control is
+named `key`, `note` or `midi`, a frequency otherwise; `midi:PATH` and `hz:PATH` say
+it). With `--nvoices`, a frequency only.
+
+- `pitch[:A..B]`: cents from the pitch asked to the pitch played, the median of the
+  windows that have a clear one within 120 cents; +1200 for an octave above. `NaN`
+  and a note when none has;
+- `clarity[:A..B]`: how clear that pitch is, 1 for a periodic sound; a noise N dB
+  under one gives 1 - 1 / (1 + 10^(N/10)).
+
+Both come from the normalised square difference of P. McLeod and G. Wyvill, *A
+smarter way to find pitch*, ICMC 2005, in windows of 18 ms or 2.2 periods every 5 ms
+(`pitch.h`).
+
+`--describe-every SECONDS` gives the descriptors also on consecutive stretches of the
+window, with the smallest and the largest value of each and the start of the stretch
+that has it: a mean over a note hides an attack that starts flat. A value is the
+descriptor's own definition on that stretch alone; one that needs more (`centroid` a
+transform, `pitch` a window at that pitch, `lufs-momentary` 400 ms, ...) is read over
+its shortest, centred on the stretch. `attack`, `decay`, `sustain`, `lufs`, `lra` and
+`true-peak` describe a whole note or programme and are not followed. A sweep gets the
+columns `NAME_min`, `NAME_min_at`, `NAME_max`, `NAME_max_at` and `NAME_missing` (the
+stretches without a value), a JSON document the object `describe_every`.
+
+```
+$ faustprobe --double --sr 48000 -n 24000 --in zero --quiet --at 9600 cents=-60 --at 14400 cents=0 \
+    --describe pitch,clarity --describe-pitch key --describe-every 0.1 tests/dsp/tone.dsp
+# describe pitch=0.008384030776668614 clarity=0.9956521982729044
+# every 0 0..0.1 pitch=0.008868904428216954 clarity=0.9999956580767512
+# every 1 0.1..0.2 pitch=0.008868904427448135 clarity=0.9999956580767517
+# every 2 0.2..0.3 pitch=-60.00543121758274 clarity=0.9999967388301796
+# every 3 0.3..0.4 pitch=0.008950485314019279 clarity=0.9999928931412656
+# every 4 0.4..0.5 pitch=0.008950485314019279 clarity=0.9999928931412652
+# every pitch: min=-60.00543121758274 at 0.2, max=0.008950485314019279 at 0.3
+# every clarity: min=0.9999928931412652 at 0.3, max=0.9999967388301796 at 0.2
+```
+
+`pitch.cpp` is a port of the module of the same name of faust-rs's `probe`, whose user
+guide gives the limits of the measure.
+
 ## How it was checked
 
 - the 306 hand-written commands of the faust-rs snapshot test, run through both
@@ -262,7 +309,12 @@ of DIN 45692 (within 4 %, for the 5 % it allows).
   implementations (tones modulated at 4 to 500 Hz, sines from 60 Hz to 9 kHz, white
   noise, at 8 to 192 kHz; silence, the refusals), the same values within 5e-10 and
   the same messages but for the `Usage:` lines; `tests/unit` also under
-  AddressSanitizer and UndefinedBehaviorSanitizer.
+  AddressSanitizer and UndefinedBehaviorSanitizer;
+- `pitch`, `clarity`, `--describe-pitch` and `--describe-every`: 93 commands run by
+  the three implementations (tones at MIDI keys 28 to 108, sines, noise and an
+  impulse, at 22.05 to 96 kHz, every descriptor in time, sweeps, JSON, `--nvoices`,
+  the refusals), the same messages and the same values within 3e-11, but for a
+  `sample-peak` under -6400 dB, where the compilers round subnormals differently.
 
 ## Layout
 
@@ -279,6 +331,7 @@ of DIN 45692 (within 4 %, for the 5 % it allows).
 | `bs1770` | BS.1770 loudness, loudness range and true peak: no DSP |
 | `roughness`, `sharpness` | the roughness of Daniel & Weber (1997), the sharpness of DIN 45692: no DSP |
 | `psychoacoustics` | the frames, the listening level and the Bark scale they share |
+| `pitch` | the pitch played against the pitch asked, and its clarity: no DSP |
 | `audio` | `.wav`, `.npy`, raw samples |
 | `text`, `json` | how a number and a document are written |
 | `provenance` | the tool, the build and the libfaust a document names |

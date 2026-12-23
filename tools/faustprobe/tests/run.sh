@@ -144,6 +144,30 @@ check describe_spl_alone 1 "neither is asked" --double --describe loudness --des
 check describe_spl_nan 1 "--describe-spl NaN is not a number of dB" $AM --describe roughness --describe-spl NaN $DSP/am.dsp
 check describe_spl_needs_describe 2 "--describe <LIST>" --describe-spl 80 $DSP/am.dsp
 
+# Pitch, and descriptors in time: a tone 60 cents flat from 0.2 to 0.3 s, an octave above the
+# pitch asked, a noise, a silence, a stretch without its value, and what is refused
+TONE="--double --quiet --sr 48000 -n 24000 --in zero --describe-pitch key"
+FLAT="$TONE --at 9600 cents=-60 --at 14400 cents=0 --describe-every 0.1"
+check pitch_flat 0 "# every pitch: min=-60.0" $FLAT --describe pitch $DSP/tone.dsp
+check pitch_flat_at 0 " at 0.2, max=" $FLAT --describe pitch $DSP/tone.dsp
+check pitch_range 0 "# every 2 0.2..0.3 pitch:0.2..0.3=-60.0" $FLAT --describe pitch:0.2..0.3 $DSP/tone.dsp
+check pitch_octave 0 "pitch=1200.0" $TONE --set cents=1200 --describe pitch $DSP/tone.dsp
+check pitch_key_at 0 "clarity=0.99" $TONE --at 12000 key=60 --describe clarity $DSP/tone.dsp
+check pitch_noise 0 "# note: pitch is NaN: no clear pitch within 120 cents of the one asked" --double --quiet -n 8192 --in white:1 --describe pitch --describe-pitch 440 $DSP/gain.dsp
+check clarity_silent 0 "# note: clarity is NaN: its stretch is silent, or asks no steady pitch" --double --quiet -n 8192 --in zero --describe clarity --describe-pitch 440 $DSP/gain.dsp
+check every_level 0 "# every 1 0.05..0.1 sample-peak=0.0" --double --quiet -n 4410 --in dc --at 2205 gain=1 --describe sample-peak --describe-every 0.05 $DSP/gain.dsp
+check every_columns 0 "sample-peak_min,sample-peak_min_at,sample-peak_max,sample-peak_max_at,sample-peak_missing" --double -n 4410 --in dc --sweep gain=1 --describe sample-peak --describe-every 0.05 $DSP/gain.dsp
+check every_row 0 "1,0.0,0.0,0.0,0.0,0.0,0" --double -n 4410 --in dc --sweep gain=1 --describe sample-peak --describe-every 0.05 $DSP/gain.dsp
+check every_json 0 '"describe_every": {' --double -n 4410 --format json --describe loudness --describe-every 0.05 $DSP/gain.dsp
+check every_missing 0 "is NaN on 1 of 2 stretch(es)" --double --quiet --sr 48000 -n 9600 --in white:1 --set gain=0 --at 4800 gain=1 --describe centroid --describe-every 0.1 $DSP/gain.dsp
+check pitch_alone 1 "compares the render with the pitch asked: give it with --describe-pitch" --double --describe pitch $DSP/gain.dsp
+check pitch_unknown 1 "--describe-pitch: " --double --describe pitch --describe-pitch frequency $DSP/gain.dsp
+check pitch_short 1 "the lowest pitch asked needs" --double -n 1000 --describe pitch --describe-pitch 41 $DSP/gain.dsp
+check pitch_low_later 0 "# describe pitch:0..0.05=0.0" --double --quiet --sr 48000 -n 9600 --in zero --at 4800 key=20 --at 20000 key=10 --describe pitch:0..0.05 --describe-pitch key $DSP/tone.dsp
+check every_whole 1 "none is asked" --double --describe attack --describe-every 0.05 $DSP/gain.dsp
+check every_long 1 "is longer than the window" --double --describe loudness --describe-every 9 $DSP/gain.dsp
+check every_needs_describe 2 "--describe <LIST>" --describe-every 0.05 $DSP/gain.dsp
+
 # --eval: a geometric impulse response, read in a library that has no process
 check eval 0 "3,0.125" --double -n 4 --eval 'onepole(0.5)' $DSP/small.lib
 check eval_library_import 0 "0,2.0" --double -n 1 --in zero --eval 'two' $DSP/small.lib

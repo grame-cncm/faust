@@ -706,6 +706,8 @@ class Run {
             checkValue(probe.controls(), write.path, write.value, args.clamp, fClamps.fixed);
         }
         fClamps.checkAxes(probe.controls(), fAxes, args.clamp);
+        Writes writes = {probe.controls(), fFixed, fPoints, fSchedule};
+        fMeasures.ask(args.describePitch, &writes);
         if (args.bargraphs && args.format == Format::Ir) {
             throw Failure("--bargraphs cannot be combined with --format ir");
         }
@@ -785,7 +787,7 @@ class Run {
 
         for (size_t row = 0; row < fPoints.size(); row++) {
             const Point& point    = fPoints[row];
-            Rendered     rendered = renderPoint(point);
+            Rendered     rendered = renderPoint(row, point);
             if (rendered.nonFinite) {
                 nonFiniteRenders++;
             }
@@ -927,7 +929,7 @@ class Run {
     }
 
     // One render from a cleared instance, its rows streamed as they come; a Failure if it fails.
-    Rendered renderPoint(const Point& point)
+    Rendered renderPoint(size_t row, const Point& point)
     {
         const Args& args = fArgs;
         // --repeat N: N - 1 passes timed only, before the render that is reported,
@@ -1029,7 +1031,7 @@ class Run {
         if (rendered.stats.isSilent()) {
             rendered.notes = silenceNotes(fProbe, fSpec.input);
         }
-        rendered.measured  = fMeasures.measure(rendered.stats, rendered.collected);
+        rendered.measured  = fMeasures.measure(rendered.stats, rendered.collected, row);
         rendered.clamps    = fClamps.ofPoint(point);
         rendered.bargraphs = fProbe.bargraphs();
         return rendered;

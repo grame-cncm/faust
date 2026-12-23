@@ -909,7 +909,7 @@ std::string polyFailureContext(size_t frame, const Assignments& fixed, const Sch
 
 // See report.h.
 Measures::Measures(const Args& args, size_t outputs, size_t window, int sampleRate)
-    : fF0(args.f0), fSampleRate(sampleRate)
+    : fF0(args.f0), fSampleRate(sampleRate), fWindow(window), fSkip(args.skip), fEvery(args.describeEvery)
 {
     if (args.reduce) {
         fReduction = parseReduction(*args.reduce);
@@ -923,7 +923,135 @@ Measures::Measures(const Args& args, size_t outputs, size_t window, int sampleRa
     if (args.describe) {
         fDescriptors = parseDescriptors(*args.describe);
         checkDescriptors(fDescriptors, fSettings, outputs, window, fSampleRate);
+        auto compared = std::find_if(fDescriptors.begin(), fDescriptors.end(),
+                                     [](const Descriptor& descriptor) { return descriptor.needsPitch(); });
+        if (compared != fDescriptors.end() && !args.describePitch) {
+            throw Failure("`" + compared->name() +
+                          "` compares the render with the pitch asked: give it with --describe-pitch, in Hz or as "
+                          "the control that asks for it");
+        }
+        if (compared == fDescriptors.end() && args.describePitch) {
+            throw Failure(
+                "--describe-pitch is the pitch `pitch` and `clarity` compare the render with; neither is asked");
+        }
+        if (fEvery) {
+            checkEvery(fDescriptors, *fEvery, window, fSampleRate);
+        }
     }
+}
+
+// See report.h.
+void Measures::ask(const Optional<std::string>& pitch, const Writes* writes)
+{
+    if (!pitch) {
+        return;
+    }
+    double hz;
+    if (parseDouble(*pitch, hz)) {
+        fInitial.assign(writes != nullptr ? writes->points.size() : 1, hz);
+    } else if (writes != nullptr) {
+        askControl(*pitch, *writes);
+    } else {
+        throw Failure("--describe-pitch `" + *pitch +
+                      "` is not a frequency in Hz: with --nvoices, every voice has its own controls");
+    }
+    // every pitch asked in the window, over all the points
+    auto within = [this](size_t frame) { return std::min(frame > fSkip ? frame - fSkip : 0, fWindow); };
+    std::vector<AskedPitch> asked;
+    for (double initial : fInitial) {
+        AskedPitch one = {0, fWindow, initial};
+        for (const auto& write : fPitchWrites) {
+            one.to = within(write.first);
+            asked.push_back(one);
+            one = {one.to, fWindow, write.second};
+        }
+        asked.push_back(one);
+    }
+    checkPitch(fDescriptors, asked, fWindow, fSampleRate);
+}
+
+// The control that asks for the pitch, with its unit before it or told by its name: key,
+// note and midi are MIDI keys.
+void Measures::askControl(const std::string& pitch, const Writes& writes)
+{
+    std::string query = pitch;
+    bool        hertz = startsWith(pitch, "hz:"), midi = startsWith(pitch, "midi:");
+    if (hertz || midi) {
+        query = pitch.substr(pitch.find(':') + 1);
+    }
+    const Control* control;
+    try {
+        control = &writes.controls.writable(query);
+    } catch (const Failure& failure) {
+        throw Failure("--describe-pitch: " + std::string(failure.what()));
+    }
+    if (!hertz && !midi) {
+        std::string label = lower(control->path.substr(control->path.rfind('/') + 1));
+        midi              = label == "key" || label == "note" || label == "midi";
+    }
+    auto hz = [midi](double value) { return midi ? 440.0 * exp2((value - 69.0) / 12.0) : value; };
+    // the values the control takes, clamped as the render clamps them
+    auto written = [&](const std::string& path, double value, double& asked) {
+        Write write = writes.controls.checkWrite(path, value);
+        if (write.control->path != control->path) {
+            return false;
+        }
+        asked = hz(write.applied);
+        return true;
+    };
+    double before = hz(control->init);
+    for (const auto& set : writes.fixed) {
+        written(set.first, set.second, before);
+    }
+    for (const Point& point : writes.points) {
+        double asked = before;
+        for (const auto& set : point.assignments) {
+            written(set.first, set.second, asked);
+        }
+        fInitial.push_back(asked);
+    }
+    for (const ParamWrite& write : writes.schedule.paramWrites()) {
+        double asked;
+        if (written(write.path, write.value, asked)) {
+            fPitchWrites.push_back(std::make_pair(write.frame, asked));
+        }
+    }
+}
+
+std::vector<double> Measures::asked(size_t point) const
+{
+    std::vector<double> track;
+    if (fInitial.empty()) {
+        return track;
+    }
+    double hz   = fInitial[point];
+    size_t next = 0;
+    for (size_t frame = fSkip; frame < fSkip + fWindow; frame++) {
+        for (; next < fPitchWrites.size() && fPitchWrites[next].first <= frame; next++) {
+            hz = fPitchWrites[next].second;
+        }
+        track.push_back(hz);
+    }
+    return track;
+}
+
+// Without the last digits of a product: 0.15, not 0.15000000000000002.
+double Measures::startOf(size_t k) const
+{
+    return round(double(k) * *fEvery * 1e9) / 1e9;
+}
+
+// What a sweep's row says of a followed descriptor, after its name, before the number of
+// stretches without a value (missing).
+static const char* kExtremes[] = {"min", "min_at", "max", "max_at"};
+
+std::vector<double> Measures::extremes(const Followed& followed) const
+{
+    std::pair<size_t, double> least, most;
+    if (!followed.extremes(least, most)) {
+        return std::vector<double>(4, std::numeric_limits<double>::quiet_NaN());
+    }
+    return {least.second, startOf(least.first), most.second, startOf(most.first)};
 }
 
 // null without a reduction.
@@ -956,6 +1084,14 @@ std::vector<std::string> Measures::header(size_t outputs) const
     for (const Descriptor& descriptor : fDescriptors) {
         header.push_back(descriptor.name());
     }
+    for (const Descriptor& descriptor : fDescriptors) {
+        if (fEvery && descriptor.isFollowed()) {
+            for (const char* of : kExtremes) {
+                header.push_back(descriptor.name() + "_" + of);
+            }
+            header.push_back(descriptor.name() + "_missing");
+        }
+    }
     return header;
 }
 
@@ -982,7 +1118,7 @@ static double reduceChannel(Reduction reduction, const RenderStats& stats, size_
     }
 }
 
-Measured Measures::measure(const RenderStats& stats, const Channels& collected) const
+Measured Measures::measure(const RenderStats& stats, const Channels& collected, size_t point) const
 {
     Measured measured;
     if (fReduction) {
@@ -993,7 +1129,11 @@ Measured Measures::measure(const RenderStats& stats, const Channels& collected) 
         measured.reduced = values;
     }
     if (!fDescriptors.empty()) {
-        measured.described = describe(collected, fSampleRate, fDescriptors, fSettings);
+        std::vector<double> pitch = asked(point);
+        measured.described        = describe(collected, fSampleRate, fDescriptors, fSettings, pitch);
+        if (fEvery) {
+            measured.followed = follow(collected, fSampleRate, fDescriptors, fSettings, pitch, *fEvery);
+        }
     }
     return measured;
 }
@@ -1018,6 +1158,12 @@ std::vector<std::string> Measures::row(const Measured& measured, const RenderSta
     for (double value : measured.described) {
         row.push_back(fmt.computed(value));
     }
+    for (const Followed& followed : measured.followed) {
+        for (double value : extremes(followed)) {
+            row.push_back(fmt.computed(value));
+        }
+        row.push_back(str(followed.missing()));
+    }
     return row;
 }
 
@@ -1040,6 +1186,30 @@ void Measures::addDescribed(Json& entry, const Measured& measured) const
         object.set(fDescriptors[k].name(), measured.described[k]);
     }
     entry.set("describe", object);
+    if (!fEvery) {
+        return;
+    }
+    Json starts = Json::array(), descriptors = Json::object(), every = Json::object();
+    for (size_t k = 0; k < stretches(fWindow, *fEvery, fSampleRate); k++) {
+        starts.push(startOf(k));
+    }
+    for (const Followed& followed : measured.followed) {
+        Json one = Json::object(), values = Json::array();
+        for (const Optional<double>& value : followed.values) {
+            values.push(value);
+        }
+        one.set("values", values);
+        std::vector<double> figures = extremes(followed);
+        for (size_t k = 0; k < figures.size(); k++) {
+            one.set(kExtremes[k], figures[k]);
+        }
+        one.set("missing", followed.missing());
+        descriptors.set(followed.descriptor.name(), one);
+    }
+    every.set("seconds", *fEvery);
+    every.set("at", starts);
+    every.set("descriptors", descriptors);
+    entry.set("describe_every", every);
 }
 
 // Why a descriptor has no value: NaN, or the -inf of an integrated loudness that no block
@@ -1071,6 +1241,12 @@ static bool whyNoValue(const Descriptor& descriptor, double value, std::string& 
         case Descriptor::Kind::Sharpness:
             why = "its stretch has no loudness (see --describe-spl)";
             break;
+        case Descriptor::Kind::Pitch:
+            why = "no clear pitch within 120 cents of the one asked";
+            break;
+        case Descriptor::Kind::Clarity:
+            why = "its stretch is silent, or asks no steady pitch";
+            break;
         case Descriptor::Kind::Lra:
             why = "no 3 s block is above its gates (-70 LUFS, then -20 LU)";
             break;
@@ -1096,6 +1272,48 @@ std::vector<std::string> Measures::lines(const Measured& measured, const NumberF
         std::string what, why;
         if (whyNoValue(fDescriptors[k], measured.described[k], what, why)) {
             lines.push_back("# note: " + fDescriptors[k].name() + " is " + what + ": " + why);
+        }
+    }
+    if (fEvery) {
+        for (const std::string& line : everyLines(measured.followed, fmt)) {
+            lines.push_back(line);
+        }
+    }
+    return lines;
+}
+
+// The values of each stretch, then the extremes of each descriptor and where they are, and
+// on how many stretches it has no value.
+std::vector<std::string> Measures::everyLines(const std::vector<Followed>& followed, const NumberFormat& fmt) const
+{
+    std::vector<std::string> lines;
+    for (size_t k = 0; k < stretches(fWindow, *fEvery, fSampleRate); k++) {
+        std::vector<std::string> pairs;
+        for (const Followed& f : followed) {
+            if (f.values[k]) {
+                pairs.push_back(f.descriptor.name() + "=" + fmt.computed(*f.values[k]));
+            }
+        }
+        if (!pairs.empty()) {
+            lines.push_back("# every " + str(k) + " " + plainNumber(startOf(k)) + ".." + plainNumber(startOf(k + 1)) +
+                            " " + join(pairs, " "));
+        }
+    }
+    for (const Followed& f : followed) {
+        std::string         name    = f.descriptor.name();
+        std::vector<double> figures = extremes(f);
+        size_t              missing = f.missing();
+        if (!std::isnan(figures[0])) {
+            lines.push_back("# every " + name + ": min=" + fmt.computed(figures[0]) + " at " +
+                            plainNumber(figures[1]) + ", max=" + fmt.computed(figures[2]) + " at " +
+                            plainNumber(figures[3]));
+        }
+        std::string what, why;
+        if (missing > 0 && whyNoValue(f.descriptor, std::numeric_limits<double>::quiet_NaN(), what, why)) {
+            size_t count = std::count_if(f.values.begin(), f.values.end(),
+                                         [](const Optional<double>& value) { return value.has; });
+            lines.push_back("# note: " + name + " is " + what + " on " + str(missing) + " of " + str(count) +
+                            " stretch(es): " + why);
         }
     }
     return lines;

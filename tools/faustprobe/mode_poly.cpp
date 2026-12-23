@@ -214,7 +214,7 @@ struct PolySweep {
         if (failure) {
             throw Failure(*failure);
         }
-        values = measures.measure(stats, collected);
+        values = measures.measure(stats, collected, 0);
         return stats;
     }
 
@@ -314,6 +314,8 @@ void runPoly(const Args& args)
     std::vector<Clamped> clamped  = checkWrites(args, poly, fixed, schedule, axes);
     size_t               window   = args.render > args.skip ? args.render - args.skip : 0;
     Measures             measures(args, poly.outputs(), window, poly.sampleRate());
+    // one pitch for every render, whatever the point of a sweep
+    measures.ask(args.describePitch, nullptr);
 
     PolyRenderSpec spec;
     spec.frames = args.render;
@@ -380,7 +382,7 @@ void runPoly(const Args& args)
         throw Failure(*failure);
     }
     std::vector<std::string> notes    = polySilenceNotes(stats, schedule, spec.input, poly);
-    Measured                 measured = measures.measure(stats, collected);
+    Measured                 measured = measures.measure(stats, collected, 0);
     if (args.format == Format::Json) {
         Json document = documentJson(args);
         document.set("nvoices", args.nvoices);

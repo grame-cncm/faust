@@ -113,7 +113,8 @@ struct DescribeRange {
 // reads the mid. The kinds from Lufs on are, and are defined in bs1770.h: they read every
 // output, K-weighted from the window's first frame, summed with --lufs-weights. Roughness and
 // Sharpness, defined in roughness.h and sharpness.h, read the mid at the level of
-// --describe-spl.
+// --describe-spl. Pitch and Clarity, defined in pitch.h, compare the mid with the pitch of
+// --describe-pitch.
 struct Descriptor {
     enum class Kind {
         Loudness,
@@ -124,6 +125,8 @@ struct Descriptor {
         Width,
         Roughness,      // of Daniel & Weber (1997), asper; NaN when nothing is audible
         Sharpness,      // of DIN 45692, acum; NaN without loudness
+        Pitch,          // from the pitch asked to the pitch played, cents; NaN without a clear one
+        Clarity,        // how clear that pitch is, 0 to 1; NaN when nothing can be compared
         Lufs,           // integrated loudness, LUFS; -inf when no block passes the gates
         LufsMomentary,  // largest 400 ms loudness at any frame, LUFS
         LufsShort,      // the same over 3 s
@@ -142,6 +145,10 @@ struct Descriptor {
     bool        isBs1770Loudness() const;
     // Whether it depends on the level the render is heard at, --describe-spl.
     bool        isPsychoacoustic() const;
+    // Whether it compares the render with the pitch asked, --describe-pitch.
+    bool        needsPitch() const;
+    // Whether follow() gives it in time.
+    bool        isFollowed() const;
 };
 
 // Parses --describe. checkDescriptors() refuses, before any render, what cannot be
@@ -149,8 +156,43 @@ struct Descriptor {
 std::vector<Descriptor> parseDescriptors(const std::string& text);
 void                    checkDescriptors(const std::vector<Descriptor>& descriptors, const DescribeSettings& settings,
                                          size_t outputs, size_t window, double sr);
+// A pitch asked, Hz, for the frames [from, to) of the window.
+struct AskedPitch {
+    size_t from;
+    size_t to;
+    double hz;
+};
+// The pitches 'asked' over a run against the descriptors that follow them: a Failure when
+// none within a descriptor's stretch is from 20 Hz to 5 kHz, or the stretch is too short to
+// compare one of them.
+void                    checkPitch(const std::vector<Descriptor>& descriptors, const std::vector<AskedPitch>& asked,
+                                   size_t window, double sr);
+// 'asked' is the pitch asked at each frame of the window, Hz, empty when none is needed.
 std::vector<double>     describe(const Channels& channels, double sr, const std::vector<Descriptor>& descriptors,
-                                 const DescribeSettings& settings);
+                                 const DescribeSettings& settings, const std::vector<double>& asked);
+
+// In time, --describe-every: a descriptor on the consecutive stretches of the window. A
+// value is the descriptor's own definition on that stretch alone; one that needs more is read
+// over its shortest, centred on the stretch and moved within the window, or within its own
+// A..B, at the ends. attack, decay, sustain, lufs and lra describe a whole note or
+// programme, and true-peak reads across stretches: they are not followed.
+struct Followed {
+    Descriptor                    descriptor;
+    std::vector<Optional<double>> values;  // absent outside the A..B it is given
+
+    // The smallest and the largest value, each with the first stretch that has it within
+    // 1e-6 (what a constant sound differs by is rounding); false when none is a number.
+    bool   extremes(std::pair<size_t, double>& least, std::pair<size_t, double>& most) const;
+    // On how many of its stretches it has no value.
+    size_t missing() const;
+};
+// How many whole stretches of 'every' seconds the window holds.
+size_t                stretches(size_t window, double every, double sr);
+// Refuses, before any render, a duration that cannot be followed.
+void                  checkEvery(const std::vector<Descriptor>& descriptors, double every, size_t window, double sr);
+// Those of the descriptors that can be followed, on each stretch.
+std::vector<Followed> follow(const Channels& channels, double sr, const std::vector<Descriptor>& descriptors,
+                             const DescribeSettings& settings, const std::vector<double>& asked, double every);
 
 // ---------------------------------------------------------------- --freqresp
 

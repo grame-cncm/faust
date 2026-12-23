@@ -19,6 +19,7 @@
 #include "../audio.h"
 #include "../bs1770.h"
 #include "../json.h"
+#include "../pitch.h"
 #include "../roughness.h"
 #include "../sharpness.h"
 #include "../text.h"
@@ -450,14 +451,14 @@ static void loudnessDescriptors()
     }
     DescribeSettings        settings;
     std::vector<Descriptor> lufs  = parseDescriptors("lufs");
-    double                  both  = describe({x, x}, sr, lufs, settings)[0];
-    double                  alone = describe({x}, sr, lufs, settings)[0];
+    double                  both  = describe({x, x}, sr, lufs, settings, {})[0];
+    double                  alone = describe({x}, sr, lufs, settings, {})[0];
     near(both - alone, 10.0 * log10(2.0), 1e-9, "two equal outputs");
-    near(describe({x, opposite}, sr, lufs, settings)[0], both, 1e-9, "opposite outputs");
+    near(describe({x, opposite}, sr, lufs, settings, {})[0], both, 1e-9, "opposite outputs");
     DescribeSettings first;
     first.weights = std::vector<double>{1.0, 0.0};
     checkDescriptors(lufs, first, 2, 32000, sr);
-    near(describe({x, x}, sr, lufs, first)[0], alone, 1e-12, "weights 1,0");
+    near(describe({x, x}, sr, lufs, first, {})[0], alone, 1e-12, "weights 1,0");
 
     // what loudness cannot measure
     DescribeSettings s;
@@ -643,8 +644,8 @@ static void psychoacousticDescriptors()
     std::vector<double> x = am(kSr, 0.4, 1000.0, 70.0, 1.0, 60.0), louder = at(x, 74.0);
     DescribeSettings    s, lower;
     lower.spl = 80.0;
-    std::vector<double> reference = describe({x}, kSr, list, s);
-    std::vector<double> shifted   = describe({louder}, kSr, list, lower);
+    std::vector<double> reference = describe({x}, kSr, list, s, {});
+    std::vector<double> shifted   = describe({louder}, kSr, list, lower, {});
     near(reference[0], 1.0, 0.005, "roughness of the reference tone");
     near(shifted[0], reference[0], 1e-9, "--describe-spl and roughness");
     near(shifted[1], reference[1], 1e-9, "--describe-spl and sharpness");
@@ -663,6 +664,216 @@ static void psychoacousticDescriptors()
             "`sharpness:0.1..0.2` covers 4800 samples, fewer than one frame of 0.2 s (9600)");
     refused([&]() { checkDescriptors(parseDescriptors("loudness"), lower, 1, 9600, kSr); },
             "--describe-spl is the level `roughness` and `sharpness` are heard at; neither is asked");
+}
+
+static double cents(double value)
+{
+    return exp2(value / 1200.0);
+}
+
+// A band-limited tone of up to 20 harmonics, its frequency given at each second.
+static std::vector<double> tone(const std::function<double(double)>& hz, double seconds, double sr)
+{
+    std::vector<double> x(size_t(seconds * sr));
+    double              phase = 0.0;
+    for (size_t i = 0; i < x.size(); i++) {
+        double f = hz(double(i) / sr);
+        phase    = fmod(phase + f / sr, 1.0);
+        for (int k = 1; k <= 20 && double(k) * f < 0.45 * sr; k++) {
+            x[i] += 0.2 * sin(2.0 * M_PI * double(k) * phase) / double(k);
+        }
+    }
+    return x;
+}
+
+static std::vector<double> whiteNoise(size_t size)
+{
+    std::vector<double> x(size);
+    uint32_t            state = 12345;
+    for (double& value : x) {
+        state = state * 1103515245u + 12345u;
+        value = double(state) / 4294967295.0 * 2.0 - 1.0;
+    }
+    return x;
+}
+
+static std::vector<pitch::Frame> against(const std::vector<double>& x, double hz, double sr = kSr)
+{
+    return pitch::track(x.data(), std::vector<double>(x.size(), hz).data(), x.size(), sr);
+}
+
+static void nan(double got, const char* what)
+{
+    if (!std::isnan(got)) {
+        printf("FAIL %s: got %.17g, expected NaN\n", what, got);
+        gFailures++;
+    }
+}
+
+static double power(const std::vector<double>& x)
+{
+    double sum = 0.0;
+    for (double value : x) {
+        sum += value * value;
+    }
+    return sum / double(x.size());
+}
+
+// The pitch played against the one asked, on sounds of known pitch.
+static void pitchTests()
+{
+    for (double sr : {44100.0, 48000.0, 192000.0}) {
+        for (double hz : {41.2, 110.0, 440.0, 1760.0, 4186.0}) {
+            for (double off : {-94.0, -10.0, 0.0, 3.0, 60.0}) {
+                std::vector<pitch::Frame> frames =
+                    against(tone([&](double) { return hz * cents(off); }, 0.2, sr), hz, sr);
+                near(pitch::cents(frames), off, 2.0, "a detuned tone, cents");
+                // the parabola reads a dip of few samples a little high
+                between(pitch::clarity(frames), sr / hz < 30.0 ? 0.95 : 0.99, 1.0, "its clarity");
+            }
+        }
+    }
+    auto steady = [](double hz, double seconds) { return tone([hz](double) { return hz; }, seconds, kSr); };
+    near(pitch::cents(against(steady(440.0, 0.2), 220.0)), 1200.0, 2.0, "an octave above");
+    nan(pitch::cents(against(steady(110.0, 0.2), 220.0)), "an octave below");
+
+    std::vector<double> noise = whiteNoise(24000);
+    nan(pitch::cents(against(noise, 440.0)), "the pitch of noise");
+    between(pitch::clarity(against(noise, 440.0)), 0.0, 0.4, "the clarity of noise");
+    for (double level : {0.0, 0.5}) {
+        // a constant is a silence, not a period
+        nan(pitch::cents(against(std::vector<double>(24000, level), 440.0)), "the pitch of silence");
+        nan(pitch::clarity(against(std::vector<double>(24000, level), 440.0)), "the clarity of silence");
+    }
+
+    // clarity is the share of what repeats
+    std::vector<double> x = steady(440.0, 0.5);
+    for (double below : {5.0, 10.0, 20.0}) {
+        double              ratio = pow(10.0, below / 10.0), gain = sqrt(power(x) / power(noise) / ratio);
+        std::vector<double> mixed(x);
+        for (size_t i = 0; i < x.size(); i++) {
+            mixed[i] += gain * noise[i];
+        }
+        near(pitch::clarity(against(mixed, 440.0)), 1.0 - 1.0 / (1.0 + ratio), 0.03, "a tone in noise");
+    }
+
+    // two notes are not mixed, and what asks no pitch is not followed
+    auto                asked = [](double t) { return t < 0.3 ? 220.0 : 330.0; };
+    std::vector<double> two = tone(asked, 0.6, kSr), want(two.size());
+    for (size_t i = 0; i < want.size(); i++) {
+        want[i] = asked(double(i) / kSr);
+    }
+    for (const pitch::Frame& frame : pitch::track(two.data(), want.data(), two.size(), kSr)) {
+        near(frame.cents, 0.0, 2.0, "a change of the pitch asked, cents");
+        between(frame.clarity, 0.99, 1.0, "a change of the pitch asked, clarity");
+    }
+    near(double(against(two, 0.0).size()), 0.0, 0.0, "no pitch asked");
+    near(double(pitch::shortest({0.0, std::nan("")}, kSr).has), 0.0, 0.0, "the shortest stretch of no pitch");
+    for (double hz : {41.2, 440.0, 4186.0}) {
+        std::vector<double> window = steady(hz, 0.2);
+        window.resize(*pitch::shortest({hz}, kSr));
+        near(double(against(window, hz).size()), 1.0, 0.0, "the shortest stretch");
+        window.pop_back();
+        near(double(against(window, hz).size()), 0.0, 0.0, "one sample less");
+    }
+}
+
+// --describe-every: which samples a stretch reads, its extremes, what is refused.
+static void followedDescriptors()
+{
+    const double     sr = 32000.0;
+    DescribeSettings s;
+    near(double(stretches(32000, 0.05, sr)), 20, 0, "stretches of 1 s");
+    near(double(stretches(31999, 0.05, sr)), 19, 0, "one sample less");
+    near(double(stretches(44100, 0.1, 44100.0)), 10, 0, "stretches at 44.1 kHz");
+    near(double(stretches(100, 0.05, sr)), 0, 0, "no whole stretch");
+    near(double(stretches(33600, 0.1, 48000.0)), 7, 0, "0.7 / 0.1 is 6.999...");
+
+    std::vector<double> x(32000);
+    for (size_t i = 0; i < x.size(); i++) {
+        x[i] = sin(double(i) * double(i) * 1e-5);
+    }
+    auto read  = [&](const std::string& list, double every) {
+        return follow({x}, sr, parseDescriptors(list), s, {}, every)[0].values;
+    };
+    auto alone = [&](size_t from, size_t to) {
+        return describe({std::vector<double>(x.begin() + from, x.begin() + to)}, sr, parseDescriptors("centroid"), s,
+                        {})[0];
+    };
+    // 0.1 s is more than a transform, 0.01 s less: 2048 samples around it, within the
+    // window, or within the descriptor's own stretch
+    std::vector<Optional<double>> longer = read("centroid", 0.1), shorter = read("centroid", 0.01),
+                                  inside = read("centroid:0.2..0.4", 0.01);
+    for (size_t k = 0; k < 10; k++) {
+        near(*longer[k], alone(k * 3200, (k + 1) * 3200), 0.0, "a stretch read alone");
+    }
+    near(*shorter[0], alone(0, 2048), 0.0, "the first short stretch");
+    near(*shorter[50], alone(16000 - 864, 16000 + 1184), 0.0, "a short stretch");
+    near(*shorter[99], alone(32000 - 2048, 32000), 0.0, "the last short stretch");
+    near(*inside[20], alone(6400, 8448), 0.0, "the first of A..B");
+    near(*inside[39], alone(12800 - 2048, 12800), 0.0, "the last of A..B");
+    near(double(inside[19].has) + double(inside[40].has), 0.0, 0.0, "outside A..B");
+
+    // 440 Hz, 60 cents flat and half as loud from 0.4 to 0.5 s
+    double phase = 0.0;
+    for (size_t i = 0; i < x.size(); i++) {
+        bool low = i >= 12800 && i < 16000;
+        phase += 440.0 * (low ? cents(-60.0) : 1.0) / sr;
+        x[i] = sin(2.0 * M_PI * phase) * (low ? 0.25 : 0.5);
+    }
+    std::vector<Followed> all = follow({x}, sr, parseDescriptors("pitch,loudness,attack"), s,
+                                       std::vector<double>(x.size(), 440.0), 0.05);
+    near(double(all.size()), 2.0, 0.0, "attack is not followed");
+    std::pair<size_t, double> least, most;
+    all[0].extremes(least, most);
+    near(double(least.first), 8.0, 0.0, "when it is flat");
+    near(least.second, -60.0, 1.0, "how flat");
+    all[1].extremes(least, most);
+    near(double(least.first), 8.0, 0.0, "when it is soft");
+    near(most.second - least.second, 6.0206, 0.1, "how soft");
+
+    Followed     f;
+    const double none = std::nan(""), silent = -std::numeric_limits<double>::infinity();
+    f.values = {Optional<double>(), none, 2.0, -1.0, 2.0};
+    f.extremes(least, most);
+    near(double(least.first * 10 + most.first), 32.0, 0.0, "where the extremes are");
+    near(double(f.missing()), 1.0, 0.0, "stretches without a value");
+    f.values = {1.0 + 1e-12, 1.0, 1.0 + 2e-12};
+    f.extremes(least, most);
+    near(double(least.first + most.first), 0.0, 0.0, "extremes that rounding tells apart");
+    f.values = {-3.0, silent, silent};
+    f.extremes(least, most);
+    near(double(least.first * 10 + most.first), 10.0, 0.0, "a silence is the smallest");
+    f.values = {Optional<double>(), none};
+    near(double(f.extremes(least, most)), 0.0, 0.0, "no extremes");
+
+    auto refused = [](const std::function<void()>& run, const char* what) {
+        try {
+            run();
+            same("nothing", "a refusal", what);
+        } catch (const Failure&) {
+        }
+    };
+    checkEvery(parseDescriptors("loudness,attack"), 0.05, 32000, sr);
+    const std::vector<std::pair<const char*, double>> cases = {{"attack,decay,lufs,true-peak", 0.05},
+                                                               {"loudness", 0.0},
+                                                               {"loudness", none},
+                                                               {"loudness", 1e-6},
+                                                               {"loudness", 1.5},
+                                                               {"centroid:0.21..0.29", 0.1}};
+    for (const auto& one : cases) {
+        refused([&]() { checkEvery(parseDescriptors(one.first), one.second, 32000, sr); }, one.first);
+    }
+    std::vector<Descriptor> pitch = parseDescriptors("pitch:0.1..0.15");
+    // 0.1..0.15 s is 3200..4800; what is asked before and after it does not count
+    checkPitch(pitch, {{0, 32000, 440.0}}, 32000, sr);
+    checkPitch(pitch, {{0, 3200, 41.0}, {3200, 4800, 440.0}, {4800, 32000, 41.0}}, 32000, sr);
+    refused([&]() { checkPitch(pitch, {{0, 4000, 440.0}, {4000, 32000, 41.0}}, 32000, sr); },
+            "a pitch too low for its stretch");
+    refused([&]() { checkPitch(pitch, {{0, 3200, 440.0}, {4800, 32000, 440.0}}, 32000, sr); },
+            "no pitch asked in its stretch");
+    refused([&]() { checkPitch(pitch, {{0, 32000, 0.0}, {0, 32000, 1.0}}, 32000, sr); }, "no pitch that is followed");
+    refused([&]() { checkPitch(pitch, {}, 32000, sr); }, "no pitch asked");
 }
 
 // Each group counts its failures; the exit status is the verdict.
@@ -724,6 +935,8 @@ int main()
     roughnessTests();
     sharpnessTests();
     psychoacousticDescriptors();
+    pitchTests();
+    followedDescriptors();
     printf(gFailures == 0 ? "unit: all passed\n" : "unit: %d failure(s)\n", gFailures);
     return gFailures == 0 ? 0 : 1;
 }
