@@ -40,7 +40,7 @@ class ComputeForm {
     /// index, an integer conversion), never under -fx (whose fixed-point types are read in
     /// the intervals). With families (-fam, LES-FAMILLES-DE-LA-FORME-DE-CALCUL), the sum
     /// families are found first and frozen through the lowerings, which leave them as they are.
-    /// With columns (-fircol), the FIR to compute by columns is chosen at the same point, before
+    /// With columns (-nofircol), the FIR to compute by columns is chosen at the same point, before
     /// the lowerings that factor the filters
     explicit ComputeForm(Tree L, bool lower = false, LaneOrder order = LaneOrder::kInterleaved,
                          bool families = false, bool columns = false);

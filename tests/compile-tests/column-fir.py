@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""The FIR computed by columns, the loop cut around it (-lang ocpp -fircol).
+"""The FIR computed by columns, the loop cut around it (-lang ocpp, by default).
 
-The option names in the code the longest FIR computed several outputs at once, the number of nodes
-of the loop before and after it, and the values that pass from the first loop to the last in a
-buffer ; or it says what refuses the longest FIR of the program.
+A comment in the code names the longest FIR computed several outputs at once, the number of nodes of
+the loop before and after it, and the values that pass from the first loop to the last in a buffer ;
+or it says what refuses the longest FIR of the program, when it has 80 coefficients or more.
 
 1. The choice : each program below gives the report written with it, in single and double precision.
-2. A program without such a FIR : its code, without the report, is the one compiled without the option.
-3. The values : a program cut gives the outputs of the code compiled without the option, up to the
+2. A program without such a FIR : its code, without the report, is the one compiled with -nofircol.
+3. The values : a program cut gives the outputs of the code compiled with -nofircol, up to the
    rounding, by blocks of 1 to 33 samples and of 512 in a shuffled order. --sanitize compiles the
    generated code with the address and undefined behaviour sanitizers.
 """
@@ -209,8 +209,8 @@ PROGRAMS = {
               f"+ : pole(0.25) with {{ idx = (+(1) ~ _) % 64; }};",
               ADMITTED.format(128, 128, r"\d+", "0 buffers")),
     "79 coefficients": (f"process = {fir(79)} : pole(0.25);",
-                        "none, the longest FIR has 79 coefficients, fewer than 80$"),
-    "no filter": ("process = *(0.5);", "none, no FIR at the sample rate$"),
+                        "$"),
+    "no filter": ("process = *(0.5);", "$"),
     "feedback loop": (f"process = + ~ ({fir(100)} : *(0.001) : sin);",
                       REFUSED.format(100, r"\d+", "its input depends on its output")),
     # a definition of the group that holds the input reads the filter : the group is whole
@@ -277,12 +277,12 @@ def main():
         for name, (program, report) in PROGRAMS.items():
             source.write_text(HEAD + program + "\n")
             for prec, real in (("-single", "float"), ("-double", "double")):
-                without, with_ = compile_(prec), compile_(prec, "-fircol")
-                found = re.findall(r"// fircol: (.*)", with_)
+                without, with_ = compile_(prec, "-nofircol"), compile_(prec)
+                found = re.findall(r"// fircol: (.*)", with_) or [""]
                 wrong, text = "", ""
                 if len(found) < 1 or re.match(report, found[0]) is None:
                     wrong = f"expected : {report}"
-                elif report.startswith("none"):
+                elif not report.startswith("FIR"):
                     bare = "\n".join(l for l in with_.replace("-fircol ", "").splitlines() if "// fircol:" not in l)
                     if len(found) != 1 or bare.rstrip("\n") != without.rstrip("\n"):
                         wrong = "the code changed"

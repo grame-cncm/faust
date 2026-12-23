@@ -557,7 +557,7 @@ void global::reset()
     gReassoc        = false;
     gCut            = false;
     gCutMin         = 200;
-    gColumnFir      = false;
+    gColumnFir      = true;
     gRingPreload    = false;
     gPrintSignature = false;
     gLazySelect     = false;
@@ -1103,12 +1103,13 @@ const ScopedOptionRow kScopedOptions[] = {
      nullptr,
      [](const global& g) { return !ocppSplits(g) && !g.gSchedulerSwitch && !g.gOpenMPSwitch; }},
     // the classic scalar loop of ocpp around a FIR computed by columns (LE-FIR-PAR-COLONNES) :
-    // not under the emissions that build their own loops ; vectors of float or double only
+    // not under the emissions that build their own loops ; vectors of float or double only ; not
+    // under -inpl, where an output written by the first loop is the input the last one would read
     {SO::kColumnFir, "-fircol", [](const global& g) { return g.gColumnFir; }, kOcppBackend,
      nullptr,
      [](const global& g) {
          return !ocppSplits(g) && !g.gSchedulerSwitch && !g.gOpenMPSwitch &&
-                (g.gFloatSize == 1 || g.gFloatSize == 2);
+                (g.gFloatSize == 1 || g.gFloatSize == 2) && !g.gInPlace;
      }},
 };
 
@@ -2406,6 +2407,10 @@ bool global::processCmdline(int argc, const char* argv[])
             gColumnFir = true;
             i += 1;
 
+        } else if (isCmd(argv[i], "-nofircol", "--no-fir-columns")) {
+            gColumnFir = false;
+            i += 1;
+
         } else if (isCmd(argv[i], "-reassoc", "--reassociate")) {
             gReassoc = true;
             i += 1;
@@ -3233,8 +3238,9 @@ string global::printHelp()
             "(default 200), and no loop of a cut is cut again below W."
          << endl;
     sstr << tab
-         << "-fircol     --fir-columns               (ocpp, experimental) the longest FIR of constant "
-            "coefficients, 80 or more, computed 16 outputs at once, the scalar loop cut around it."
+         << "-nofircol   --no-fir-columns            (ocpp) compute every FIR one output at a time (by default "
+            "the longest FIR of constant coefficients, 80 or more, is computed 16 outputs at once, the scalar "
+            "loop cut around it)."
          << endl;
     sstr << tab
          << "-reassoc    --reassociate               (ocpp, experimental) late reassociation of "

@@ -76,6 +76,8 @@ PROGRAMS = {
     "lowpass3": HEAD + 'process = fi.lowpass(3, hslider("f", 1000, 100, 5000, 1));\n',
     # two reads of a ring (-rp)
     "ring": 'process = _ <: @(100) + @(37) * 0.5;\n',
+    # a FIR of 100 distinct coefficients (-fircol)
+    "long_fir": "process = _ <: par(i, 100, @(i) : *(0.01 * (i + 1.5))) :> _;\n",
     # the rings of a reverb (-rp, under -ls as well)
     "reverb": HEAD + 'process = re.zita_rev1_stereo(0, 200, 6000, 3, 2, 48000) : +;\n',
     # a gated signal (-gatequiv)
@@ -113,8 +115,8 @@ ROWS = [
     ("-fpga-mem-th", ["-fpga-mem-th", "8"], ["-fpga-mem-th", "0"], ("lowpass3", "ring"), set(), False),
     # the classic scalar loop cut in two (or a comment that says why not) ; not under -ls or -vec
     ("-cut", ["-cut"], [], ("reverb", "matrix"), set(), True),
-    # a comment names the FIR to compute by columns, or says why there is none
-    ("-fircol", ["-fircol"], [], ("ring", "matrix"), set(), True),
+    # the longest FIR computed by columns
+    ("-fircol", [], ["-nofircol"], ("long_fir",), set(), True),
 ]
 
 # where each option with a witness must apply, named and changing the code (backend, context)
@@ -143,7 +145,7 @@ CONTEXTS = {
     "c": [[], ["-double"], ["-quad"], ["-vec"], ["-os"], ["-sch"], ["-omp"], ["-sts"], ["-fm", "def"], ["-ec"],
           ["-it"], ["-fp"], ["-mem"], ["-mem1"], ["-double", "-vec"]],
     "ocpp": [[], ["-double"], ["-quad"], ["-ls"], ["-vec"], ["-sts"], ["-lazyselect"], ["-fm", "def"], ["-ec"],
-             ["-it"], ["-double", "-ls"]],
+             ["-it"], ["-double", "-ls"], ["-inpl"]],
 }
 OTHER_CONTEXTS = [[], ["-double"], ["-vec"]]
 

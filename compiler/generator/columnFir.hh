@@ -30,7 +30,7 @@
 
 /**
  * The FIR filter that the scalar loop of ocpp may compute by columns, several outputs at
- * once (-fircol, LE-FIR-PAR-COLONNES) : the loop is cut around it, its input being known
+ * once (by default, -nofircol, LE-FIR-PAR-COLONNES) : the loop is cut around it, its input being known
  * for the whole slice before its first output is computed.
  */
 
@@ -41,7 +41,8 @@ const int kColumnFirCoefs = 80;
 struct ColumnFir {
     FirFound     fir;        ///< the filter chosen, fir.fir null when none is admitted
     FirPartition partition;  ///< the loop around it
-    std::string  report;     ///< the filter chosen, or why there is none, in a few words
+    std::string  report;     ///< the filter chosen, or what refuses the longest one, in a few words ;
+                             ///< empty for a program that has no filter of kColumnFirCoefs coefficients
 };
 
 /// The filter set aside through the lowerings : an operation of x that no rewrite knows, typed

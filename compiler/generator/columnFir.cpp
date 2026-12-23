@@ -71,23 +71,16 @@ std::string describe(const FirFound& f)
 ColumnFir chooseColumnFir(Tree L, const std::vector<FamilyPlan>& families)
 {
     ColumnFir r;
+    const std::vector<FirFound> firs = findFirs(L);
+    if (firs.empty() || firs[0].nonZero < kColumnFirCoefs) {
+        return r;
+    }
     if (hasClockRegion(L)) {
         r.report = "none, the program has a clock region";
         return r;
     }
     if (gGlobal->gVecSize % 16 != 0) {
         r.report = "none, the slice (-vs) is not a multiple of 16";
-        return r;
-    }
-    const std::vector<FirFound> firs = findFirs(L);
-    if (firs.empty()) {
-        r.report = "none, no FIR at the sample rate";
-        return r;
-    }
-    if (firs[0].nonZero < kColumnFirCoefs) {
-        std::ostringstream s;
-        s << "none, the longest FIR has " << firs[0].nonZero << " coefficients, fewer than " << kColumnFirCoefs;
-        r.report = s.str();
         return r;
     }
 

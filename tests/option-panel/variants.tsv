@@ -37,6 +37,8 @@
 -iirt	~	ocpp	-iirt
 -lsum	~	ocpp	-lsum
 -mxr	~	ocpp	-mxr
+-nofircol	~	ocpp	-nofircol
+-fircol	=	ocpp	-fircol
 -nofam	~	ocpp	-nofam
 -fam	=	ocpp	-fam
 -fam-split 1	~	ocpp	-fam-split

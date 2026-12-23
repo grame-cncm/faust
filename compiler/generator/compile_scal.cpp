@@ -971,7 +971,9 @@ Tree ScalarCompiler::prepare(Tree LS)
                        /*families*/ gGlobal->optionApplies(global::ScopedOption::kFamilies) && !regions,
                        /*columns*/ gGlobal->optionApplies(global::ScopedOption::kColumnFir));
         if (gGlobal->optionApplies(global::ScopedOption::kColumnFir)) {
-            fClass->addZone3(subst("// fircol: $0", cf.columnFir().report));
+            if (!cf.columnFir().report.empty()) {
+                fClass->addZone3(subst("// fircol: $0", cf.columnFir().report));
+            }
             fColumnFir = cf.columnFirNode();
             if (tvec V; fColumnFir != nullptr && kernelWorkVec(fColumnFir, V)) {
                 fColumnX = V[0];
