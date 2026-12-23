@@ -124,9 +124,12 @@ everywhere, so running a subset is normal — but choose it knowingly:
 - `ocpp` and `ocpp-float` cover the legacy backend in double and single
   precision, each in scalar mode, with `-mcd 0`, with `-ftz 2`, and with
   `-vec` at `lv 0` / `lv 1`. The continuous integration never exercises it.
+  `long_fir` is the only program of the suite whose FIR (128 coefficients) is
+  computed by columns ; `column-fir.py` (`check-scripts`) covers the other
+  shapes of filters. Both are required for a change to `-fircol`.
 - `ocpp-cut` runs the legacy backend under `-cut`, double and single
-  precision, at the default threshold and at `-cut-min 20` (11 and 13 of
-  the 113 programs are cut). Required for a change to `-cut`
+  precision, at the default threshold and at `-cut-min 20` (12 and 14 of
+  the 114 programs are cut, `long_fir` around its FIR). Required for a change to `-cut`
   (`planCut` and the cut loops of `compile_scal.cpp`, `Klass::printCutLoops`).
 
 **OpenMP (`-omp`) and the scheduler (`-sch`) are optional.** Neither is
@@ -387,9 +390,9 @@ their paths). Both pass the tree's `libraries` (checked, as `FAUST_LIB_PATH`),
 print one verdict per script, and fail when one script fails.
 
 An exclusion is legitimate; an exclusion nobody can see is not. The suite
-holds 113 programs (`ls tests/impulse-tests/dsp/*.dsp | wc -l`), and a
-leg tests 111 of them (`prefix` and `osc_enable` left out), 110 under
-`-os` or `-ec` : a leg that yields 109 with no reported failure has silently
+holds 114 programs (`ls tests/impulse-tests/dsp/*.dsp | wc -l`), and a
+leg tests 112 of them (`prefix` and `osc_enable` left out), 111 under
+`-os` or `-ec` : a leg that yields 110 with no reported failure has silently
 dropped two programs, and a report must say which ones and why.
 
 ## Gate 2 — the library specifications
@@ -606,7 +609,7 @@ under the two execution contracts in place of `-O1` :
   file `mesure.py` writes beside its results) ;
 - the contract of the reference : `-O3 -march=native -ffast-math`.
 
-Expected, on every leg : the 111 programs compiled and run (`prefix` and
+Expected, on every leg : the 112 programs compiled and run (`prefix` and
 `osc_enable` are left out, see Gate 1), zero AddressSanitizer report, zero
 `runtime error`. The comparison with the references is not this gate's
 verdict, and a failed comparison deletes the `.ir` : count the programs
