@@ -26,10 +26,10 @@
 #include <fstream>
 #include <iterator>
 #include <map>
-#include <set>
 #include <stack>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #ifndef FAUSTFLOAT
@@ -388,54 +388,44 @@ struct SignalRenderer : public SignalVisitor {
     void self(Tree sig) override { visit(sig); }
 
     /**
-     * @brief Writes a value to a delay line and reads a delayed value.
+     * @brief Writes the value of the signal `x` for the current sample (`fIOTA`) in its delay line.
      *
-     * This function first writes the current input value (`v1`) to the delay line
-     * associated with the signal tree `x` at the current time `fIOTA`.
-     * Then, it reads a value from the same delay line that was written `v2` samples ago
-     * (i.e., at `fIOTA - v2.getInt()`).
      * The type of delay line (integer or REAL) is determined by checking `fIntDelays` and
      * `fRealDelays` maps.
      *
      * @param x The signal tree node representing the delay line's identity.
-     * @param v1 The Node containing the current value to write to the delay line.
-     * @param v2 The Node containing the delay amount in samples.
-     * @return Node The value read from the delay line. Returns Node(0) if delay line not found
-     * (should not happen if allocated).
+     * @param val The value to write.
      */
-    virtual Node writeReadDelay(Tree x, Node& v1, Node& v2)
+    virtual void writeDelay(Tree x, Node& val)
     {
         if (fIntDelays.count(x) > 0) {
-            fIntDelays[x].write(fIOTA, v1.getInt());
-            return Node(fIntDelays[x].read(fIOTA - v2.getInt()));
+            fIntDelays[x].write(fIOTA, val.getInt());
         } else if (fRealDelays.count(x) > 0) {
-            fRealDelays[x].write(fIOTA, v1.getDouble());
-            return Node(fRealDelays[x].read(fIOTA - v2.getInt()));
+            fRealDelays[x].write(fIOTA, val.getDouble());
         } else {
             faustassert(false);  // Should have been allocated by SignalBuilder
-            return Node(0);
         }
     }
 
     /**
      * @brief Reads a delayed value from a delay line.
      *
-     * This function reads a value from the delay line associated with signal tree `x`.
-     * The value read is the one that was written `v2` samples ago (i.e., at `fIOTA - v2.getInt()`).
+     * This function reads the value written `amount` samples ago (i.e., at `fIOTA - amount`) in
+     * the delay line associated with signal tree `x`.
      * The type of delay line (integer or REAL) is determined by checking `fIntDelays` and
      * `fRealDelays` maps.
      *
      * @param x The signal tree node representing the delay line's identity.
-     * @param v2 The Node containing the delay amount in samples.
+     * @param amount The delay amount in samples.
      * @return Node The value read from the delay line. Returns Node(0) if delay line not found
      * (should not happen if allocated).
      */
-    virtual Node readDelay(Tree x, Node& v2)
+    virtual Node readDelay(Tree x, int amount)
     {
         if (fIntDelays.count(x) > 0) {
-            return Node(fIntDelays[x].read(fIOTA - v2.getInt()));
+            return Node(fIntDelays[x].read(fIOTA - amount));
         } else if (fRealDelays.count(x) > 0) {
-            return Node(fRealDelays[x].read(fIOTA - v2.getInt()));
+            return Node(fRealDelays[x].read(fIOTA - amount));
         } else {
             faustassert(false);  // Should have been allocated by SignalBuilder
             return Node(0);
@@ -495,8 +485,8 @@ struct SignalRenderer : public SignalVisitor {
      * or shared subtrees are properly evaluated during this sample.
      * It then evaluates the given expression tree by recursively interpreting it.
      * The result is retrieved from the value stack as an integer.
-     * Finally, the global sample index counter (`fIOTA`) is incremented to advance
-     * the circular buffer indexing and waveform rendering state.
+     * Finally, `endSample` writes the delay lines and increments the global sample index
+     * counter (`fIOTA`) to advance the circular buffer indexing and waveform rendering state.
      *
      * @param exp The expression tree representing the signal to compute.
      * @return The computed integer sample value.
@@ -506,8 +496,7 @@ struct SignalRenderer : public SignalVisitor {
         startSample();
         self(exp);
         Node res = popRes();
-        // Increment the delay lines and waveforms shared index
-        fIOTA++;
+        endSample();
         return res;
     }
 
@@ -572,15 +561,13 @@ struct SignalRenderer : public SignalVisitor {
     int                             fSample     = 0;  // Current sample in a buffer
     int                             fIOTA       = 0;  // Used as index counter for all delay lines
 
-    // Per-sample memoization: the value of each signal is computed once per sample. While a
-    // recursive projection is being computed (fInProgress), reading it gives the previous
-    // content of its delay line, a stale value : the values computed from such reads
-    // (counted in fStaleReads, by projection in fStaleBy) are not memoized. A projection
-    // itself is memoized once computed, and its own stale reads stop counting.
+    // Per-sample memoization: the value of each signal is computed once per sample.
     std::unordered_map<Tree, Node> fSampleCache;
-    std::set<Tree>                 fInProgress;
-    std::map<Tree, int>            fStaleBy;
-    int                            fStaleReads = 0;
+
+    // The signals read through a delay in the current sample, whose values are written in their
+    // delay lines at the end of the sample (see delayed and endSample)
+    std::vector<Tree>        fDelayed;
+    std::unordered_set<Tree> fDelayedSeen;
 
     // The last value of each control(x, c) signal, kept while c is zero
     std::unordered_map<Tree, Node> fControlHold;
@@ -610,6 +597,9 @@ struct SignalRenderer : public SignalVisitor {
     }
 
     void compute(int count, FAUSTFLOAT** inputs, FAUSTFLOAT** outputs);
+
+    Node delayed(Tree x, int amount);  // the value of x delayed by 'amount' samples
+    void endSample();                  // writes the delay lines and goes to the next sample
 
     Node popRes()
     {
@@ -665,18 +655,18 @@ struct SignalPrintRenderer : public SignalRenderer<REAL> {
         std::cout << "===================================" << std::endl;
     }
 
-    virtual Node writeReadDelay(Tree x, Node& v1, Node& v2) override
+    virtual void writeDelay(Tree x, Node& val) override
     {
-        std::cout << "========= writeReadDelay : " << ppsig(x, 8) << " =========" << std::endl;
-        std::cout << "v1 : " << v1 << ", v2 : " << v2 << std::endl;
-        return SignalRenderer<REAL>::writeReadDelay(x, v1, v2);
+        std::cout << "========= writeDelay : " << ppsig(x, 8) << " =========" << std::endl;
+        std::cout << "val : " << val << std::endl;
+        SignalRenderer<REAL>::writeDelay(x, val);
     }
 
-    virtual Node readDelay(Tree x, Node& v2) override
+    virtual Node readDelay(Tree x, int amount) override
     {
         std::cout << "========= readDelay : " << ppsig(x, 8) << " =========" << std::endl;
-        std::cout << "v2 : " << v2 << std::endl;
-        return SignalRenderer<REAL>::readDelay(x, v2);
+        std::cout << "amount : " << amount << std::endl;
+        return SignalRenderer<REAL>::readDelay(x, amount);
     }
 
     virtual void visit(Tree sig) override

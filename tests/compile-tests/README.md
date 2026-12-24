@@ -694,7 +694,7 @@ python3 tests/compile-tests/svg-step-table-generators.py --faust build/bin/faust
 
 ### Values of a steppable diagram
 
-`svg-step-values.py` draws 16 small programs with `-svg -sst 12` and compares the
+`svg-step-values.py` draws 17 small programs with `-svg -sst 12` and compares the
 values of their wires with values it computes itself : each program is written in the
 script as a block diagram that the script both prints in Faust and computes sample by
 sample, in 32-bit integers that wrap and in reals rounded to float in `-single`. The
@@ -703,7 +703,9 @@ the signals, which does not know the nodes of that form (sums, products, FIR and
 filters, fractional parts...) : they must be lowered to binary operations first, as
 `createSignalDSPFactoryFromString` does. They were not, and the values were wrong without a
 message : 1, 1, 1 for `1 : + ~ _` instead of 1, 2, 3, and 0, 1, 1 for the default test
-signal, the impulse `1-1'`. Compared : the outputs, each named wire with the block of the
+signal, the impulse `1-1'`. One program (`recursion-in-feedback`) feeds a recursion back
+through another one : the interpreter computed the input of a delay when it read the delay,
+before the recursion had its value, and a wrong value stayed in the delay line. Compared : the outputs, each named wire with the block of the
 same name, and each value computed by the script, inside the recursions too, which a wire
 must have. Integers exactly, reals to 1e-5 (`-single`) or 1e-8 (`-double`) :
 

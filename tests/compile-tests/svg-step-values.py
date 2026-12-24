@@ -7,6 +7,10 @@ nodes of the normal form (sums, products, FIR and IIR filters, fractional parts.
 be lowered to them first. They were not, and nothing said so : `1 : + ~ _` showed 1, 1, 1, 1
 instead of 1, 2, 3, 4, and the default test signal, the impulse 1-1', was itself drawn 0, 1, 1, 1.
 
+The interpreter also computed the input of a delay when it read the delay : inside a recursion
+being computed, this input could depend on a value not known yet, and a wrong value stayed in the
+delay line (the program recursion-in-feedback). It is now computed at the end of the sample.
+
 Each program is written here as a block diagram that this script both prints in Faust and
 computes, sample by sample, in the arithmetic of the precision : 32-bit integers that wrap, and
 reals rounded to float in -single. The computation is independent of the compiler. Compared in
@@ -250,6 +254,10 @@ CASES = {
                                        par(by("*", -0.25), Split(Wire(), par(Wire(), Wire()))),
                                        par(Op("+"), Wire())),
                                    Seq(par(by("*", 0.5), by("*", 0.25)), par(Wire(), Wire())))),
+    # a recursion of two signals, one fed back through another recursion : the inner one is
+    # computed while the outer one is, and delays a sum of its signals
+    "recursion-in-feedback": lambda: Rec(Split(Par(Op("+"), Wire()), par(Op("*"), Op("+"))),
+                                         par(by("*", 0.25), Rec(Op("+"), by("*", 0.25)))),
     # the noise of the libraries : the product and the sum wrap on 32 bits
     "wrapping": lambda: Seq(Num(12345), Rec(Op("+"), by("*", 1103515245))),
     "phasor": lambda: Seq(Num(0.3), Rec(Seq(Op("+"), Split(Wire(), Seq(par(Wire(), Call("floor", math.floor)), Op("-")))), Wire())),

@@ -106,8 +106,8 @@ void signal_dsp_aux<REAL>::compute(int count, FAUSTFLOAT** inputs, FAUSTFLOAT** 
  *    using `self()`, retrieving the computed value from the stack.
  * 4. Determines whether the result is an integer or a real value
  *    and writes it to the correct output channel.
- * 5. Increments the shared index counter (`fIOTA`) used for delay lines
- *    and waveforms.
+ * 5. Computes and writes the inputs of the delay lines read in the sample, then increments
+ *    the shared index counter (`fIOTA`) used for delay lines and waveforms (`endSample`).
  *
  * Implementation details:
  * - Clears the `fVisited` map at the start of each sample to ensure correct
@@ -146,8 +146,7 @@ void SignalRenderer<REAL>::compute(int count, FAUSTFLOAT** inputs, FAUSTFLOAT** 
             output_list = tl(output_list);
         }
 
-        // Increment the delay lines and waveforms shared index
-        fIOTA++;
+        endSample();
     }
 }
 
@@ -190,9 +189,8 @@ void SignalRenderer<REAL>::visit(Tree sig)
         return;
     }
     size_t depth = fValueStack.size();
-    int    stale = fStaleReads;
     visitNode(sig);
-    if (fStaleReads == stale && fValueStack.size() == depth + 1) {
+    if (fValueStack.size() == depth + 1) {
         fSampleCache.emplace(sig, fValueStack.top());
     }
 }
@@ -287,6 +285,49 @@ double computeRenderedFFun(Tree ff, const std::vector<double>& args)
     return it->second(args);
 }
 
+/**
+ * @brief The value of x delayed by 'amount' samples.
+ *
+ * The delay line of x holds its past values : a delay of one sample or more is read there, and
+ * the current value of x is computed and written at the end of the sample (endSample). Computed
+ * here, it could depend on a recursive projection being computed, whose value is not known yet :
+ * a wrong value would enter the delay line of x, and stay there if nothing else computes x in
+ * this sample.
+ */
+template <class REAL>
+Node SignalRenderer<REAL>::delayed(Tree x, int amount)
+{
+    if (amount == 0) {
+        self(x);
+        Node val = popRes();
+        writeDelay(x, val);
+    } else if (fDelayedSeen.insert(x).second) {
+        fDelayed.push_back(x);
+    }
+    return readDelay(x, amount);
+}
+
+/**
+ * @brief Ends the computation of a sample : the inputs of the delays read in this sample are
+ * computed and written in their delay lines, then the shared index moves to the next sample.
+ *
+ * Computing an input may read other delays, whose inputs are added at the end of the list.
+ */
+template <class REAL>
+void SignalRenderer<REAL>::endSample()
+{
+    for (size_t i = 0; i < fDelayed.size(); i++) {
+        Tree x = fDelayed[i];
+        self(x);
+        Node val = popRes();
+        writeDelay(x, val);
+    }
+    fDelayed.clear();
+    fDelayedSeen.clear();
+    // Increment the delay lines and waveforms shared index
+    fIOTA++;
+}
+
 template <class REAL>
 void SignalRenderer<REAL>::visitNode(Tree sig)
 {
@@ -337,20 +378,14 @@ void SignalRenderer<REAL>::visitNode(Tree sig)
     } else if (isSigOutput(sig, &i_val, x_tree)) {
         self(x_tree);  // Evaluate the expression connected to the output
     } else if (isSigDelay1(sig, x_tree)) {
-        self(x_tree);
-        Node v1  = popRes();
-        Node one = Node(1);
-        pushRes(writeReadDelay(x_tree, v1, one));
-
+        pushRes(delayed(x_tree, 1));
     } else if (isSigDelay(sig, x_tree, y_tree)) {
         if (isZeroDelay(y_tree)) {
             self(x_tree);
         } else {
-            self(x_tree);
-            Node v1 = popRes();
             self(y_tree);
-            Node v2 = popRes();
-            pushRes(writeReadDelay(x_tree, v1, v2));
+            Node amount = popRes();
+            pushRes(delayed(x_tree, amount.getInt()));
         }
     } else if (isSigSelect2(sig, sel, x_tree, y_tree)) {
         // Interpret the condition and both branches
@@ -462,37 +497,25 @@ void SignalRenderer<REAL>::visitNode(Tree sig)
         if (fVisited.find(sig) == fVisited.end()) {
             faustassert(isRec(x_tree, rec_vars, rec_exprs));
             fVisited[sig]++;
-            fInProgress.insert(sig);
-            int ownStale = fStaleBy[sig];
             // Render the actual projection
             self(nth(rec_exprs, proj_idx));
-            fInProgress.erase(sig);
-            // its own stale reads are resolved now that it is computed
-            fStaleReads -= fStaleBy[sig] - ownStale;
-            fStaleBy[sig] = ownStale;
-            Node res      = popRes();
+            Node res = popRes();
             /*
             if (global::isDebug("SIG_RENDERER")) {
                 std::cout << "Proj : " << res << "\n";
             }
             */
-            Node zero = Node(0);
-            pushRes(writeReadDelay(sig, res, zero));
-            fSampleCache.emplace(sig, topRes());
-
+            writeDelay(sig, res);
+            pushRes(readDelay(sig, 0));
         } else {
-            if (fInProgress.count(sig)) {
-                // read while being computed : the previous content of its delay line
-                fStaleBy[sig]++;
-                fStaleReads++;
-            }
+            // Read while being computed : never in a causal program, whose recursions go through
+            // a delay of one sample at least, which does not compute its input (see delayed)
             /*
             if (global::isDebug("SIG_RENDERER")) {
                 std::cout << "SignalRenderer : next visit of the recursive signal\n";
             }
             */
-            Node zero = Node(0);
-            pushRes(readDelay(sig, zero));
+            pushRes(readDelay(sig, 0));
         }
     } else if (isSigIntCast(sig, x_tree)) {
         self(x_tree);
