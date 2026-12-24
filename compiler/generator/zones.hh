@@ -25,6 +25,7 @@
 #include <set>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -55,6 +56,19 @@
  * The signal Up(c, y) depends on its exit key, which depends on y and is where the exit of
  * c is crossed.
  *
+ * An operation without memory (isMemoryless) has no clock of its own : its value at an instant
+ * depends on nothing but its operands at that instant, and it may be computed anywhere
+ * between the clock of its operands and its readers. The signals that a region reads, and
+ * that it alone reads, are computed where that costs the least :
+ *  - in the region, when its clock is a selection, an ondemand : they are computed only when
+ *    the region runs. An operation goes down to the smallest zone that holds all its
+ *    readers ;
+ *  - outside the region, when its clock is a subdivision, an upsampling : they are computed
+ *    once, not at each of the N instants. An operation never goes down through a
+ *    subdivision, and it is kept in a variable (hoisted) rather than written in line in the
+ *    loop that reads it.
+ * An operation whose past is read, a delay line, stays on its clock.
+ *
  * Seen from the zone that contains it, a zone counts for one node. Each zone is ordered
  * alone, and the order of a zone takes the place of its node in the order of the zone that
  * contains it : the signals of a zone come out in one piece.
@@ -73,14 +87,33 @@
  */
 Tree insertViews(Tree L);
 
+/**
+ * The signals of L, where the operations without memory at the exits of the regions are on the
+ * side where they are computed the least often :
+ *  - Up(c, U(y)) => U(Up(c, y)) when c is a subdivision, an upsampling, and U is read by the
+ *    exits only : U is computed once, on the last of the N instants, and not N times. A cheap
+ *    operation of several signals of the region stays, it would need one exit for each ;
+ *  - U(Up(c, y)) => Up(c, U(y)) when c is a selection : U is computed when the region runs,
+ *    and its result is kept. The other operands of U are constants, a control may change
+ *    between two instants of c. Before the first instant of c the exit is 0 : U(0) must be 0,
+ *    or c must run at the instant 0, as a downsampling does.
+ * L is in symbolic form and typed ; the values do not change.
+ */
+Tree settleExits(Tree L);
+
+/// An operation whose value at an instant depends on nothing but the values of its operands at
+/// that instant, and whose executions cannot be observed
+bool isMemoryless(Tree sig);
+
 /// Checks that insertViews has nothing left to do on the signals of L : no operation of a
 /// clock reads the past of a signal of another clock. 'when' names the stage, for the message.
 void checkViews(Tree L, const std::string& when);
 
 class Zones {
    public:
-    /// L : the signals the code is generated from, in symbolic form ; G : their immediate
-    /// dependencies. The clock rules are checked on L.
+    /// L : the signals the code is generated from, in symbolic form and typed ; G : their
+    /// immediate dependencies. The clock rules are checked on L, whose elements are computed
+    /// on their own clock.
     Zones(Tree L, const digraph<Tree>& G);
 
     /// true when a signal is executed on another clock than the clock of the samples
@@ -105,6 +138,10 @@ class Zones {
 
     /// The zone where a signal is executed, nil for the zone of the clock of the samples
     Tree zoneOf(Tree sig);
+
+    /// true for an operation without memory read in the loop of a subdivision and computed
+    /// outside of it : it needs a variable
+    bool hoisted(Tree sig) const { return fHoisted.count(sig) > 0; }
 
     /// The signals and the exit keys in the order of their execution : each zone in one
     /// piece, at the place of its node in the zone that contains it
@@ -139,7 +176,14 @@ class Zones {
     std::map<std::pair<Tree, Tree>, int>    fRanks;         ///< (node, clock) -> rank, -1 while it is computed
     std::map<std::pair<Tree, Tree>, int>    fExitRanks;     ///< (exit key, its clock) -> the rank where it is assigned
     std::unordered_map<Tree, Tree>          fZones;         ///< the zone of each signal
+    std::unordered_set<Tree>                fHoisted;       ///< see hoisted
+    std::vector<Tree>                       fNodes;         ///< the signals and the keys
     bool                                    fHasRegions = false;
+
+    /// The zone of the clock of a node
+    Tree clockZone(Tree node);
+    /// Puts each operation without memory in the zone where it is computed
+    void settle(Tree L);
 
     /// What a node needs in the instant where it is executed : its immediate dependencies,
     /// and the cadences of the clock on which it is executed

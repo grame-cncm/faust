@@ -715,6 +715,9 @@ Tree ScalarCompiler::prepare(Tree LS)
     if (regions) {
         // (after the propagation of the constants, that takes the view of a constant for the
         // constant itself : 1' in a region is the constant delayed on the clock of the region)
+        typeAnnotation(L2, true);
+        L2 = settleExits(L2);
+        stage(L2, "settleExits");
         L2 = insertViews(L2);
         typeAnnotation(L2, true);
         stage(L2, "insertViews");
@@ -1325,6 +1328,10 @@ void ScalarCompiler::buildZones(Tree L)
     fZoneGraph.reset();
     if (!hasClockRegion(L)) {
         return;
+    }
+    // the signals that a display reads at the end of a block are computed on their clock
+    for (Tree p : fDisplayCapturePoints) {
+        L = cons(p, L);
     }
     checkViews(L, "in the code generation");  // a view lost by a pass is a defect of the compiler
     auto graph = std::make_unique<digraph<Tree>>(immediateGraph(L));
@@ -7826,7 +7833,7 @@ string ScalarCompiler::generateCacheCode(Tree sig, const string& exp)
             return generateDelayVec(sig, exp, ctype, vname, o->getMaxDelay(), o->getDelayCount());
         }
 
-    } else if ((sharing > 1) || (o->hasMultiOccurrences())) {
+    } else if ((sharing > 1) || (o->hasMultiOccurrences()) || (fZones && fZones->hoisted(sig))) {
         return generateVariableStore(sig, exp);
 
     } else if (sharing == 1) {

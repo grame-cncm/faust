@@ -641,6 +641,21 @@ the same samples as when its coefficient is computed.
 python3 tests/compile-tests/clock-code.py --faust build/bin/faust
 ```
 
+### The place of the operations without memory
+
+`clock-placement.py` checks in the code of `-lang ocpp` where the operations
+without memory at the inputs and at the outputs of a region are computed: in an
+`ondemand` or a `downsampling`, which run less often than their outside, and
+outside of an `upsampling`, which runs more often. Their value does not depend
+on the place; the test reads the block of each call of a function of the math
+library, and has the cases where the operation must stay where it is (it is
+read elsewhere, its past is read, it is not 0 at 0, a control may change
+between two instants).
+
+```sh
+python3 tests/compile-tests/clock-placement.py --faust build/bin/faust
+```
+
 ### The propagation of ondemand
 
 `clock-propagation.py` checks what the propagation builds for `ondemand`: the

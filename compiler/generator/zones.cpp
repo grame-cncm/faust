@@ -22,9 +22,12 @@
 #include "zones.hh"
 
 #include <algorithm>
+#include <cmath>
 #include <functional>
+#include <optional>
 #include <set>
 #include <sstream>
+#include <unordered_set>
 
 #include "Schedule.hh"
 #include "exception.hh"
@@ -34,6 +37,8 @@
 #include "sigclock.hh"
 #include "sigclockrules.hh"
 #include "signals.hh"
+#include "sigtyperules.hh"
+#include "xtended.hh"
 
 using namespace std;
 
@@ -77,6 +82,253 @@ Tree insertViews(Tree L)
             return sigFIR(clk2, v2);
         }
         return rebuilt;
+    };
+    return treeRewritePaired(L, rule, memo);
+}
+
+bool isMemoryless(Tree sig)
+{
+    int  op;
+    Tree x, y, z, size, gen;
+    if (Tree tbl; isSigRDTbl(sig, tbl, x)) {
+        return isSigWRTbl(tbl, size, gen);  // a table that is not written
+    }
+    return isSigBinOp(sig, &op, x, y) || isSigIntCast(sig, x) || isSigFloatCast(sig, x) ||
+           isSigSelect2(sig, x, y, z) || isSigSum(sig) || isSigProd(sig) || isSigFrac(sig, x) ||
+           isSigCfrac(sig, x) || isSigMix(sig, x, y, z) || (sigXtendedData(sig) != nullptr);
+}
+
+/// true for the clock of an upsampling, whose cadence is a constant N >= 2
+static bool isSubdivision(Tree clk)
+{
+    int n;
+    return isSigInt(clkCadence(clk), &n) && n >= 2;
+}
+
+/**
+ * The value of a signal at the instant 0 of its clock, when it is known. The exits of the
+ * clock 'zero' are taken at 0, the value that they have before the first instant of that
+ * clock ; nullptr for no clock.
+ */
+static optional<double> valueAtStart(Tree sig, Tree zero, int depth = 0)
+{
+    int     i, op, n;
+    int64_t i64;
+    double  r;
+    Tree    clk, x, y, d, group, var, body;
+    if (depth > 64) {
+        return nullopt;
+    }
+    auto at = [&](Tree t) { return valueAtStart(t, zero, depth + 1); };
+    if (isSigInt(sig, &i)) {
+        return double(i);
+    }
+    if (isSigInt64(sig, &i64)) {
+        return double(i64);
+    }
+    if (isSigReal(sig, &r)) {
+        return r;
+    }
+    if (isSigUp(sig, clk, x)) {
+        return (clk == zero) ? optional<double>(0) : nullopt;
+    }
+    if (isSigDelay1(sig, x) || (isSigDelay(sig, x, d) && isSigInt(d, &n) && n >= 1)) {
+        return 0;  // the past of the instant 0
+    }
+    if (isProj(sig, &i, group) && isRec(group, var, body)) {
+        return at(nth(body, i));
+    }
+    if (isSigIntCast(sig, x)) {
+        const optional<double> v = at(x);
+        return v ? optional<double>(trunc(*v)) : v;
+    }
+    if (isSigFloatCast(sig, x)) {
+        return at(x);
+    }
+    if (tvec v; isSigSum(sig, v) || isSigProd(sig, v)) {
+        const bool sum    = isSigSum(sig);
+        double     result = sum ? 0 : 1;
+        bool       known  = true;
+        for (Tree t : v) {
+            const optional<double> a = at(t);
+            if (!sum && a && *a == 0) {
+                return 0;
+            }
+            known  = known && a;
+            result = !a ? result : sum ? result + *a : result * *a;
+        }
+        return known ? optional<double>(result) : nullopt;
+    }
+    if (isSigBinOp(sig, &op, x, y)) {
+        const optional<double> a = at(x), b = at(y);
+        if (op == kMul && ((a && *a == 0) || (b && *b == 0))) {
+            return 0;
+        }
+        if (op == kDiv && a && *a == 0 && b && *b != 0) {
+            return 0;
+        }
+        if (!a || !b) {
+            return nullopt;
+        }
+        switch (op) {
+            case kAdd:
+                return *a + *b;
+            case kSub:
+                return *a - *b;
+            case kMul:
+                return *a * *b;
+            case kRem:
+                return (*b != 0) ? optional<double>(fmod(*a, *b)) : nullopt;
+            case kEQ:
+                return *a == *b;
+            case kNE:
+                return *a != *b;
+            case kLT:
+                return *a < *b;
+            case kLE:
+                return *a <= *b;
+            case kGT:
+                return *a > *b;
+            case kGE:
+                return *a >= *b;
+            default:
+                return nullopt;
+        }
+    }
+    if (sigXtendedData(sig) && sig->arity() == 1) {
+        const optional<double> a = at(sig->branch(0));
+        const string           f = ((xtended*)sigXtendedData(sig))->name();
+        static const set<string> odd{"sin", "tan", "asin", "atan", "sinh", "tanh", "asinh", "atanh",
+                                     "sqrt", "abs", "floor", "ceil", "rint", "round"};
+        return (a && *a == 0 && odd.count(f)) ? a : nullopt;
+    }
+    return nullopt;
+}
+
+Tree settleExits(Tree L)
+{
+    const unordered_map<Tree, Tree> clocks  = sigClocks(L, "before the exits of the regions are settled");
+    auto                            clockOf = [&](Tree sig) {
+        auto c = clocks.find(sig);
+        return (c != clocks.end()) ? c->second : clkRoot();
+    };
+    // the readers of each tree, the lists and the cadences of the clocks included : what is
+    // not an operation or an exit prevents a move
+    unordered_map<Tree, vector<Tree>> readers;
+    unordered_set<Tree>               seen;
+    vector<Tree>                      work;
+    for (Tree l = L; isList(l); l = tl(l)) {
+        readers[hd(l)].push_back(l);
+        work.push_back(hd(l));
+    }
+    while (!work.empty()) {
+        Tree t = work.back();
+        work.pop_back();
+        if (!seen.insert(t).second) {
+            continue;
+        }
+        Tree var, body;
+        if (isRec(t, var, body)) {
+            for (Tree l = body; isList(l); l = tl(l)) {
+                readers[hd(l)].push_back(t);
+                work.push_back(hd(l));
+            }
+            continue;
+        }
+        for (Tree b : t->branches()) {
+            readers[b].push_back(t);
+            work.push_back(b);
+        }
+    }
+    // an operation of the clock c, a subdivision, that only the exits of c read, directly or
+    // through other such operations
+    map<pair<Tree, Tree>, bool>      outward;
+    function<bool(Tree, Tree)> leaves = [&](Tree c, Tree y) -> bool {
+        if (clockOf(y) != c || !isMemoryless(y)) {
+            return false;
+        }
+        const pair<Tree, Tree> key(c, y);
+        if (auto k = outward.find(key); k != outward.end()) {
+            return k->second;
+        }
+        bool ok = true;
+        for (Tree r : readers[y]) {
+            Tree rc, ry;
+            ok = ok && ((isSigUp(r, rc, ry) && rc == c) || leaves(c, r));
+        }
+        return outward[key] = ok;
+    };
+    unordered_map<Tree, Tree>  memo;
+    // the exit of y : 'y' as it was, 'z' as it is rebuilt
+    function<Tree(Tree, Tree, Tree, Tree)> bring = [&](Tree c, Tree c2, Tree y, Tree z) -> Tree {
+        if (clockOf(y) != c) {
+            return z;  // a signal of an ancestor : entering then leaving a subdivision changes nothing
+        }
+        const tvec from = y->branches();
+        tvec       to   = z->branches();
+        // (an operation of a region in the region may be another tree once rebuilt : it is now
+        // the exit of the inner region)
+        if (!leaves(c, y) || y->node() != z->node() || from.size() != to.size()) {
+            return sigUp(c2, z);
+        }
+        // a cheap operation is not worth one more exit
+        const set<Tree> inside = [&]() {
+            set<Tree> signals;
+            for (Tree b : from) {
+                if (clockOf(b) == c) {
+                    signals.insert(b);
+                }
+            }
+            return signals;
+        }();
+        if (inside.size() > 1 && sigXtendedData(y) == nullptr) {
+            return sigUp(c2, z);
+        }
+        for (size_t k = 0; k < from.size(); k++) {
+            to[k] = bring(c, c2, from[k], to[k]);
+        }
+        return tree(z->node(), to);
+    };
+    function<Tree(Tree, Tree)> rule = [&](Tree orig, Tree rebuilt) -> Tree {
+        Tree c, y, c2, y2;
+        if (isSigUp(orig, c, y) && isSubdivision(c)) {
+            const bool up = isSigUp(rebuilt, c2, y2);
+            faustassert(up);
+            return bring(c, c2, y, y2);
+        }
+        if (!isMemoryless(orig) || !isMemoryless(rebuilt) || orig->arity() != rebuilt->arity()) {
+            return rebuilt;
+        }
+        // U(Up(c, y), constants), c being a selection : the exits must have no other reader, so
+        // that their number does not grow
+        Tree clk   = nullptr;
+        tvec inner = rebuilt->branches();
+        for (int k = 0; k < rebuilt->arity(); k++) {
+            if (isSigUp(rebuilt->branch(k), c, y) && !isSubdivision(c) && (clk == nullptr || clk == c)) {
+                for (Tree r : readers[orig->branch(k)]) {
+                    if (r != orig) {
+                        return rebuilt;
+                    }
+                }
+                clk      = c;
+                inner[k] = y;
+            } else if (Tree b = orig->branch(k);
+                       b != rebuilt->branch(k) || getCertifiedSigType(b)->variability() != kKonst) {
+                return rebuilt;
+            }
+        }
+        if (clk == nullptr) {
+            return rebuilt;
+        }
+        const optional<double> first = valueAtStart(clkCadence(clk), nullptr);
+        if (!(first && *first >= 1)) {
+            const optional<double> zero = valueAtStart(rebuilt, clk);
+            if (!(zero && *zero == 0)) {
+                return rebuilt;
+            }
+        }
+        Tree u = tree(rebuilt->node(), inner);
+        return sigUp(clk, u);
     };
     return treeRewritePaired(L, rule, memo);
 }
@@ -211,6 +463,123 @@ Zones::Zones(Tree L, const digraph<Tree>& G) : fGraph(G)
             break;
         }
     }
+    if (fHasRegions) {
+        settle(L);
+    }
+}
+
+/**
+ * The zone where each operation without memory is computed. Its readers are known : the
+ * nodes that need it in the instant, and the guards, computed in the block of the parent of
+ * their clock. It goes down from the zone of its clock towards the smallest zone that holds
+ * them all, and stops before a subdivision.
+ */
+void Zones::settle(Tree L)
+{
+    // the nodes : the signals, the exit and entry keys, and what they need
+    unordered_map<Tree, vector<Tree>> readers;  // the readers of a node in the instant
+    unordered_map<Tree, vector<Tree>> guards;   // the clocks whose guard reads a node
+    unordered_set<Tree>               known, pinned;
+    vector<Tree>                      work(fGraph.nodes().begin(), fGraph.nodes().end());
+    for (size_t i = 0; i < work.size(); i++) {
+        Tree n = work[i];
+        if (!known.insert(n).second) {
+            continue;
+        }
+        fNodes.push_back(n);
+        const vector<Tree> clocks = chain(clockOf(n));
+        for (Tree a : clocks) {
+            Tree r = clkCadence(a);
+            guards[r].push_back(a);
+        }
+        for (Tree d : needs(n)) {
+            work.push_back(d);
+            bool guard = false;
+            for (Tree a : clocks) {
+                guard = guard || clkCadence(a) == d;
+            }
+            if (!guard) {
+                readers[d].push_back(n);
+            }
+        }
+        // the past of a signal is kept in a line, that every instant of its clock fills
+        Tree x, d;
+        tvec v;
+        int  k;
+        if (isSigDelay(n, x, d) && !(isSigInt(d, &k) && k == 0)) {
+            pinned.insert(x);
+        } else if (isSigDelay1(n, x) || isSigPrefix(n, d, x)) {
+            pinned.insert(x);
+        } else if (isSigFIR(n, v) || (isSigIIR(n, v) && isSigFIR(v[0], v))) {
+            pinned.insert(v[0]);  // the input of a FIR, of a FIR that an IIR reads too
+        }
+    }
+    for (Tree l = L; isList(l); l = tl(l)) {
+        pinned.insert(hd(l));
+    }
+    auto zoneOfClock = [&](Tree clk) {
+        Tree zone = gGlobal->nil;
+        for (Tree a : chain(clk)) {
+            Tree rk = tree(0);
+            zone    = tree(zoneSym(), a, rk, zone);
+        }
+        return zone;
+    };
+    auto path = [](Tree zone) {
+        vector<Tree> zones;  // from the outermost
+        for (; !isNil(zone); zone = zoneParent(zone)) {
+            zones.insert(zones.begin(), zone);
+        }
+        return zones;
+    };
+    function<Tree(Tree)> place = [&](Tree n) -> Tree {
+        if (auto z = fZones.find(n); z != fZones.end()) {
+            return z->second;
+        }
+        Tree own = clockZone(n);
+        // (a value computed once per block or at the initialization is not in a zone)
+        if (pinned.count(n) || !isMemoryless(n) ||
+            getCertifiedSigType(n)->variability() != kSamp) {
+            fZones[n] = own;
+            return own;
+        }
+        vector<vector<Tree>> paths;
+        for (Tree r : readers[n]) {
+            paths.push_back(path(place(r)));
+        }
+        for (Tree a : guards[n]) {
+            paths.push_back(path(zoneOfClock(clkParent(a))));
+        }
+        Tree   zone  = own;
+        size_t depth = path(own).size();
+        for (bool down = !paths.empty(); down;) {
+            Tree next = nullptr;
+            for (const vector<Tree>& p : paths) {
+                if (p.size() <= depth || (next != nullptr && next != p[depth])) {
+                    down = false;
+                    break;
+                }
+                next = p[depth];
+            }
+            down = down && !isSubdivision(zoneClock(next));
+            if (down) {
+                zone = next;
+                depth++;
+            }
+        }
+        for (const vector<Tree>& p : paths) {
+            for (size_t k = depth; k < p.size(); k++) {
+                if (isSubdivision(zoneClock(p[k]))) {
+                    fHoisted.insert(n);
+                }
+            }
+        }
+        fZones[n] = zone;
+        return zone;
+    };
+    for (Tree n : fNodes) {
+        place(n);
+    }
 }
 
 Tree Zones::signalClock(Tree sig) const
@@ -298,6 +667,13 @@ Tree Zones::zoneOf(Tree sig)
     if (auto z = fZones.find(sig); z != fZones.end()) {
         return z->second;
     }
+    Tree zone   = clockZone(sig);
+    fZones[sig] = zone;
+    return zone;
+}
+
+Tree Zones::clockZone(Tree sig)
+{
     Tree zone = gGlobal->nil;
     for (Tree a : chain(clockOf(sig))) {
         // an exit key is executed in the region, before the exit is crossed
@@ -321,7 +697,6 @@ Tree Zones::zoneOf(Tree sig)
         Tree rk = tree(k);
         zone    = tree(zoneSym(), a, rk, zone);
     }
-    fZones[sig] = zone;
     return zone;
 }
 
@@ -374,24 +749,10 @@ vector<Tree> Zones::order()
             graphs[a].add(ra, rb);
         }
     };
-    // the nodes : the signals, the exit keys of the exits, and what they need
-    vector<Tree>           nodes;
-    set<Tree, treeorder>   known;
-    vector<Tree>           work(fGraph.nodes().begin(), fGraph.nodes().end());
-    for (size_t i = 0; i < work.size(); i++) {
-        Tree n = work[i];
-        if (!known.insert(n).second) {
-            continue;
-        }
-        nodes.push_back(n);
-        for (Tree d : needs(n)) {
-            work.push_back(d);
-        }
-    }
-    for (Tree n : nodes) {
+    for (Tree n : fNodes) {
         place(n);
     }
-    for (Tree n : nodes) {
+    for (Tree n : fNodes) {
         for (Tree d : needs(n)) {
             link(n, d);
         }
