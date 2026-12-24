@@ -21,7 +21,7 @@ def convert_files(dsp_file, out_dir, arch, faustflags):
     arch_file = arch or "supercollider.cpp"
 
     cmd = ["faust", "-i", "-a", arch_file, "-json", dsp_file, "-o", cpp_file]
-    cmd.extend(faustflags.split())
+    cmd.extend(faustflags)
 
     result = {
         "arch_file": arch_file,
@@ -565,12 +565,7 @@ if __name__ == "__main__":
     parser.add_argument("-c", "--cpp", help="Copy cpp file to target directory after compilation.", action="store_true")
     parser.add_argument("-p", "--headerpath", default="./include", help="Path to SuperCollider headers. If no header path is supplied, the script will try to find the headers in common locations.")
 
-    # args = parser.parse_args()
-    args, unknownargs = parser.parse_known_args()
-
-    # Flatten list of arguments to one string
-    unknownargs = " ".join(unknownargs)
-    faustflags = unknownargs or ""
+    args, faustflags = parser.parse_known_args()
 
     # Temporary folder for intermediary files
     tmp_folder = tempfile.TemporaryDirectory(prefix="faust.")
