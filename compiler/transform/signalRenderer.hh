@@ -841,8 +841,12 @@ struct signal_dsp_factory : public dsp_factory {
      *
      * Traverses the signal tree and throws exceptions if unsupported constructs
      * (e.g., foreign functions other than those of isRenderedFFun, or variables) are detected.
+     * The generators of the tables are visited too : the renderer computes them to fill the
+     * tables when an instance is initialized, where the host program does not expect an exception.
      */
     struct SignalChecker : public SignalVisitor {
+        SignalChecker() { fVisitGen = true; }
+
         void visit(Tree sig) override
         {
             Tree ff, largs, name, type, file;

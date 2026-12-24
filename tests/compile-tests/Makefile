@@ -124,7 +124,7 @@ SCRIPTS_CORE := affine-root dead-recursion-members defined-integer-operations di
                 soundfile-sample-range svg-root-name svg-step-table-generators svg-step-values tables-read-by-generators \
                 trig-special-angles
 SCRIPTS_ALL  := $(SCRIPTS_CORE) fixed-point-tables integer-pow-backends java-math \
-                julia-float-to-int math-domain nonfinite-constants signal-renderer-pow
+                julia-float-to-int math-domain nonfinite-constants signal-factory-foreign signal-renderer-pow
 SCRIPT_ARGS  ?=
 SCRIPT_LIB   ?= $(abspath ../../libraries)
 runscripts = test -f $(SCRIPT_LIB)/stdfaust.lib || { echo "NOT A VERDICT : $(SCRIPT_LIB) has no stdfaust.lib"; exit 2; }; \

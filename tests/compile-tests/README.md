@@ -125,6 +125,22 @@ refuses a divisor 0). 15 bases, double precision :
 python3 tests/compile-tests/signal-renderer-pow.py --faust build/bin/faust
 ```
 
+### A foreign function in the interpreter of the signals
+
+`signal-factory-foreign.py` links a runner with the static libfaust (`build/lib/libfaust.a`,
+or `--libfaust`) and gives programs that need a foreign function outside the C math library,
+a foreign constant or a foreign variable to the two entries of the interpreter of the signals
+(`createSignalDSPFactoryFromString`, `createSignalDSPFactoryFromFile`). Each must give no
+factory and an error message, and a program compiled next in the same process its right value.
+The check did not look into the generators of the tables, which the interpreter computes to
+fill them : the factory was created, and the `init` of the instance ended the host program on
+an uncaught exception. A table filled by `sinh`, by the sample rate or by a waveform stays
+accepted. 11 programs, two entries, single and double precision :
+
+```sh
+python3 tests/compile-tests/signal-factory-foreign.py --faust build/bin/faust
+```
+
 ### A certain division by 0
 
 `division-by-zero.py` compiles programs that divide by a constant 0, written as a division
