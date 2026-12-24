@@ -1423,6 +1423,23 @@ static bool parseWriteTarget(const std::string& code, std::string& lhs, bool& is
     return q + 1 < code.size() && code[q] == '=' && code[q + 1] != '=';
 }
 
+/// The path of blocks of a condition up to its outermost loop, "" when it has none
+static std::string outerLoop(const std::string& condition)
+{
+    size_t from = 0;
+    while (from <= condition.size()) {
+        const size_t sep = condition.find(kBlockSeparator, from);
+        if (condition.compare(from, 4, "for ") == 0) {
+            return condition.substr(0, sep);
+        }
+        if (sep == std::string::npos) {
+            break;
+        }
+        from = sep + 1;
+    }
+    return "";
+}
+
 void Klass::sinkExpensiveCalls()
 {
     if (hasCutLoops() && fTopLoop == fCutLoops[0]) {
@@ -1494,6 +1511,14 @@ void Klass::sinkExpensiveCalls()
                 }
                 stop = j;
                 break;
+            }
+            // the statements of a loop (an upsampling) are one block, that a statement of the
+            // outside would cut in two loops : the group stops before the loop
+            if (stop < v.size()) {
+                const std::string loop = outerLoop(v[stop].condition());
+                while (!loop.empty() && stop > i + 1 && outerLoop(v[stop - 1].condition()) == loop) {
+                    stop--;
+                }
             }
             if (stop <= group.back() + 1) {
                 continue;  // already adjacent to its consumer

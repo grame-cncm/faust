@@ -408,6 +408,19 @@ impulse = 1 - 1';
 """
 
 
+def model_costly_outside():
+    # a costly value of the outside, read by an upsampling after its first computation : the
+    # loop of the region stays in one piece
+    r, line, out = 0, [0.0, 0.0, 0.0], []
+    for t in range(N):
+        s = math.sin(t + 1)
+        for _ in range(2):
+            r += 1
+            line = [r + (s + s * s) * (r % 3)] + line[:2]
+        out.append(line[2])
+    return out
+
+
 def model_tabulated():
     # impulse : upsampling(lowpass(coefTable(9)))(2) : the coefficient of a lowpass of cutoff
     # 1000 Hz, read in a table filled by its generator. A table gives the first instants of
@@ -463,6 +476,8 @@ PROGRAMS = [
     ("the past of a signal of two upsamplings", "process = upsampling(ramp)(2) : (+ ~ *(0.5)) : upsampling(\\(f).(ramp@(1 + (f > 100))))(2);", model_up_past),
     ("a coefficient read in a table, in an upsampling", TABULATED + "process = impulse : upsampling(lowpass(coefTable(9)))(2);", model_tabulated),
     ("a coefficient tabulated or computed, the same filter", TABULATED + "process = impulse <: upsampling(lowpass(coefTable(9)))(2) - upsampling(lowpass(coef(9)))(2);", model_zero),
+    ("a costly value read in the middle of an upsampling",
+     "process = ramp : sin <: (_ + _*_) : upsampling(\\(u).(ramp : \\(n).(n + u*(n%3)) : @(2)))(2);", model_costly_outside),
     ("a region in the body of a frame", "process = ramp : interleaved(1, 1, \\(a0, a1).(ondemand(*(2))(a0 > 6, a1), a1));", model_region_in_frame),
 ]
 
