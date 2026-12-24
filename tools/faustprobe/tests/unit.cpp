@@ -9,11 +9,15 @@
 
 // What needs no DSP: the text of numbers, JSON, audio files, analysis.
 
+#include <atomic>
+#include <chrono>
 #include <cmath>
 #include <functional>
+#include <future>
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
+#include <thread>
 
 #include "../analysis.h"
 #include "../audio.h"
@@ -21,6 +25,7 @@
 #include "../bs1770.h"
 #include "../clicks.h"
 #include "../json.h"
+#include "../limit.h"
 #include "../modulation.h"
 #include "../noise.h"
 #include "../pitch.h"
@@ -1159,6 +1164,39 @@ static void passes()
     }
 }
 
+// The watchdog of --timeout: it acts at its limit, unless it is destroyed first.
+static void watchdog()
+{
+    std::promise<void> acted;
+    {
+        Watchdog dog(std::chrono::milliseconds(20), [&acted]() { acted.set_value(); });
+        bool     ready = acted.get_future().wait_for(std::chrono::seconds(60)) == std::future_status::ready;
+        near(double(ready), 1.0, 0.0, "a watchdog acts at its limit");
+    }
+
+    // disarmed, its thread ends at once: the destructor joins it
+    std::atomic<bool> done(false);
+    auto              started = std::chrono::steady_clock::now();
+    {
+        Watchdog dog(std::chrono::hours(1), [&done]() { done = true; });
+    }
+    near(double(done), 0.0, 0.0, "a disarmed watchdog does not act");
+    near(double(std::chrono::steady_clock::now() - started < std::chrono::seconds(60)), 1.0, 0.0,
+         "a disarmed watchdog ends");
+
+    // an action that has started is waited for
+    std::promise<void> acting;
+    {
+        Watchdog dog(std::chrono::nanoseconds(0), [&acting, &done]() {
+            acting.set_value();
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            done = true;
+        });
+        acting.get_future().wait();
+    }
+    near(double(done), 1.0, 0.0, "disarming waits for an action that has started");
+}
+
 int main()
 {
     numbers();
@@ -1166,6 +1204,7 @@ int main()
     audio();
     analysis();
     passes();
+    watchdog();
     linearityShifts();
     bs1770Tests();
     loudnessDescriptors();

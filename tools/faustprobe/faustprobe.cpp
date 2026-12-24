@@ -18,6 +18,7 @@
 #include <cstdlib>
 #include <string>
 
+#include "limit.h"
 #include "report.h"
 
 // Chooses the mode the command line asks for, after the checks that concern
@@ -128,6 +129,9 @@ int main(int argc, char* argv[])
         fprintf(stderr, "faustprobe: %s\n", error.what());
         return 1;
     }
+    // nothing else can end a compilation that does not end
+    setCompileTimeout(worker.args.timeout);
+
     // the compiler recurses deeply: run on a large stack
     pthread_attr_t attributes;
     pthread_attr_init(&attributes);

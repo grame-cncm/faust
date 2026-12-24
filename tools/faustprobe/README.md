@@ -93,6 +93,9 @@ faustprobe --quiet -n 441000 --segment 1 --non-finite report file.dsp
 # which tool, which build, which libfaust?
 faustprobe -v --format json
 
+# give up on a program that takes more than a minute to compile
+faustprobe --timeout 60 -n 1 --quiet file.dsp
+
 # block diagrams, into a directory of their own
 faustprobe --svg figures --fold 3 file.dsp
 ```
@@ -127,6 +130,34 @@ faustprobe --svg figures --fold 3 file.dsp
   releasing voice freed at the end of a block on the loudest of its slices,
   `--voice-stop-level` in ]0, 0.01].
 
+## A compilation that does not end
+
+A recursion that ends only after an exponential number of calls is compiled for
+ever. `--timeout SECONDS` (or `-timeout`) limits the compilation; beyond it the
+command fails as on any program that does not compile, with exit status 1 and
+nothing on stdout:
+
+```
+$ faustprobe -n 1 --timeout 1 tests/dsp/endless.dsp
+error [FRS-COMP-0008] compilation timeout (1s limit exceeded)
+  = note: program: `tests/dsp/endless.dsp`
+  = help: raise `--timeout`, or set it to 0 to disable it; a recursion whose argument never becomes a constant can also run until the limit
+```
+
+- Only compilations are limited, never a render.
+- Each program has the whole limit: FILE, the OTHER of `--compare`, an effect, the
+  second compilation of `--check width` and `--check determinism`, the small program
+  that counts the outputs of several `--eval`. The note names the one that exceeded
+  it (`faustprobe-effect` for the `effect` of the file itself).
+- Every phase is covered, from the parser to the JIT; with `--svg`, the evaluation
+  and the drawing, and a DIR the command made is removed.
+- The default is no limit: a large program can take minutes to compile.
+
+The text and its code are those of faust-rs, so that a script reads one message
+whichever tool runs. The limit is the tool's own (`limit.cpp`), a thread that ends the
+process: libfaust has one (`-t`, 120 s), but applies it with an alarm that is an empty
+function in the library, so it limits nothing here.
+
 ## Differences from the faust-rs tool
 
 | What | Here | Why |
@@ -134,7 +165,7 @@ faustprobe --svg figures --fold 3 file.dsp
 | Compiler | the C++ compiler, LLVM JIT | `--opt-level` is LLVM's, -1 by default |
 | `rad`, `ondemand`, `upsampling`... | what this compiler's language has | `--train` works on any program that outputs a loss and its gradients |
 | Compile errors | libfaust's text | no codes, no fixes, no columns: `<eval k>:1 : ERROR : ...` |
-| `--error-format json` | refused | libfaust has no diagnostics report |
+| `--error-format json` | refused, with `--timeout` too | libfaust has no diagnostics report |
 | `--color` | absent | libfaust's text has no colors |
 | `-bra-tape`, `-table-init` | not options | they are faust-rs's |
 | `-ftz N` | accepted | |
@@ -352,6 +383,13 @@ known answer: tones, noise, falls, cuts and modulations.
   the same values within 3e-11, but for bands that hold nothing but rounding (2e-9 of a
   level under -196 dB) and one `peak_at`, of a peak reached twice.
 
+- `--timeout`: 36 commands run by this tool and faust-rs's (every mode, both `--compare`
+  programs, the two kinds of effect, `--eval`, `--svg`, `--check`, values that are not
+  a limit), the same text, exit status and directories left but for the differences
+  above, and for an option given twice, which faust-rs refuses and where the last one
+  counts here; 14 exits in the middle of LLVM's code generation, all with status 1, the
+  three lines and no crash report; the watchdog alone under ThreadSanitizer.
+
 ## Layout
 
 | File | Holds |
@@ -363,6 +401,7 @@ known answer: tones, noise, falls, cuts and modulations.
 | `poly` | the voices of `poly-dsp.h`, at a width chosen at run time |
 | `train` | the descent, the grid, the finite differences |
 | `eval` | `--eval` |
+| `limit` | `--timeout`: the watchdog of a compilation |
 | `analysis` | comparison, spectrum, descriptors, frequency response, timing: no DSP |
 | `bs1770` | BS.1770 loudness, loudness range and true peak: no DSP |
 | `roughness`, `sharpness` | the roughness of Daniel & Weber (1997), the sharpness of DIN 45692: no DSP |

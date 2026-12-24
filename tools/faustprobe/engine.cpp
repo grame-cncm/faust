@@ -21,6 +21,8 @@
 #include "faust/gui/Soundfile.h"
 #include "faust/gui/UI.h"
 
+#include "limit.h"
+
 // steady_clock: a render's cost must not move with the wall clock.
 uint64_t nowNanos()
 {
@@ -768,6 +770,7 @@ static std::vector<const char*> compilerArgv(const std::vector<std::string>& imp
 std::shared_ptr<Factory> Factory::compileFile(const std::string& path, const std::vector<std::string>& importDirs,
                                               const std::vector<std::string>& extraArgs, bool isDouble, int optLevel)
 {
+    std::unique_ptr<Watchdog> limit = watchCompilation(path);
     // libfaust says nothing of a file it cannot read
     if (!std::ifstream(path).good()) {
         throw Failure("cannot read '" + path + "': " + strerror(errno));
@@ -791,6 +794,8 @@ std::shared_ptr<Factory> Factory::compileString(const std::string& name, const s
                                                 const std::string& source, const std::vector<std::string>& importDirs,
                                                 const std::vector<std::string>& extraArgs, bool isDouble, int optLevel)
 {
+    // the text of a file under --eval has the name of the file: it is said by its path
+    std::unique_ptr<Watchdog> limit = watchCompilation(name == stemOf(file) ? file : name);
     // a file compiled from its path sees the files beside it; so must its text
     std::vector<std::string> dirs = importDirs;
     if (!file.empty()) {

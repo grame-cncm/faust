@@ -30,6 +30,7 @@
 
 #include "faust/dsp/libfaust.h"
 
+#include "limit.h"
 #include "provenance.h"
 #include "report.h"
 
@@ -122,9 +123,57 @@ static std::vector<std::string> drawArgv(const Args& args, const std::string& di
     return argv;
 }
 
+// The directories a drawing makes: DIR, with the parents it lacks, and the work
+// directory inside it. Absolute: the compiler changes the current directory while it
+// draws, and the limit of --timeout removes them meanwhile, from its own thread.
+class DrawingDirectories {
+   public:
+    explicit DrawingDirectories(const std::string& dir)
+        : fDir(fs::absolute(dir)), fWork(fDir / (".faustprobe-" + std::to_string(getpid())))
+    {
+        std::error_code code;
+        for (fs::path path = fDir; !path.empty() && !fs::exists(path, code); path = path.parent_path()) {
+            fCreated.push_back(path);
+        }
+        fs::create_directories(fDir, code);
+        if (code) {
+            throw Failure("cannot create '" + dir + "': " + code.message());
+        }
+        fs::create_directories(fWork);
+    }
+
+    const fs::path& work() const { return fWork; }
+
+    // The drawings the compiler left. A compilation still running may add one while
+    // they are removed: a second pass takes it, and once the directory is gone the
+    // compiler can write nothing more.
+    void removeWork() const
+    {
+        std::error_code code;
+        for (int pass = 0; pass < 100 && fs::exists(fWork, code); pass++) {
+            fs::remove_all(fWork, code);
+        }
+    }
+
+    // After a failure, also the directories made for nothing, unless something else
+    // was put there.
+    void removeAll() const
+    {
+        removeWork();
+        std::error_code code;
+        for (const fs::path& path : fCreated) {
+            fs::remove(path, code);
+        }
+    }
+
+   private:
+    fs::path              fDir, fWork;
+    std::vector<fs::path> fCreated;  // DIR and the parents it lacked, DIR first
+};
+
 // Draws into a work directory inside DIR, reads the drawings back, renames them and
 // rewrites their links, then writes them into DIR. The work directory is removed
-// whether or not the drawing succeeded.
+// whether or not the drawing succeeded, and a failure leaves no DIR it made.
 void runSvg(const Args& args)
 {
     if (args.format == Format::Ir) {
@@ -134,14 +183,9 @@ void runSvg(const Args& args)
     if (!args.evals.empty()) {
         eval = std::make_shared<EvalProgram>(readTextFile(args.file), args.evals);
     }
-    const std::string& dir = *args.svg;
-    std::error_code    code;
-    fs::create_directories(dir, code);
-    if (code) {
-        throw Failure("cannot create '" + dir + "': " + code.message());
-    }
-    fs::path work = fs::path(dir) / (".faustprobe-" + std::to_string(getpid()));
-    fs::create_directories(work);
+    const std::string&       dir = *args.svg;
+    const DrawingDirectories directories(dir);
+    const fs::path&          work = directories.work();
 
     std::vector<Diagram> diagrams;
     try {
@@ -153,10 +197,15 @@ void runSvg(const Args& args)
         std::string error;
         std::string name = stemOf(args.file);
         bool        drawn;
-        if (eval != nullptr) {
-            drawn = generateAuxFilesFromString(name, eval->source(), static_cast<int>(argv.size()), argv.data(), error);
-        } else {
-            drawn = generateAuxFilesFromFile(args.file, static_cast<int>(argv.size()), argv.data(), error);
+        {
+            std::unique_ptr<Watchdog> limit =
+                watchCompilation(args.file, [directories]() { directories.removeAll(); });
+            if (eval != nullptr) {
+                drawn = generateAuxFilesFromString(name, eval->source(), static_cast<int>(argv.size()), argv.data(),
+                                                   error);
+            } else {
+                drawn = generateAuxFilesFromFile(args.file, static_cast<int>(argv.size()), argv.data(), error);
+            }
         }
         if (!drawn) {
             throw Failure(eval != nullptr ? eval->explain(name, trim(error)) : trim(error));
@@ -251,10 +300,10 @@ void runSvg(const Args& args)
             diagrams.push_back(diagram);
         }
     } catch (...) {
-        fs::remove_all(work, code);
+        directories.removeAll();
         throw;
     }
-    fs::remove_all(work, code);
+    directories.removeWork();
 
     for (const Diagram& diagram : diagrams) {
         fs::path      path = fs::path(dir) / diagram.file;

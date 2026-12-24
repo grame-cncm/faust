@@ -252,6 +252,63 @@ if ! [ -f $OUT/svg/process.svg ] || ls $OUT/svg | grep -qE -- '-[0-9]{3,}\.svg|^
     failures=$((failures + 1))
 fi
 
+# --timeout: a compilation that does not end is a compile error, wherever it is in the
+# compiler and whichever program of the command it is
+# stopped NAME PROGRAM ARGS...: the three lines on stderr, naming PROGRAM, nothing on
+# stdout, exit status 1. In the background: `wait`, then `verdict NAME`.
+stopped() {
+    local name=$1 program=$2
+    shift 2
+    {
+        echo "error [FRS-COMP-0008] compilation timeout (1s limit exceeded)"
+        echo "  = note: program: \`$program\`"
+        echo "  = help: raise \`--timeout\`, or set it to 0 to disable it; a recursion whose argument never becomes a constant can also run until the limit"
+        echo "exit 1"
+    } >$OUT/$name.expected
+    "$PROBE" "$@" >$OUT/$name.stdout 2>$OUT/$name.stderr
+    echo "exit $?" >>$OUT/$name.stderr
+}
+verdict() {
+    checks=$((checks + 1))
+    if [ -s $OUT/$1.stdout ] || ! cmp -s $OUT/$1.expected $OUT/$1.stderr; then
+        echo "FAIL $1:"
+        head -5 $OUT/$1.stdout $OUT/$1.stderr | cut -c1-160
+        failures=$((failures + 1))
+    fi
+}
+stopped timeout_evaluation $DSP/endless.dsp -n 1 --timeout 1 $DSP/endless.dsp &
+stopped timeout_dash $DSP/endless.dsp -n 1 -timeout 1 $DSP/endless.dsp &
+stopped timeout_propagation $DSP/endless_propagation.dsp -n 1 --timeout 1 $DSP/endless_propagation.dsp &
+stopped timeout_worker $DSP/endless.dsp --determinism-worker --timeout=1 $DSP/endless.dsp &
+wait
+stopped timeout_other $DSP/endless.dsp --timeout 1 --compare $DSP/endless.dsp $DSP/gain.dsp &
+stopped timeout_effect $DSP/endless.dsp --timeout 1 --nvoices 1 --effect $DSP/endless.dsp $DSP/gain.dsp &
+stopped timeout_inline_effect faustprobe-effect --timeout 1 --nvoices 1 $DSP/endless_effect.dsp &
+stopped timeout_eval $DSP/endless.dsp --timeout 1 -n 1 --eval 'f(1, 1)' --eval 'f(60, 1)' $DSP/endless.dsp &
+stopped timeout_svg $DSP/endless.dsp --timeout 1 --svg $OUT/endless/svg $DSP/endless.dsp &
+wait
+for name in evaluation dash propagation worker other effect inline_effect eval svg; do
+    verdict timeout_$name
+done
+if [ -e $OUT/endless ]; then
+    echo "FAIL timeout_svg_directory: $(find $OUT/endless | head -5 | tr '\n' ' ')"
+    failures=$((failures + 1))
+fi
+check timeout_zero 0 "0,0.5" -n 1 --timeout 0 $DSP/gain.dsp
+check timeout_dash_zero 0 "0,0.5" -n 1 -timeout 0 $DSP/gain.dsp
+check timeout_largest 0 "0,0.5" -n 1 --timeout 18446744073709551615 $DSP/gain.dsp
+check timeout_determinism 0 "# check determinism out0: identical" --quiet -n 64 --timeout 60 --check determinism $DSP/gain.dsp
+check timeout_not_seconds 2 "invalid value '1.5' for '--timeout <SECONDS>'" --timeout 1.5 $DSP/gain.dsp
+# a render is not limited: one that takes more than twice the limit, its compilation a
+# small part of it
+frames=4000000
+while [ $frames -lt 100000000000 ]; do
+    SECONDS=0
+    check timeout_render 0 "finite=yes" --quiet --timeout 1 -n $frames $DSP/filt.dsp
+    [ $SECONDS -gt 2 ] && break
+    frames=$((frames * 4))
+done
+
 rm -rf $OUT
 if [ $failures -eq 0 ]; then
     echo "run: $checks checks passed"

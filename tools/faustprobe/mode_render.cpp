@@ -103,6 +103,8 @@ std::string determinismRender(const Args& args, Samples& samples)
     command.push_back("--render=" + str(args.render));
     command.push_back("--skip=" + str(args.skip));
     command.push_back("--opt-level=" + std::to_string(args.optLevel));
+    // its compilation has the same limit; its render, none
+    command.push_back("--timeout=" + str(args.timeout));
     command.push_back("--in=" + args.input);
     for (const std::string& value : args.importDirs) {
         command.push_back("--import-dir=" + value);

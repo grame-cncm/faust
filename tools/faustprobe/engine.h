@@ -262,6 +262,8 @@ class ControlMap {
 // A program compiled by LLVM, shared by every instance made from it.
 class Factory {
    public:
+    // Every program is compiled by one of these two, under the limit of --timeout.
+    //
     // Compiles a file: libfaust's message is the Failure of a program it refuses.
     static std::shared_ptr<Factory> compileFile(const std::string& path, const std::vector<std::string>& importDirs,
                                                 const std::vector<std::string>& extraArgs, bool isDouble, int optLevel);

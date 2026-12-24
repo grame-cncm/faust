@@ -31,6 +31,12 @@ Program:
                                side by side). FILE may be a .lib
   -I, --import-dir DIR         Add a Faust library import directory (repeatable)
   --opt-level N                LLVM optimisation level, -1 is the highest [default: -1]
+  --timeout SECONDS            Maximum compilation time of each program (FILE, the
+                               OTHER of --compare, an effect, the second compilation
+                               of a --check; with --svg, the evaluation and the
+                               drawing). Beyond it the command fails as on a compile
+                               error, with exit status 1. The renders have no limit;
+                               0 is no limit [default: 0]
 
 Render:
   --sr HZ                      Sample rate [default: 44100]
@@ -476,6 +482,8 @@ class Parser {
         list("--import-dir", "DIR", a.importDirs);
         fAliases["-I"] = "--import-dir";
         integer("--opt-level", "OPT_LEVEL", a.optLevel);
+        size("--timeout", "SECONDS", a.timeout);
+        fAliases["-timeout"] = "--timeout";
         integer("--sr", "SR", a.sr);
         size("--block", "BLOCK", a.block);
         size("--render", "RENDER", a.render);
