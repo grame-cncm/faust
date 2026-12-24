@@ -43,6 +43,7 @@
 #include "exception.hh"
 #include "global.hh"
 #include "labels.hh"
+#include "lowerNormalForm.hh"
 #include "normalform.hh"
 #include "propagate.hh"
 #include "recSchema.h"
@@ -366,8 +367,11 @@ static void renderList(const tvec& sigs, int count, std::vector<std::vector<FAUS
 // per signal, the values are then not computed
 static bool renderBatch(const std::vector<Tree>& sigs)
 {
-    int              count = gGlobal->gSVGStepSamples;
-    Tree             norm  = simplifyToNormalForm(listConvert(sigs));
+    int count = gGlobal->gSVGStepSamples;
+    // The renderer knows the binary operations : the nodes of the normal form (Sum, Prod, Neg,
+    // FIR, IIR, IRM, Mix, Frac, Cfrac, Tpt, Phase, Bpf) lowered to them, as in
+    // createSignalDSPFactoryFromString. It gives wrong values, not an error, for the others.
+    Tree             norm = lowerNormalForm(simplifyToNormalForm(listConvert(sigs)));
     StepSignalPrefix prefix;
     norm = prefix.mapself(norm);
     typeAnnotation(norm, gGlobal->gLocalCausalityCheck);

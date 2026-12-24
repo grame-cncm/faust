@@ -20,7 +20,8 @@ FAUST=<binary>` runs those that need only faust and a C/C++ compiler
 `mapp-remainders`, `multiplicative-algebra`, `nested-abstractions`, `phase-decisions`,
 `infinite-coefficients`, `integer-pow`, `defined-integer-operations`, `power-nature`,
 `rules-as-argument`,
-`svg-inner-process`, `svg-root-name`, `svg-step-table-generators`, `trig-special-angles`) ;
+`svg-inner-process`, `svg-root-name`, `svg-step-table-generators`, `svg-step-values`,
+`trig-special-angles`) ;
 `make check-scripts-all` runs every one, the others needing Java, Julia,
 Cargo, Node, the Xilinx `ap_fixed.h` header or the static libfaust of the build
 (`SCRIPT_ARGS` passes their paths). One verdict per script ; the target fails when one script fails.
@@ -689,4 +690,23 @@ its values. Single and double precision :
 
 ```sh
 python3 tests/compile-tests/svg-step-table-generators.py --faust build/bin/faust
+```
+
+### Values of a steppable diagram
+
+`svg-step-values.py` draws 16 small programs with `-svg -sst 12` and compares the
+values of their wires with values it computes itself : each program is written in the
+script as a block diagram that the script both prints in Faust and computes sample by
+sample, in 32-bit integers that wrap and in reals rounded to float in `-single`. The
+compiler computes the values on the normal form of the signals, with the interpreter of
+the signals, which does not know the nodes of that form (sums, products, FIR and IIR
+filters, fractional parts...) : they must be lowered to binary operations first, as
+`createSignalDSPFactoryFromString` does. They were not, and the values were wrong without a
+message : 1, 1, 1 for `1 : + ~ _` instead of 1, 2, 3, and 0, 1, 1 for the default test
+signal, the impulse `1-1'`. Compared : the outputs, each named wire with the block of the
+same name, and each value computed by the script, inside the recursions too, which a wire
+must have. Integers exactly, reals to 1e-5 (`-single`) or 1e-8 (`-double`) :
+
+```sh
+python3 tests/compile-tests/svg-step-values.py --faust build/bin/faust
 ```
