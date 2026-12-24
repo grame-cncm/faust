@@ -137,10 +137,9 @@ void completeTypes(Tree result, const std::unordered_map<Tree, Tree>& memo)
             continue;
         }
         for (int k = 0; k < t->arity(); k++) {
-            // a clock is not an operand : it has no type, and a lowering builds none
-            if (!isClock(t->branch(k))) {
-                work.push_back(t->branch(k));
-            }
+            // a clock has no type, but the cadence that it holds (the demand of an ondemand) is a
+            // signal of the program, that a rewrite rebuilds as any other
+            work.push_back(t->branch(k));
         }
         if (untyped(t) && isSignalNode(t, signature)) {
             pending.push_back(t);

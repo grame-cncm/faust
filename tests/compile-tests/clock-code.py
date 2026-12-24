@@ -421,6 +421,18 @@ def model_costly_outside():
     return out
 
 
+def model_smoothed_demand():
+    # the demand reads a smoothed control : the gain of the smoother joins its input, in the
+    # demand as elsewhere
+    y, z, out = 0.0, 0.0, []
+    for t in range(N):
+        y = 0.5 + 0.9 * y
+        if y > 3:
+            z = (t + 1) + 0.5 * z
+        out.append(z)
+    return out
+
+
 def model_tabulated():
     # impulse : upsampling(lowpass(coefTable(9)))(2) : the coefficient of a lowpass of cutoff
     # 1000 Hz, read in a table filled by its generator. A table gives the first instants of
@@ -478,6 +490,8 @@ PROGRAMS = [
     ("a coefficient tabulated or computed, the same filter", TABULATED + "process = impulse <: upsampling(lowpass(coefTable(9)))(2) - upsampling(lowpass(coef(9)))(2);", model_zero),
     ("a costly value read in the middle of an upsampling",
      "process = ramp : sin <: (_ + _*_) : upsampling(\\(u).(ramp : \\(n).(n + u*(n%3)) : @(2)))(2);", model_costly_outside),
+    ("the demand reads a smoothed control",
+     'process = ((nentry("c", 1, 0, 1, 0.01) * 0.5 : + ~ *(0.9)) > 3, ramp) : ondemand(+ ~ *(0.5));', model_smoothed_demand),
     ("a region in the body of a frame", "process = ramp : interleaved(1, 1, \\(a0, a1).(ondemand(*(2))(a0 > 6, a1), a1));", model_region_in_frame),
 ]
 
