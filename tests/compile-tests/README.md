@@ -131,6 +131,18 @@ terms keeps its symbols, its coefficient dropped and not divided out) :
 python3 tests/compile-tests/infinite-coefficients.py --faust build/bin/faust
 ```
 
+### The additions of a merge
+
+`merge-sums.py` checks that the additions of a merge `:>` give the code of the
+same additions written `+` (two equal recursions are computed once), that the
+decoder of `oneSourceToStereo.dsp` keeps its factored gains (its operations are
+counted), and that a merge and a `sum(i, N, C)` of 8192 terms compile within a
+minute, with the right values on a bus of 200 lines :
+
+```sh
+python3 tests/compile-tests/merge-sums.py --faust build/bin/faust
+```
+
 ### Sine, cosine and tangent of a special angle
 
 `trig-special-angles.py` folds sin, cos and tan of 22 constant angles : at

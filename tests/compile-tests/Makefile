@@ -119,7 +119,7 @@ json-compare:
 # script ; the target fails when one script fails.
 SCRIPTS_CORE := clock-code clock-propagation affine-root clock-regions column-fir dead-recursion-members defined-integer-operations directed-rounding display-contexts display-tail-sharing division-by-zero \
                 dense-line-taps empty-letrec exe-path family-term-loop family-writable filter-gain gathered-sums late-taps llvm-foreign-functions \
-                hoist-negation infinite-coefficients inline-math-pairs integer-pow mapp-remainders multiplicative-algebra ocpp-parallel-modes power-nature \
+                hoist-negation infinite-coefficients inline-math-pairs integer-pow mapp-remainders merge-sums multiplicative-algebra ocpp-parallel-modes power-nature \
                 minmax-ieee minmax-zeros phase-decisions primitive-labels real-power-ocpp scale-in-power scoped-options smoother-error-form svg-inner-process \
                 soundfile-sample-range svg-root-name tables-read-by-generators \
                 trig-special-angles

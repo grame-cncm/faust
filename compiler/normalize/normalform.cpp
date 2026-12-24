@@ -25,6 +25,8 @@
 #include <map>
 #include <set>
 #include <sstream>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "global.hh"
@@ -397,6 +399,82 @@ static Tree degroupInvariants(Tree L)
     });
 }
 
+/// Write each long chain of additions, ((a + b) + c) + d ... in any association, as one n-ary sum.
+///
+/// The normal form of an addition reads all the terms below it. On a chain of M additions it
+/// reads them again at every level, M*M terms ; on the sum, it reads them once. The merge ':>'
+/// and sum(i, N, C) give such chains : fi.conv of 8192 coefficients, 8192 terms.
+///
+/// The short chains stay as they are, for the code they give : each level puts its gains in
+/// factor, and the next level reads the product as one term. The sum of all the terms at once
+/// loses these factors (three times the operations in the decoder of oneSourceToStereo.dsp).
+/// Under kLongChain terms, the M*M terms cost less than a few milliseconds.
+///
+/// The propagation keeps the binary additions : two recursions are one group only when
+/// their trees are the same, and 'a, b :> f' must share the recursion of 'f(a + b)'.
+/// An addition with several readers stays a term of the sums that read it, and a
+/// conversion ends a chain : an integer addition, which wraps, stays an integer addition.
+static const size_t kLongChain = 64;
+
+static Tree gatherAdditions(Tree L)
+{
+    // the additions read once, by another addition : the links of the chains
+    std::unordered_map<Tree, int> readers;
+    std::unordered_set<Tree>      underAdd;
+    std::unordered_set<Tree>      seen{L};
+    std::vector<Tree>             work{L};
+    Tree                          x, y;
+    while (!work.empty()) {
+        Tree t = work.back();
+        work.pop_back();
+        Tree var, body;
+        if (isRec(t, var, body)) {
+            if (body && seen.insert(body).second) {
+                work.push_back(body);
+            }
+            continue;
+        }
+        const bool add = isSigAdd(t, x, y);
+        for (int i = 0; i < t->arity(); i++) {
+            Tree b = t->branch(i);
+            readers[b]++;
+            if (add) {
+                underAdd.insert(b);
+            }
+            if (seen.insert(b).second) {
+                work.push_back(b);
+            }
+        }
+    }
+    auto isLink = [&](Tree t) {
+        Tree u, v;
+        return isSigAdd(t, u, v) && underAdd.count(t) > 0 && readers[t] == 1;
+    };
+
+    std::unordered_map<Tree, Tree> memo;
+    auto                           rule = [&](Tree orig, Tree rebuilt) -> Tree {
+        Tree xo, yo, xr, yr;
+        if (!isSigAdd(orig, xo, yo) || isLink(orig) || !(isLink(xo) || isLink(yo))) {
+            return rebuilt;
+        }
+        // the head of a chain : its links were rebuilt as additions, read side by side
+        tvec                               terms;
+        std::vector<std::pair<Tree, Tree>> spine{{orig, rebuilt}};
+        while (!spine.empty()) {
+            auto [o, r] = spine.back();
+            spine.pop_back();
+            if ((o == orig || isLink(o)) && isSigAdd(o, xo, yo) && isSigAdd(r, xr, yr)) {
+                spine.push_back({yo, yr});
+                spine.push_back({xo, xr});
+            } else {
+                terms.push_back(r);
+            }
+        }
+        return (terms.size() < kLongChain) ? rebuilt : sigSum(terms);
+    };
+    return treeRewritePaired(L, rule, memo);
+}
+
 /// Count the distinct recursive groups reachable from t (SYMREC nodes, definitions
 /// traversed through their bodies).
 static int countRecGroups(Tree t)
@@ -648,6 +726,12 @@ static Tree simplifyToNormalFormAux(Tree LS)
     Tree L2 = signalPromote(L1);
     clockStage(L2, "signalPromote");
     endTiming("Cast and Promotion");
+
+    // One n-ary sum per long chain of additions, before the simplification normalizes them
+    startTiming("Gather additions");
+    L2 = gatherAdditions(L2);
+    clockStage(L2, "gatherAdditions");
+    endTiming("Gather additions");
 
     // Simplify by executing every computable operation
     startTiming("L2 simplification");
