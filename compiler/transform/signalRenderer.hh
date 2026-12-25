@@ -22,6 +22,7 @@
 #pragma once
 
 #include <algorithm>
+#include <algorithm>
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
@@ -44,6 +45,8 @@
 #include "Text.hh"
 #include "description.hh"
 #include "ppsig.hh"
+#include "sigclock.hh"
+#include "sigclockrules.hh"
 #include "prim2.hh"
 #include "sigIdentity.hh"
 #include "signalVisitor.hh"
@@ -257,18 +260,20 @@ struct SignalRenderer : public SignalVisitor {
          * The interval analysis of this signal (`it.hi()`) provides the
          * maximum required delay length.
          */
-        void allocateDelayLine(Tree x, int delay) { allocateDelayLineAux(x, delay); }
+        // The line belongs to the clock clk of the operation that reads the past
+        void allocateDelayLine(Tree clk, Tree x, int delay) { allocateDelayLineAux(clk, x, delay); }
 
-        void allocateDelayLine(Tree x, Tree y)
+        void allocateDelayLine(Tree clk, Tree x, Tree y)
         {
             Type     ty = getCertifiedSigType(y);
             interval it = ty->getInterval();
-            allocateDelayLineAux(x, it.hi());
+            allocateDelayLineAux(clk, x, it.hi());
         }
 
-        void allocateDelayLineAux(Tree x, int delay)
+        void allocateDelayLineAux(Tree clk, Tree sig, int delay)
         {
-            int nature = getCertifiedSigType(x)->nature();  // Nature of the signal being delayed
+            int nature = getCertifiedSigType(sig)->nature();  // Nature of the signal being delayed
+            Tree x     = fRenderer.lineKey(clk, sig);
             int N      = pow2limit(delay + 1);              // Max delay rounded up to power of 2
 
             if (nature == kInt) {
@@ -308,6 +313,46 @@ struct SignalRenderer : public SignalVisitor {
 
         SignalBuilder(SignalRenderer& renderer) : fRenderer(renderer) { fVisitGen = true; }
 
+        /**
+         * @brief Records what a region reads and gives at each of its instants : its exits, the
+         * signals whose samples are kept for it, and the controls held for it.
+         */
+        void buildRegion(Tree sig)
+        {
+            Tree clk, x, y;
+            int  j, k, n, r, d, b;
+            tvec clks, ys;
+            if (isSigUp(sig, clk, x)) {
+                fRenderer.regionOf(clk).fExits.push_back({sig, 0, {x}});
+            } else if (isSigOneOf(sig, x, clks, ys)) {
+                for (size_t i = 0; i < ys.size(); i++) {
+                    fRenderer.regionOf(clks[i]).fExits.push_back({sig, int(i), {ys[i]}});
+                }
+            } else if (isSigBraid(sig, clk, x, ys)) {
+                fRenderer.regionOf(clk).fExits.push_back({sig, 0, ys});
+            } else if (isSigSpecOut(sig, clk, x, n, r, d, ys)) {
+                fRenderer.regionOf(clk).fExits.push_back({sig, 0, ys});
+                fRenderer.fOverlaps[sig].resize(pow2limit(n + d + 1));
+            } else if (isSigUnbraid(sig, clk, x, y, j, k)) {
+                addEntry(clk, y, k);
+            } else if (isSigSpecBin(sig, clk, x, y, n, r, d, b)) {
+                addEntry(clk, y, n + spectralLayout(n, r, d).dp);
+            } else if (isSigSpecHold(sig, clk, x, y, n, r, d)) {
+                fRenderer.regionOf(clk).fHolds.push_back(sig);
+            }
+        }
+
+        // The last 'size' samples of x are kept, on the clock of the parent of clk
+        void addEntry(Tree clk, Tree x, int size)
+        {
+            Tree               p       = clkParent(clk);
+            std::vector<Tree>& entries = fRenderer.regionOf(clk).fEntries;
+            allocateDelayLine(p, x, size);
+            if (std::find(entries.begin(), entries.end(), x) == entries.end()) {
+                entries.push_back(x);
+            }
+        }
+
         void visit(Tree sig) override
         {
             Tree path, c, x, y, z;
@@ -315,17 +360,21 @@ struct SignalRenderer : public SignalVisitor {
             Tree rec_expr_tree, rec_vars, rec_exprs;  // For isProj/isRec
             int  proj_idx_val;
 
+            if (fRenderer.fHasRegions) {
+                buildRegion(sig);
+            }
+
             if (isSigDelay1(sig, x)) {
-                allocateDelayLine(x, 1);  // Delay of 1 sample
+                allocateDelayLine(sigClock(sig), x, 1);  // Delay of 1 sample
                 SignalVisitor::visit(sig);
             } else if (isSigDelay(sig, x, y)) {
-                allocateDelayLine(x, y);  // y is the delay amount signal
+                allocateDelayLine(sigClock(sig), x, y);  // y is the delay amount signal
                 SignalVisitor::visit(sig);
             } else if (isProj(sig, &proj_idx_val, rec_expr_tree) &&
                        isRec(rec_expr_tree, rec_vars, rec_exprs)) {
                 // This projection 'sig' represents a recursive variable's state.
                 // It implicitly requires a 1-sample delay buffer.
-                allocateDelayLine(sig, 1);
+                allocateDelayLine(fRenderer.clockOf(sig), sig, 1);
                 SignalVisitor::visit(sig);
             } else if (isSigWRTbl(sig, size_tree, gen_tree, wi_tree, ws_tree)) {
                 int size_val = 0;
@@ -379,13 +428,190 @@ struct SignalRenderer : public SignalVisitor {
     SignalRenderer(int inputs, int outputs, Tree lsig)
         : fNumInputs(inputs), fNumOutputs(outputs), fOutputSig(lsig)
     {
+        // The clock of each signal, when the program has clock regions
+        findClocks();
         // Prepare delay lines and recursions, tables and inputs/outputs control
         SignalBuilder builder(*this);
         builder.visitRoot(fOutputSig);
+        if (fHasRegions) {
+            for (const auto& it : fIntTables) {
+                findGeneratorState(it.second.fSigGen);
+            }
+            for (const auto& it : fRealTables) {
+                findGeneratorState(it.second.fSigGen);
+            }
+        }
     }
 
     // Do not check already visited
     void self(Tree sig) override { visit(sig); }
+
+    //--------------------------- clock regions ---------------------------
+    //
+    // A region (ondemand, upsampling, downsampling, interleaved, oneof, spectral) has a clock :
+    // at each instant of the clock of its parent, it runs as many times as its cadence says. It
+    // has its own count of instants, that indexes its delay lines and its waveforms, and its own
+    // memoized values. The first exit read in an instant of the parent runs the region, and all
+    // its exits are computed then, each time that it runs : they are the signals that keep its
+    // state. An exit keeps the value of the last run, 0 before the first one.
+
+    // The signals ys of an exit : one, the results of a frame, or the bins of a spectrum. The
+    // exits of a selection have the number of the circuit.
+    struct RegionExit {
+        Tree fSig;
+        int  fCircuit;
+        tvec fYs;
+    };
+
+    // The spectrum of the frame of an input, computed once per run
+    struct Spectrum {
+        long                fStamp = -1;
+        std::vector<double> fBins;
+    };
+
+    struct Region {
+        int                                fIOTA  = 0;   // the instants of the region
+        long                               fStamp = 0;   // changes at each instant of the region
+        long                               fRunAt = -1;  // the stamp of the parent when it last ran
+        std::vector<RegionExit>            fExits;
+        std::vector<Tree>                  fEntries;     // the inputs whose samples are kept
+        std::vector<Tree>                  fHolds;       // the controls held at the end of a frame
+        std::map<Tree, Spectrum>           fSpectra;     // by input
+        std::unordered_map<Tree, Node>     fCache;       // see fSampleCache
+        std::set<Tree>                     fVisitedRecs; // the recursive signals already met
+    };
+
+    bool                                  fHasRegions = false;
+    std::unordered_map<Tree, Tree>        fClocks;     // the clock of each signal
+    std::map<Tree, Region>                fRegions;    // by clock
+
+    // What moves on at each instant of a clock, whether it is read or not at this instant : a
+    // state may be read by an inner region only, that runs at some instants. With clock regions,
+    // the reading of the past of a signal does not compute its present value either : a region
+    // would be asked for its exits while it runs. All that is done at the end of the instant.
+    struct State {
+        std::vector<Tree> fDelayed;  // the signals whose past is read on this clock
+        std::vector<Tree> fTables;   // the tables written on this clock
+        std::vector<Tree> fRegions;  // the clocks of its regions
+    };
+    std::map<Tree, State> fStates;          // by clock
+    std::map<Tree, State> fGeneratorStates;  // on the clock of the samples, by table generator
+
+    // Collects the states of signals, without those of the generators of their tables
+    struct StateCollector : public SignalVisitor {
+        SignalRenderer&        fRenderer;
+        std::map<Tree, State>& fStates;
+        std::set<std::pair<Tree, Tree>> fSeen;
+
+        StateCollector(SignalRenderer& renderer, std::map<Tree, State>& states)
+            : fRenderer(renderer), fStates(states)
+        {
+        }
+        State& stateOf(Tree clk) { return fStates[isBaseClock(clk) ? clkSamples() : clk]; }
+        void   addRegion(Tree clk)
+        {
+            if (fSeen.insert(std::make_pair(clk, clk)).second) {
+                stateOf(clkParent(clk)).fRegions.push_back(clk);
+            }
+        }
+        void visit(Tree sig) override
+        {
+            Tree clk, x, y, size, gen, wi, ws;
+            tvec clks, ys;
+            int  n, r, d;
+            if (isSigDelay1(sig, x) || (isSigDelay(sig, x, y) && !fRenderer.isZeroDelay(y))) {
+                if (fSeen.insert(std::make_pair(sigClock(sig), x)).second) {
+                    stateOf(sigClock(sig)).fDelayed.push_back(x);
+                }
+            } else if (isSigWRTbl(sig, size, gen, wi, ws)) {
+                if (wi != gGlobal->nil) {
+                    stateOf(sigClock(sig)).fTables.push_back(sig);
+                }
+            } else if (isSigUp(sig, clk, x) || isSigBraid(sig, clk, x, ys) ||
+                       isSigSpecOut(sig, clk, x, n, r, d, ys)) {
+                addRegion(clk);
+            } else if (isSigOneOf(sig, x, clks, ys)) {
+                for (Tree c : clks) {
+                    addRegion(c);
+                }
+            }
+            SignalVisitor::visit(sig);
+        }
+    };
+
+    std::map<Tree, DelayLine<double>>     fOverlaps;   // the frames added by the exits of spectral
+    std::map<std::pair<Tree, int>, Node>  fHeld;       // the values of the exits and of the holds
+    long                                  fStamp = 0;  // changes at each sample
+
+    static bool isBaseClock(Tree clk) { return clk == nullptr || isClkRoot(clk) || clk == clkSamples(); }
+
+    /// The clock of a signal ; the clock of the samples for the signals that have none
+    Tree clockOf(Tree sig) const
+    {
+        if (!fHasRegions) {
+            return clkSamples();
+        }
+        auto it = fClocks.find(sig);
+        return (it == fClocks.end() || isBaseClock(it->second)) ? clkSamples() : it->second;
+    }
+
+    Region& regionOf(Tree clk) { return fRegions[clk]; }
+
+    /// The key of the delay line of x read by an operation of the clock clk : x itself on its
+    /// own clock, a view of x on another one
+    Tree lineKey(Tree clk, Tree x) const
+    {
+        if (!fHasRegions || isBaseClock(clk)) {
+            return x;
+        }
+        return (clockOf(x) == clk) ? x : cons(clk, x);
+    }
+
+    /// The count of instants of a clock
+    int  instants(Tree clk) { return isBaseClock(clk) ? fIOTA : regionOf(clk).fIOTA; }
+    long stamp(Tree clk) { return isBaseClock(clk) ? fStamp : regionOf(clk).fStamp; }
+
+    /// The delay lines are read and written at the instants of a clock as long as it lives
+    struct AtClock {
+        SignalRenderer& fRenderer;
+        const int       fSaved;
+        AtClock(SignalRenderer& renderer, Tree clk) : fRenderer(renderer), fSaved(renderer.fIOTA)
+        {
+            fRenderer.fIOTA = renderer.instants(clk);
+        }
+        ~AtClock() { fRenderer.fIOTA = fSaved; }
+    };
+
+    std::unordered_map<Tree, Node>& cacheOf(Tree sig)
+    {
+        Tree clk = clockOf(sig);
+        return isBaseClock(clk) ? fSampleCache : regionOf(clk).fCache;
+    }
+
+    void findClocks();
+    void findGeneratorState(Tree gen)
+    {
+        Tree content;
+        if (isSigGen(gen, content)) {
+            std::map<Tree, State> states;
+            StateCollector        collector(*this, states);
+            collector.visitRoot(cons(content, gGlobal->nil));
+            fGeneratorStates[gen] = states[clkSamples()];
+            // the regions of a generator are its own
+            fStates.insert(states.begin(), states.end());
+        }
+    }
+    Node readPast(Tree clk, Tree x, Node& delay);
+    void finishInstant(Tree clk, const State& state);
+    void runRegion(Tree clk);
+    Node valueOf(Tree sig)
+    {
+        self(sig);
+        return popRes();
+    }
+    Node                       heldValue(Tree sig, int circuit);
+    const std::vector<double>& spectrumOf(Tree specbin);
+    void                       overlapAdd(Tree specout, const std::vector<double>& bins);
 
     /**
      * @brief Writes a value to a delay line and reads a delayed value.
@@ -506,6 +732,9 @@ struct SignalRenderer : public SignalVisitor {
         startSample();
         self(exp);
         Node res = popRes();
+        if (fHasRegions) {
+            finishInstant(clkSamples(), fGeneratorStates[exp]);
+        }
         // Increment the delay lines and waveforms shared index
         fIOTA++;
         return res;
@@ -589,6 +818,7 @@ struct SignalRenderer : public SignalVisitor {
     {
         fVisited.clear();  // Clear visited for each top-level signal evaluation per sample
         fSampleCache.clear();
+        fStamp++;
     }
 
     // A REAL result rounded to the precision of REAL (float with -single), as the compiled
@@ -607,6 +837,14 @@ struct SignalRenderer : public SignalVisitor {
         }
         fControlHold.clear();
         fIOTA = 0;
+        for (auto& it : fRegions) {
+            it.second.fIOTA  = 0;
+            it.second.fRunAt = -1;
+        }
+        for (auto& it : fOverlaps) {
+            it.second.reset();
+        }
+        fHeld.clear();
     }
 
     void compute(int count, FAUSTFLOAT** inputs, FAUSTFLOAT** outputs);
@@ -861,6 +1099,12 @@ struct signal_dsp_factory : public dsp_factory {
                 std::stringstream error;
                 error << "ERROR : accessing foreign function  '" << ffname(ff) << "'"
                       << " is not allowed in this compilation mode" << std::endl;
+                throw faustexception(error.str());
+            } else if (isSigConvolve(sig)) {
+                std::stringstream error;
+                error << "ERROR : convolve, whose responses are given by the architecture, is not "
+                         "allowed in this compilation mode"
+                      << std::endl;
                 throw faustexception(error.str());
             } else if (isSigFVar(sig, type, name, file)) {
                 std::stringstream error;

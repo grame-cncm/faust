@@ -80,7 +80,12 @@ Tree SignalIdentity::transformation(Tree sig)
     } else if (isSigReal(sig, &r)) {
         return sig;
     } else if (isSigWaveform(sig)) {
-        return sig;
+        // a waveform counts the instants of its clock
+        Tree wclk;
+        tvec values;
+        isSigWaveform(sig, wclk, values);
+        Tree clk = selfClock(wclk);
+        return (clk == wclk) ? sig : sigWaveform(clk, values);
     } else if (isSigInput(sig, &i)) {
         return sig;
     } else if (isSigOutput(sig, &i, x)) {

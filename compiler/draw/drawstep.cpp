@@ -35,6 +35,7 @@
 #include <utility>
 #include <vector>
 
+#include "lowerNormalForm.hh"
 #include "signalRenderer.hh"
 
 #include "SVGDev.h"
@@ -281,9 +282,10 @@ class StepSignalPrefix : public SignalIdentity {
     {
         Tree clk, x, y;
         if (isSigPrefix(sig, clk, x, y)) {
+            Tree c2 = selfClock(clk);
             Tree x2 = self(x);
-            Tree y2 = sigDelay1(clk, self(y));
-            return sigPrefix(clk, x2, y2);
+            Tree y2 = sigDelay1(c2, self(y));
+            return sigPrefix(c2, x2, y2);
         } else {
             return SignalIdentity::transformation(sig);
         }
@@ -366,7 +368,8 @@ static void renderList(const tvec& sigs, int count, std::vector<std::vector<FAUS
 static bool renderBatch(const std::vector<Tree>& sigs)
 {
     int              count = gGlobal->gSVGStepSamples;
-    Tree             norm  = simplifyToNormalForm(listConvert(sigs));
+    // the renderer knows the binary operations : the nodes of the normal form are lowered to them
+    Tree             norm  = lowerNormalForm(simplifyToNormalForm(listConvert(sigs)));
     StepSignalPrefix prefix;
     norm = prefix.mapself(norm);
     typeAnnotation(norm, gGlobal->gLocalCausalityCheck);
