@@ -62,10 +62,12 @@ per element. It writes its own files (32-bit PCM).
 | level | one file played at 48 and at 96 kHz gives the same level, within 0.05 dB, for 64 tones from 100 Hz to 10 kHz, for a file at 48 kHz and a file at 96 kHz |
 | duration | the duration covered is M / f_host |
 | region | in `upsampling(2)` at 24 kHz and in `downsampling(2)` at 96 kHz, a file at 48 kHz gives its own samples as coefficients: the convolution at the rate of the region, below -280 dB |
+| interface | `convolve_dsp` around a polyphony: each menu is in the group of its element, with the metadata of the label, no `convolve` element reaches the user interface, and an interface that brings the MIDI events is still recognized by the polyphony |
 | ratio | the metadata `clock_ratio` reaches `ConvolveUI` through a DSP, a polyphony (grouped voices or one UI per voice), two instances side by side and the description JSON, for its element only |
 
 `--plant` mutates `ConvolveUI.h` on a copy: no amplitude correction, no resampling, channel 0 for
-every channel, no fade, the rate of the region ignored, the choice not written.
+every channel, no fade, the rate of the region ignored, the menus put in every interface, the metadata
+of the label lost, the choice not written.
 
 ```sh
 python3 convolve-arch-check.py --plant

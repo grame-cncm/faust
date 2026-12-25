@@ -43,8 +43,10 @@
  - installs the blocks in the zone, then frees the blocks it replaces.
 
  load is called with the host's rate, out of real time, before the driver starts or at an init after a
- change of rate. buildMenus publishes one menu per element ; updateChoices writes the numbers chosen
- to the zones. convolve_dsp, below, does both around a DSP.
+ change of rate. addMenu publishes the menu of an element, a numerical entry of style 'menu' under the
+ label of the element, with its other metadata (tooltip, midi...) ; updateChoices writes the numbers
+ chosen to the zones. convolve_dsp, below, does both around a DSP, and ConvolveMenuUI puts each menu at
+ the place of its element in the user interface.
 */
 
 #include <algorithm>
@@ -55,12 +57,20 @@
 #include <map>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
+#ifdef __linux__
+#include <limits.h>
+#include <unistd.h>
+#endif
+
 #include "faust/dsp/dsp.h"
+#include "faust/gui/DecoratorUI.h"
 #include "faust/gui/UI.h"
 #include "faust/gui/PathBuilder.h"
 #include "faust/gui/SoundUI.h"
+#include "faust/midi/midi.h"
 
 /**
  * A response resampled from the rate 'from' to the rate 'to' : y(n) = sum_k x(k) g(n from/to - k), with
@@ -122,6 +132,7 @@ class ConvolveUI : public GenericUI, public PathBuilder {
             void* fData;                      // the K blocks installed in the zone
             FAUSTFLOAT fChoice;               // the number chosen in the menu
             double fRatio;                    // its rate, as a factor of the rate of the host
+            std::vector<std::pair<std::string, std::string>> fMetadata;  // that of its label, for its menu
         };
 
     private:
@@ -130,6 +141,7 @@ class ConvolveUI : public GenericUI, public PathBuilder {
         decltype(gReader) fReader;  // the reader of the configuration, never resampling
         std::vector<Element> fElements;
         std::map<const void*, double> fRatios;  // zone -> the clock_ratio declared
+        std::map<const void*, std::vector<std::pair<std::string, std::string>>> fMetadata;  // zone -> the rest
         int fSampleRate;
 
         static void* allocateBlocks(size_t bytes)
@@ -209,6 +221,8 @@ class ConvolveUI : public GenericUI, public PathBuilder {
                 if (text >> ratio && ratio > 0) {
                     fRatios[zone] = ratio;
                 }
+            } else if (zone && std::string(key) != "style") {
+                fMetadata[zone].push_back(std::make_pair(std::string(key), std::string(value)));
             }
         }
 
@@ -230,6 +244,8 @@ class ConvolveUI : public GenericUI, public PathBuilder {
             e.fChoice = FAUSTFLOAT(0);
             const auto r = fRatios.find(zone);
             e.fRatio = (r != fRatios.end()) ? r->second : 1.0;
+            const auto m = fMetadata.find(zone);
+            if (m != fMetadata.end()) e.fMetadata = m->second;
             fElements.push_back(e);
         }
 
@@ -282,23 +298,61 @@ class ConvolveUI : public GenericUI, public PathBuilder {
             return (fSampleRate > 0) ? double(fElements[element].fLength) / (double(fSampleRate) * fElements[element].fRatio) : 0.0;
         }
 
-        // One menu per element : its zone holds the number of the response, written by updateChoices
+        // The element of a zone, nullptr when the zone is not one of them
+        Element* findElement(const void* zone)
+        {
+            for (Element& e : fElements) {
+                if (e.fZone == zone) return &e;
+            }
+            return nullptr;
+        }
+
+        // The menu of an element : its zone holds the number of the response, written by updateChoices
+        void addMenu(Element& e, UI* ui)
+        {
+            std::stringstream menu;
+            menu << "menu{";
+            for (size_t q = 0; q < e.fFiles.size(); q++) {
+                std::string name = e.fFiles[q];
+                const size_t slash = name.find_last_of("/\\");
+                if (slash != std::string::npos) name = name.substr(slash + 1);
+                menu << (q ? ";" : "") << "'" << name << "':" << q;
+            }
+            menu << "}";
+            for (const auto& m : e.fMetadata) {
+                ui->declare(&e.fChoice, m.first.c_str(), m.second.c_str());
+            }
+            ui->declare(&e.fChoice, "style", menu.str().c_str());
+            ui->addNumEntry(e.fLabel.c_str(), &e.fChoice, FAUSTFLOAT(0), FAUSTFLOAT(0),
+                            FAUSTFLOAT(std::max<size_t>(1, e.fFiles.size()) - 1), FAUSTFLOAT(1));
+        }
+
         void buildMenus(UI* ui)
         {
             for (Element& e : fElements) {
-                std::stringstream menu;
-                menu << "menu{";
-                for (size_t q = 0; q < e.fFiles.size(); q++) {
-                    std::string name = e.fFiles[q];
-                    const size_t slash = name.find_last_of("/\\");
-                    if (slash != std::string::npos) name = name.substr(slash + 1);
-                    menu << (q ? ";" : "") << "'" << name << "':" << q;
-                }
-                menu << "}";
-                ui->declare(&e.fChoice, "style", menu.str().c_str());
-                ui->addNumEntry(e.fLabel.c_str(), &e.fChoice, FAUSTFLOAT(0), FAUSTFLOAT(0),
-                                FAUSTFLOAT(std::max<size_t>(1, e.fFiles.size()) - 1), FAUSTFLOAT(1));
+                addMenu(e, ui);
             }
+        }
+
+        /**
+         * Where an application looks for the files, after the current directory : beside its binary, and
+         * in the resources of its bundle on macOS.
+         */
+        static Soundfile::Directories getApplicationDirectories()
+        {
+            Soundfile::Directories directories;
+        #ifdef __linux__
+            char path[PATH_MAX];
+            const ssize_t n = readlink("/proc/self/exe", path, sizeof(path));
+            if (n > 0 && size_t(n) < sizeof(path)) {
+                const std::string binary(path, size_t(n));
+                directories.push_back(binary.substr(0, binary.find_last_of('/')));
+            }
+        #else
+            directories.push_back(SoundUI::getBinaryPath() + "/Contents/Resources");
+            directories.push_back(SoundUI::getBinaryPath());
+        #endif
+            return directories;
         }
 
         // The numbers chosen in the menus, written to the zones : read by the DSP at its next block
@@ -314,9 +368,41 @@ class ConvolveUI : public GenericUI, public PathBuilder {
 };
 
 /**
+ * Passes the user interface of a DSP to another UI, with the menu of its responses at the place of each
+ * convolve element. The other UI receives no convolve element.
+ */
+class ConvolveMenuUI : public DecoratorUI {
+
+    private:
+
+        ConvolveUI* fConvolveUI;
+
+    public:
+
+        ConvolveMenuUI(UI* ui, ConvolveUI* convolve_ui):DecoratorUI(ui), fConvolveUI(convolve_ui) {}
+        virtual ~ConvolveMenuUI() { fUI = nullptr; }  // the other UI belongs to the caller
+
+        virtual void declare(FAUSTFLOAT* zone, const char* key, const char* value)
+        {
+            // the metadata of an element are given by addMenu to the zone of its menu
+            if (!zone || !fConvolveUI->findElement(zone)) {
+                fUI->declare(zone, key, value);
+            }
+        }
+
+        virtual void addConvolve(const char* label, const char* url, int channels, int length, size_t bytes, Convolve* zone)
+        {
+            ConvolveUI::Element* e = fConvolveUI->findElement(zone);
+            if (e) {
+                fConvolveUI->addMenu(*e, fUI);
+            }
+        }
+};
+
+/**
  * A DSP whose convolve elements read their responses from files : they are prepared at each init for
- * the rate given, the menus of the responses come after the user interface of the DSP, and the numbers
- * chosen are written to the zones before each block.
+ * the rate given, the user interface has the menu of the responses in the place of each element, and the
+ * numbers chosen are written to the zones before each block.
  */
 class convolve_dsp : public decorator_dsp {
 
@@ -356,11 +442,19 @@ class convolve_dsp : public decorator_dsp {
 
         virtual void buildUserInterface(UI* ui_interface)
         {
-            fDSP->buildUserInterface(ui_interface);
-            if (fConvolveUI->getElements().size() > 0) {
-                ui_interface->openVerticalBox("Responses");
-                fConvolveUI->buildMenus(ui_interface);
-                ui_interface->closeBox();
+            // A polyphonic DSP recognizes the interface that brings the MIDI events and the one that
+            // loads the soundfiles by their types : they must be given as they are
+        #ifdef DAISY_NO_RTTI
+            const bool midi = ui_interface->isMidiInterface(), sound = ui_interface->isSoundUI();
+        #else
+            const bool midi = dynamic_cast<midi_interface*>(ui_interface), sound = dynamic_cast<SoundUIInterface*>(ui_interface);
+        #endif
+            if (midi || sound) {
+                fDSP->buildUserInterface(ui_interface);
+                if (midi) fConvolveUI->buildMenus(ui_interface);  // a menu may have a MIDI controller
+            } else {
+                ConvolveMenuUI menus(ui_interface, fConvolveUI);
+                fDSP->buildUserInterface(&menus);
             }
         }
 

@@ -696,6 +696,11 @@ void Compiler::generateWidgetCode(Tree fulllabel, Tree varname, Tree sig)
             for (set<string>::const_iterator j = values.begin(); j != values.end(); j++) {
                 if (key == "url") {
                     url = prepareURL(*j);
+                } else if (isSigConvolve(sig)) {
+                    // for the menu of the responses that the architecture puts in its place
+                    fClass->addUICode(subst("ui_interface->declare((FAUSTFLOAT*)&$0, \"$1\", \"$2\");",
+                                            tree2str(varname), wdel(key), wdel(*j)));
+                    fJSON.declare(NULL, wdel(key).c_str(), wdel(*j).c_str());
                 }
             }
         }

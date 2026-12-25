@@ -21,6 +21,9 @@ The judges :
   region     in upsampling(2) at 24 kHz and in downsampling(2) at 96 kHz, a file at 48 kHz gives its own
              samples as coefficients : the output is the convolution at the rate of the region, below
              -280 dB, and the duration covered is M / 48000 ;
+  interface  convolve_dsp around a polyphony : each menu is in the group of its element, with the
+             metadata of the label, no convolve element reaches the user interface, and an interface
+             that brings the MIDI events is still recognized by the polyphony, with the menus ;
   ratio      the rate of a region reaches ConvolveUI through a DSP, a polyphony (grouped voices or one UI
              per voice), two instances side by side and the description JSON, for its element only.
 
@@ -109,6 +112,7 @@ int main(int argc, char** argv) {
 
 RATIOS = r"""
 #include <cstdio>
+#include <cstring>
 #include <list>
 #include <string>
 #include <vector>
@@ -133,8 +137,34 @@ static void show(const char* name, ::dsp* d)
     for (size_t p = 0; (p = t.find("clock_ratio", p)) != std::string::npos; p++) n++;
     printf(" ; %d\n", n);
 }
+// the interface that brings the MIDI events : the instrument it is given, the controllers of its entries
+struct MidiProbe : public GenericUI, public midi_interface {
+    int fInstruments = 0, fControllers = 0;
+    FAUSTFLOAT* fZone = nullptr;
+    void addMidiIn(midi*) override { fInstruments++; }
+    void removeMidiIn(midi*) override {}
+    void declare(FAUSTFLOAT* zone, const char* key, const char*) override { if (!strcmp(key, "midi")) fZone = zone; }
+    void addNumEntry(const char*, FAUSTFLOAT* zone, FAUSTFLOAT, FAUSTFLOAT, FAUSTFLOAT, FAUSTFLOAT) override { fControllers += (zone == fZone); }
+};
+static int count(const std::string& t, const char* what)
+{
+    int n = 0;
+    for (size_t p = 0; (p = t.find(what, p)) != std::string::npos; p++) n++;
+    return n;
+}
+static void interface()
+{
+    convolve_dsp* d = new convolve_dsp(new mydsp_poly(new mydsp(), 2, false, true));
+    JSONUI j; d->buildUserInterface(&j);
+    MidiProbe m; d->buildUserInterface(&m);
+    const std::string t = j.JSON();
+    printf("interface %d %d %d %d %d %d\n", count(t, "\"type\": \"convolve\""), count(t, "menu{"), count(t, "/Polyphonic/Voices/t/rooms/a\""),
+           count(t, "ctrl 7"), m.fInstruments, m.fControllers);
+    delete d;
+}
 int main()
 {
+    interface();
     show("dsp", new mydsp());
     show("poly", new mydsp_poly(new mydsp(), 2, false, true));
     show("polyvoices", new mydsp_poly(new mydsp(), 2, false, false));
@@ -159,6 +189,8 @@ PLANTS = [
     ("channel 0 for every channel", "buffers[c % file_channels]", "buffers[0]"),
     ("no fade", "if (longer && k >= e.fLength - fade) {", "if (false) {"),
     ("rate of the region ignored", "e.fRatio = (r != fRatios.end()) ? r->second : 1.0;", "e.fRatio = 1.0;"),
+    ("menus for every interface", "if (midi || sound) {", "if (false) {"),
+    ("metadata of the label lost", "for (const auto& m : e.fMetadata) {", "for (const auto& m : decltype(e.fMetadata)()) {"),
     ("choice not written", "e.fZone->fCurrent = int(e.fChoice);", "(void)e;"),
 ]
 
@@ -290,10 +322,13 @@ def judges(args, work, arch):
         dur = next((l for l in lines if l.startswith("duration ")), "duration 0")
         good = good and abs(float(dur.split()[1]) - M / RATE) < 1e-9
     out.append(("region", bool(worst <= -280) and good, f"{worst:.1f} dB, duration {'ok' if good else 'wrong'}"))
-    q = Build(args, work, "ratio", "process = _ <: ((2,_) : upsampling(convolve(\"a\", 1, 200))), convolve(\"b\", 1, 100), "
+    q = Build(args, work, "ratio", "process = _ <: ((2,_) : upsampling(convolve(\"v:rooms/a[midi:ctrl 7]\", 1, 200))), convolve(\"b\", 1, 100), "
               "((3,_) : downsampling(convolve(\"c\", 1, 150))) :> _*hslider(\"gain\", 0, 0, 1, 0.1);\n", arch, RATIOS)
     t = subprocess.run(["./main"], cwd=q.dir, capture_output=True, text=True, timeout=600).stdout.splitlines()
-    one = "2.0000 1.0000 0.3333"
+    seen = [l for l in t if l.startswith("interface")]
+    t = [l for l in t if not l.startswith("interface")]
+    out.append(("interface", seen == ["interface 0 3 1 1 1 1"], "ok" if seen == ["interface 0 3 1 1 1 1"] else " | ".join(seen)))
+    one = "1.0000 0.3333 2.0000"
     expected = [f"dsp {one} ; 2", f"poly {one} ; 2", f"polyvoices {one} ; 2", f"par {one} {one} ; 4", f"json {one} ; 0"]
     out.append(("ratio", sorted(t) == sorted(expected), "ok" if sorted(t) == sorted(expected) else " | ".join(t)))
     return out

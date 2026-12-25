@@ -21,6 +21,7 @@ NVOICES=-1
 SOUNDFILE="0"
 SOUNDFILEDEFS=""
 SOUNDFILELIBS=""
+CONVOLVEDEFS=""
 PRESETDIR="auto"
 PRESETDEFS=""
 
@@ -44,7 +45,7 @@ echoHelp()
     require Jack
     echo "Compiles Faust programs to JACK and GTK"
     option
-    options -httpd -osc -midi -soundfile -dyn
+    options -httpd -osc -midi -soundfile -convolve -dyn
     option -resample "to resample soundfiles to the audio driver sample rate."
     option "-nvoices <num>"
     option "-effect <effect.dsp>"
@@ -88,6 +89,9 @@ do
     elif [ $p = "-soundfile" ]; then
         SOUNDFILE="1"
         SOUNDFILEDEFS="-DSOUNDFILE"
+        SOUNDFILELIBS=`pkg-config --cflags --static --libs sndfile`
+    elif [ $p = "-convolve" ]; then
+        CONVOLVEDEFS="-DCONVOLVE"
         SOUNDFILELIBS=`pkg-config --cflags --static --libs sndfile`
     elif [ $p = "-resample" ]; then
         SAMPLERATEDEFS="-DSAMPLERATE"
@@ -149,6 +153,11 @@ EndOfCode
         faust -i -a $ARCHFILE $OPTIONS "$f" -o "${f%.dsp}_tmp.cpp"|| exit
     fi
 
+    # the responses of a convolve are read by the architecture
+    if [ "$CONVOLVEDEFS" = "" ] && grep -q "ui_interface->addConvolve(" "${f%.dsp}_tmp.cpp"; then
+        echo "Warning: $f uses 'convolve', it is silent without the option -convolve" >&2
+    fi
+
     # add preset management
     if [ $PRESETDIR = "auto" ]; then
         PRESETFILE=`mktemp -t preset.XXXXXXXXXX.cpp` || exit 1
@@ -162,7 +171,7 @@ EndOfCode
     
     # compile c++ to binary
     (
-        $CXX $CXXFLAGS $FAUSTTOOLSFLAGS "${f%.dsp}.cpp" `pkg-config --cflags --libs jack $OCVLIBS gtk+-2.0` $LLVM_LIBS $SOUNDFILELIBS $SAMPLERATELIBS $PROCARCH $OSCDEFS $HTTPDEFS $HTTPLIBS $OCVDEFS $MIDIDEFS $POLYDEFS $SOUNDFILEDEFS $SAMPLERATEDEFS $PRESETDEFS $ARCHLIB $LFLAGS -o "${f%.dsp}"
+        $CXX $CXXFLAGS $FAUSTTOOLSFLAGS "${f%.dsp}.cpp" `pkg-config --cflags --libs jack $OCVLIBS gtk+-2.0` $LLVM_LIBS $SOUNDFILELIBS $SAMPLERATELIBS $PROCARCH $OSCDEFS $HTTPDEFS $HTTPLIBS $OCVDEFS $MIDIDEFS $POLYDEFS $SOUNDFILEDEFS $CONVOLVEDEFS $SAMPLERATEDEFS $PRESETDEFS $ARCHLIB $LFLAGS -o "${f%.dsp}"
         if [[ $(uname) == Darwin ]]; then
             codesign --sign - --deep --force "${f%.dsp}"
         fi

@@ -60,6 +60,10 @@
 #include "faust/gui/SoundUI.h"
 #endif
 
+#ifdef CONVOLVE
+#include "faust/gui/ConvolveUI.h"
+#endif
+
 // Always include this file, otherwise -nvoices only mode does not compile....
 #include "faust/gui/MidiUI.h"
 
@@ -175,6 +179,11 @@ int main(int argc, char* argv[])
         cerr << "Unable to allocate Faust DSP object" << endl;
         exit(1);
     }
+    
+#ifdef CONVOLVE
+    // The responses are read at the init of the DSP, and chosen in the menus of the interface
+    DSP = new convolve_dsp(DSP, ConvolveUI::getApplicationDirectories());
+#endif
     
     GTKUI* interface = new GTKUI(name, &argc, &argv);
     FUI finterface;

@@ -33,8 +33,10 @@
 
  *******************************************************************************
  *******************************************************************************/
+#include <iostream>
 #include <set>
 #include <string>
+#include <vector>
 
 #include <math.h>
 #include <stdlib.h>
@@ -573,6 +575,8 @@ class GTKUI : public GUI, public MetaDataUI {
     virtual void addToggleButton(const char* label, FAUSTFLOAT* zone);
     virtual void addKnob(const char* label, FAUSTFLOAT* zone, FAUSTFLOAT init, FAUSTFLOAT min, FAUSTFLOAT max,
                          FAUSTFLOAT step);
+    virtual void addMenu(const char* label, FAUSTFLOAT* zone, FAUSTFLOAT init, FAUSTFLOAT min, FAUSTFLOAT max,
+                         const char* mdescr);
 
     // -- passive display widgets - internal
 
@@ -1114,6 +1118,87 @@ void GTKUI::addKnob(const char* label, FAUSTFLOAT* zone, FAUSTFLOAT init, FAUSTF
     checkForTooltip(zone, slider);
 }
 
+// -------------------------- Menu -----------------------------------
+
+/**
+ * A popup menu, for the style "menu{'foo':3.14;'faa':-0.34;...}" : the names of the items and the
+ * values they give to the zone.
+ */
+struct uiMenu : public uiItem {
+    GtkComboBox*        fCombo;
+    std::vector<double> fValues;
+
+    uiMenu(GUI* ui, FAUSTFLOAT* zone, GtkComboBox* combo, const std::vector<double>& values)
+        : uiItem(ui, zone), fCombo(combo), fValues(values)
+    {
+    }
+
+    static void changed(GtkWidget* widget, gpointer data)
+    {
+        uiMenu* menu = (uiMenu*)data;
+        int     item = gtk_combo_box_get_active(GTK_COMBO_BOX(widget));
+        if (item >= 0 && item < int(menu->fValues.size())) {
+            menu->modifyZone(FAUSTFLOAT(menu->fValues[item]));
+        }
+    }
+
+    // The item whose value is the closest to v
+    int closest(double v)
+    {
+        int item = -1;
+        for (int i = 0; i < int(fValues.size()); i++) {
+            if (item < 0 || fabs(fValues[i] - v) < fabs(fValues[item] - v)) item = i;
+        }
+        return item;
+    }
+
+    virtual void reflectZone()
+    {
+        FAUSTFLOAT v = *fZone;
+        fCache       = v;
+        // Shows the item without writing its value : the zone may be between two items
+        g_signal_handlers_block_by_func(G_OBJECT(fCombo), (gpointer)uiMenu::changed, this);
+        gtk_combo_box_set_active(fCombo, closest(v));
+        g_signal_handlers_unblock_by_func(G_OBJECT(fCombo), (gpointer)uiMenu::changed, this);
+    }
+};
+
+void GTKUI::addMenu(const char* label, FAUSTFLOAT* zone, FAUSTFLOAT init, FAUSTFLOAT min, FAUSTFLOAT max,
+                    const char* mdescr)
+{
+    std::vector<std::string> names;
+    std::vector<double>      values, kept;
+    GtkWidget*               combo = gtk_combo_box_new_text();
+
+    *zone         = init;
+    const char* p = mdescr;
+    if (parseMenuList(p, names, values)) {
+        for (size_t i = 0; i < names.size(); i++) {
+            if (values[i] >= min && values[i] <= max) {
+                gtk_combo_box_append_text(GTK_COMBO_BOX(combo), names[i].c_str());
+                kept.push_back(values[i]);
+            }
+        }
+    } else {
+        std::cerr << "GTKUI::addMenu : (" << mdescr << ") is not a menu !\n";
+    }
+
+    uiMenu* c = new uiMenu(this, zone, GTK_COMBO_BOX(combo), kept);
+    gtk_combo_box_set_active(GTK_COMBO_BOX(combo), c->closest(init));
+    gtk_signal_connect(GTK_OBJECT(combo), "changed", GTK_SIGNAL_FUNC(uiMenu::changed), (gpointer)c);
+
+    label = startWith(label, "0x") ? "" : label;
+    if (label && label[0] != 0) {
+        openFrameBox(label);
+        addWidget(label, combo);
+        closeBox();
+    } else {
+        addWidget(label, combo);
+    }
+
+    checkForTooltip(zone, combo);
+}
+
 // -------------------------- Vertical Slider -----------------------------------
 
 void GTKUI::addVerticalSlider(const char* label, FAUSTFLOAT* zone, FAUSTFLOAT init, FAUSTFLOAT min, FAUSTFLOAT max,
@@ -1122,6 +1207,10 @@ void GTKUI::addVerticalSlider(const char* label, FAUSTFLOAT* zone, FAUSTFLOAT in
     if (MetaDataUI::isHidden(zone)) return;
     if (isKnob(zone)) {
         addKnob(label, zone, init, min, max, step);
+        return;
+    }
+    if (isMenu(zone)) {
+        addMenu(label, zone, init, min, max, fMenuDescription[zone].c_str());
         return;
     }
     *zone          = init;
@@ -1161,6 +1250,10 @@ void GTKUI::addHorizontalSlider(const char* label, FAUSTFLOAT* zone, FAUSTFLOAT 
         addKnob(label, zone, init, min, max, step);
         return;
     }
+    if (isMenu(zone)) {
+        addMenu(label, zone, init, min, max, fMenuDescription[zone].c_str());
+        return;
+    }
     *zone          = init;
     GtkObject* adj = gtk_adjustment_new(init, min, max, step, 10 * step, 0);
 
@@ -1196,6 +1289,10 @@ void GTKUI::addNumEntry(const char* label, FAUSTFLOAT* zone, FAUSTFLOAT init, FA
     if (MetaDataUI::isHidden(zone)) return;
     if (isKnob(zone)) {
         addKnob(label, zone, init, min, max, step);
+        return;
+    }
+    if (isMenu(zone)) {
+        addMenu(label, zone, init, min, max, fMenuDescription[zone].c_str());
         return;
     }
     *zone          = init;
