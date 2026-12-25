@@ -2210,9 +2210,19 @@ bool Klass::scalarizeSingleDelay(const std::string& vname)
             return false;  // a foreign post statement touches the vector
         }
     }
+    // (in the loop or the case of a clock region, the rotation is among the statements, at the end of
+    // the block)
+    auto rotInExec = fTopLoop->fExecCode.end();
     if (rotIt == fTopLoop->fPostCode.end()) {
-        return false;
+        rotInExec = std::find_if(fTopLoop->fExecCode.begin(), fTopLoop->fExecCode.end(),
+                                 [&](const Statement& st) { return st.code() == rotLine; });
+        if (rotInExec == fTopLoop->fExecCode.end()) {
+            return false;
+        }
     }
+    // in the block of a region, the whole life of the vector is under the condition of its rotation
+    const std::string block =
+        (rotIt != fTopLoop->fPostCode.end()) ? rotIt->condition() : rotInExec->condition();
     for (auto& st : fTopLoop->fPreCode) {
         int n0 = 0, n1 = 0;
         if (!scanDelayRefs(st.code(), vname, n0, n1) || n0 || n1) {
@@ -2221,19 +2231,23 @@ bool Klass::scalarizeSingleDelay(const std::string& vname)
     }
     // the loop order : every [1] read at or before the write, [0] only after
     int idx = 0, writeIdx = -1, lastR1 = -1, firstR0 = -1;
-    for (auto& st : fTopLoop->fExecCode) {
-        int n0 = 0, n1 = 0;
+    for (auto it = fTopLoop->fExecCode.begin(); it != fTopLoop->fExecCode.end(); ++it) {
+        if (it == rotInExec) {
+            continue;
+        }
+        const Statement& st = *it;
+        int              n0 = 0, n1 = 0;
         if (!scanDelayRefs(st.code(), vname, n0, n1)) {
             return false;
         }
         bool isWrite = st.code().compare(0, writePre.size(), writePre) == 0;
         if (isWrite) {
-            if (writeIdx >= 0 || !st.condition().empty()) {
-                return false;  // two writes, or a conditional one
+            if (writeIdx >= 0 || st.condition() != block) {
+                return false;  // two writes, or one under another condition
             }
             writeIdx = idx;
-        } else if ((n0 || n1) && !st.condition().empty()) {
-            return false;  // conditional reader : stay conservative
+        } else if ((n0 || n1) && st.condition() != block) {
+            return false;  // a reader under another condition : stay conservative
         }
         if (n1 && !isWrite) {
             lastR1 = idx;
@@ -2251,7 +2265,11 @@ bool Klass::scalarizeSingleDelay(const std::string& vname)
     replaceAll(*zone2It, declTail, vname + ";");
     *zone3It = vname + " = " + vname + "State;";
     *z3pIt   = vname + "State = " + vname + ";";
-    fTopLoop->fPostCode.erase(rotIt);
+    if (rotIt != fTopLoop->fPostCode.end()) {
+        fTopLoop->fPostCode.erase(rotIt);
+    } else {
+        fTopLoop->fExecCode.erase(rotInExec);
+    }
     std::list<Statement> newExec;
     for (auto& st : fTopLoop->fExecCode) {
         std::string c = st.code();
