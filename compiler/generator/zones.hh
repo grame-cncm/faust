@@ -161,7 +161,11 @@ class Zones {
     void enterCopy(Tree key);
 
     /// The signals and the exit keys in the order of their execution : each zone in one
-    /// piece, at the place of its node in the zone that contains it
+    /// piece, at the place of its node in the zone that contains it. The values computed before
+    /// the loop, the constants and the controls, are left out : they are compiled where they are
+    /// first read. Compiled first, they would leave the states of the regions side by side in the
+    /// object, and the C++ compilers pack neighbouring states in vectors, at the expense of the
+    /// recurrences that compute them (four filters of order 4 : x1.4).
     std::vector<Tree> order();
 
     /// The entry key of the entry of an interleaved circuit, Unbraid(c, phase, x, j, k) : the

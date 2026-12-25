@@ -992,7 +992,7 @@ vector<Tree> Zones::order()
         for (Tree e : s.elements()) {
             if (isZone(e)) {
                 emit(e);
-            } else {
+            } else if (e->getType() == nullptr || getCertifiedSigType(e)->variability() == kSamp) {
                 result.push_back(e);
             }
         }
