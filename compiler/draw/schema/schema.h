@@ -182,6 +182,11 @@ schema* makeCellsSchema(unsigned int signals, unsigned int k, bool split);
 schema* makeWideFrameSchema(unsigned int n, unsigned int m, unsigned int k,
                             const std::string& name, const std::string& color,
                             const std::string& link);
+schema* makeSpectrumSchema(unsigned int n, unsigned int m, unsigned int size, unsigned int overlap,
+                           const std::string& name, const std::string& color,
+                           const std::string& link);
+schema* makeResponseSchema(unsigned int signals, const std::string& text,
+                           const std::string& color);
 schema* makeChoiceSchema(const std::vector<schema*>& circuits);
 schema* makeClockRegionSchema(schema* s, const std::string& name, const std::string& rate,
                               const std::vector<muxSchema*>& targets = std::vector<muxSchema*>());

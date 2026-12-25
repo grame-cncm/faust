@@ -28,9 +28,10 @@
 #include "schema.h"
 
 /**
- * The frame of a clock region : ondemand, upsampling, downsampling, interleaved or oneof. With a
+ * The frame of a clock region : ondemand, upsampling, downsampling, interleaved, oneof or
+ * spectral. With a
  * rate label, it has one input more than the schema it encloses, the rate of the derived
- * clock or the selector of a circuit, drawn first ; with an empty one (interleaved), it has the
+ * clock or the selector of a circuit, drawn first ; with an empty one (interleaved, spectral), it has the
  * inputs of that schema. The targets are the multiplexers of that schema that the rate input
  * commands, from its inputs to its outputs : a dashed line goes from the label to each of them.
  * The constructor is private : use makeClockRegionSchema.

@@ -19,7 +19,7 @@ FAUST=<binary>` runs those that need only faust and a C/C++ compiler
 `family-writable`, `filter-gain`, `hoist-negation`, `llvm-foreign-functions`,
 `mapp-remainders`, `multiplicative-algebra`, `phase-decisions`,
 `infinite-coefficients`, `integer-pow`, `defined-integer-operations`, `power-nature`,
-`region-diagrams`, `svg-inner-process`, `svg-root-name`, `trig-special-angles`) ;
+`region-diagrams`, `spectral-diagrams`, `svg-inner-process`, `svg-root-name`, `trig-special-angles`) ;
 `make check-scripts-all` runs every one, the others needing Java, Julia,
 Cargo, Node, the Xilinx `ap_fixed.h` header or the static libfaust of the build
 (`SCRIPT_ARGS` passes their paths). One verdict per script ; the target fails when one script fails.
@@ -800,6 +800,18 @@ a region, which used to crash `-sst`.
 
 ```sh
 python3 tests/compile-tests/region-diagrams.py --faust build/bin/faust
+```
+
+### The diagrams of spectral and convolve
+
+`spectral-diagrams.py` draws three programs with `spectral` and one with
+`convolve`, with `-ps`, `-sst 4` and `-svg`, and reads the svg files : an FFT
+per input, an IFFT per output, the bundles of N + 2 wires, the bundle of the R
+overlapping frames (none when R = 1), the link to the file of the circuit ;
+the block of `convolve`, without the metadata of its label.
+
+```sh
+python3 tests/compile-tests/spectral-diagrams.py --faust build/bin/faust
 ```
 
 ### The diagram of a program that calls an inner process

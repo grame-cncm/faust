@@ -664,10 +664,9 @@ static schema* generateInsideSchema(Tree t, const StepContext* ctx)
     } else if (isBoxSoundfile(t)) {
         return stepped(generateSoundfileSchema(t), t, ctx, kStepBlock, userInterfaceDescription(t));
     } else if (Tree cl, cn, cm; isBoxConvolve(t, cl, cn, cm)) {
-        // the schema and its description in separate statements, left to right
         const int n    = tree2int(cn);
-        schema*   blk  = makeBlockSchema(n, n, userInterfaceDescription(t), uicolor, "");
         string    desc = userInterfaceDescription(t);
+        schema*   blk  = makeResponseSchema(n, desc, uicolor);
         return stepped(blk, t, ctx, kStepBlock, desc);
     }
 
@@ -851,30 +850,16 @@ static schema* generateInsideSchema(Tree t, const StepContext* ctx)
         }
 
     } else if (Tree d, e; isBoxSpectral(t, a, b, d, e)) {
-        // each input feeds the N + 2 wires of its bins, each output reads the N + 2 wires of its
-        // bins
-        int n;
-        if (isBoxInt(a, &n)) {
-            schema*     body = generateDiagramSchema(e);
-            const int   w    = n + 2;
-            const int   k    = body->inputs() / w;
-            const int   l    = body->outputs() / w;
-            vector<int> in, out;
-            for (int ch = 0; ch < k; ch++) {
-                for (int j = 0; j < w; j++) {
-                    in.push_back(ch + 1);
-                    in.push_back(ch * w + j + 1);
-                }
-            }
-            for (int ch = 0; ch < l; ch++) {
-                for (int j = 0; j < w; j++) {
-                    out.push_back(ch * w + j + 1);
-                    out.push_back(ch + 1);
-                }
-            }
+        int n, r, h;
+        if (isBoxInt(a, &n) && isBoxInt(b, &r) && isBoxInt(d, &h)) {
+            int ins, outs;
+            getBoxType(e, &ins, &outs);
+            const int    w     = n + 2;
+            const string title = "spectral(" + to_string(n) + ", " + to_string(r) + ", " + to_string(h) + ")";
+            string       name  = "P";
+            const string link  = scheduleBody(e, name);
             return makeClockRegionSchema(
-                makeSeqSchema(makeRouteSchema(k, k * w, in), makeSeqSchema(body, makeRouteSchema(l * w, l, out))),
-                "spectral", "");
+                makeSpectrumSchema(ins / w, outs / w, w, r, name, linkcolor, link), title, "");
         } else {
             stringstream error;
             error << "ERROR : file " << __FILE__ << ':' << __LINE__ << ", invalid spectral expression : " << boxpp(t)
