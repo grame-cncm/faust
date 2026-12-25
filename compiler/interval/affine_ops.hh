@@ -1266,6 +1266,21 @@ class AffineOps : public Base {
                        .withInvalid(y.mayBeInvalid));
     }
 
+    // An output of a selection of circuits : the hulls of the results over the horizon, for the
+    // same reason as Up, those that the selector may choose.
+    AffItv OneOf(const AffItv& sel, const std::vector<Clock<AffItv>>& clks, const std::vector<AffItv>& ys) const override
+    {
+        bool moving = sel.moving();
+        for (const AffItv& y : ys) moving = moving || y.moving();
+        return ftz(collapse(moving, [&](auto hull) {
+            std::vector<Clock<interval>> cs;
+            std::vector<interval>        hs;
+            for (const auto& c : clks) cs.push_back(hullOf(c, hull));
+            for (const AffItv& y : ys) hs.push_back(hull(y));
+            return fItv.OneOf(hull(sel), cs, hs);
+        }));
+    }
+
     AffItv Gen(const AffItv& x) const override
     {
         return ftz(numericGen(x).withInvalid(x.mayBeInvalid));

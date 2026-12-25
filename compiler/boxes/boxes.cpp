@@ -188,6 +188,16 @@ bool isBoxInterleaved(Tree t, Tree& n, Tree& m, Tree& body)
     return isTree(t, gGlobal->BOXINTERLEAVED, n, m, body);
 }
 
+Tree boxOneOf(Tree p, Tree q, Tree body)
+{
+    return tree(gGlobal->BOXONEOF, p, q, body);
+}
+
+bool isBoxOneOf(Tree t, Tree& p, Tree& q, Tree& body)
+{
+    return isTree(t, gGlobal->BOXONEOF, p, q, body);
+}
+
 /*****************************************************************************
                                 Wire and Cut
 *****************************************************************************/
@@ -1118,6 +1128,11 @@ static Tree preparePattern(Tree box)
         Tree p2 = preparePattern(t2);
         Tree p3 = preparePattern(t3);
         return boxInterleaved(p1, p2, p3);
+    } else if (isBoxOneOf(box, t1, t2, t3)) {
+        Tree p1 = preparePattern(t1);
+        Tree p2 = preparePattern(t2);
+        Tree p3 = preparePattern(t3);
+        return boxOneOf(p1, p2, p3);
     }
 
     // Iterative block diagram construction

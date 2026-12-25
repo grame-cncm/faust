@@ -156,6 +156,9 @@ class interval_algebra : public FaustAlgebra<interval> {
     // Up(clk, y) : the values of y, and the 0 that the exit is worth as long as its clock
     // has not started
     interval Up(const Clock<interval>& clk, const interval& y) const override;
+    // OneOf(sel, clks, ys) : the values of the circuits that sel may choose
+    interval OneOf(const interval& sel, const std::vector<Clock<interval>>& clks,
+                   const std::vector<interval>& ys) const override;
     // Public API: Attach encloses valid numeric results and conservatively retains
     // input invalidity and any possible operation-domain violation.
     interval Attach(const interval& x, const interval& y) const override;

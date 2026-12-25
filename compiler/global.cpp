@@ -344,6 +344,7 @@ global::global()
     BOXUPSAMPLING    = symbol("BoxUpsampling");
     BOXDOWNSAMPLING  = symbol("BoxDownsampling");
     BOXINTERLEAVED   = symbol("BoxInterleaved");
+    BOXONEOF         = symbol("BoxOneOf");
     BOXWIRE          = symbol("BoxWire");
     BOXSLOT          = symbol("BoxSlot");
     BOXSYMBOLIC      = symbol("BoxSymbolic");

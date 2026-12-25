@@ -127,6 +127,20 @@ Tree boxInterleaved(Tree n, Tree m, Tree body);
 bool isBoxInterleaved(Tree t, Tree& n, Tree& m, Tree& body);
 
 /*****************************************************************************
+                                Selection of a circuit
+    oneof(P, Q, C)
+    C is the parallel composition of n circuits of P inputs and Q outputs : it
+    has n.P inputs and n.Q outputs, n >= 1, and its outputs number i depend on
+    its inputs number i only (boxslices.hh). The result has 1+P inputs and Q
+    outputs : at each instant its first input, an integer saturated in
+    [0, n-1], chooses the one circuit that is executed, on the P other inputs.
+    n is deduced from the arities of C.
+*****************************************************************************/
+
+Tree boxOneOf(Tree p, Tree q, Tree body);
+bool isBoxOneOf(Tree t, Tree& p, Tree& q, Tree& body);
+
+/*****************************************************************************
                                 Wire and Cut
 *****************************************************************************/
 

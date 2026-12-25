@@ -214,8 +214,8 @@ static int computeBoxComplexity(Tree box)
         return 1 + BC(t1);
     }
 
-    // an interleaved circuit : its frame and its body
-    else if (isBoxInterleaved(box, t1, t2, t3)) {
+    // an interleaved circuit, a selection of circuits : its frame and its body
+    else if (isBoxInterleaved(box, t1, t2, t3) || isBoxOneOf(box, t1, t2, t3)) {
         return 1 + BC(t3);
     }
 

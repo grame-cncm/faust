@@ -526,6 +526,22 @@ class SignalPromotionAlgebra : public TransformAlgebra {
         return o(fBuild.Prefix(outOf(clk), fx, fy));
     }
 
+    XSig OneOf(const XSig& sel, const std::vector<Clock<XSig>>& clks, const std::vector<XSig>& ys) const override
+    {
+        // the results of the circuits have one nature, that of the output
+        bool real = false;
+        for (const XSig& y : ys) {
+            real = real || typeOf(y)->nature() == kReal;
+        }
+        std::vector<Clock<Tree>> cs;
+        std::vector<Tree>        outs;
+        for (size_t i = 0; i < ys.size(); i++) {
+            cs.push_back(outOf(clks[i]));
+            outs.push_back(real ? smartFloatCast(typeOf(ys[i]), ys[i].out) : ys[i].out);
+        }
+        return o(fBuild.OneOf(sel.out, cs, outs));
+    }
+
     XSig Select2(const XSig& sel, const XSig& x, const XSig& y) const override
     {
         Type ts = typeOf(sel);

@@ -228,6 +228,7 @@ NSID     {ID}("::"{ID})*
 "upsampling"   return UPSAMPLING;
 "downsampling" return DOWNSAMPLING;
 "interleaved"  return INTERLEAVED;
+"oneof"        return ONEOF;
 "enable"      return ENABLE;
 "control"     return CONTROL;
 

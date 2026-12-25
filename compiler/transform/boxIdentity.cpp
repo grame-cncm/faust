@@ -111,6 +111,11 @@ Tree BoxIdentity::transformation(Tree box)
         Tree b = self(y);
         Tree c = self(z);
         return boxInterleaved(a, b, c);
+    } else if (isBoxOneOf(box, x, y, z)) {
+        Tree a = self(x);
+        Tree b = self(y);
+        Tree c = self(z);
+        return boxOneOf(a, b, c);
     }
 
     // PRIMITIVE OPERATIONS

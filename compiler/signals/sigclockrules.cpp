@@ -187,6 +187,21 @@ class ClockRules {
             visible(clkParent(clk), phase, sig);
             return clkParent(clk);
         }
+        if (isSigOneOf(sig)) {  // (up), for each circuit ; the selector is read by the parent
+            Tree sel;
+            tvec clks, ys;
+            isSigOneOf(sig, sel, clks, ys);
+            Tree p = clkParent(clks[0]);
+            for (size_t k = 0; k < ys.size(); k++) {
+                wellFormed(clks[k], sig);
+                if (clkParent(clks[k]) != p) {
+                    fail("the circuits of a selection are on clocks of different parents", sig);
+                }
+                visible(clks[k], ys[k], sig);
+            }
+            visible(p, sel, sig);
+            return p;
+        }
         if (isSigUp(sig, clk, y)) {  // (up)
             wellFormed(clk, sig);
             visible(clk, y, sig);

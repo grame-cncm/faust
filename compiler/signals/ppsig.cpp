@@ -322,6 +322,28 @@ ostream& ppsig::print(ostream& fout) const
         fout << ")";
     }
 
+    else if (isSigOneOf(fSig)) {
+        Tree sel;
+        tvec clks, ys;
+        isSigOneOf(fSig, sel, clks, ys);
+        auto text = [&](Tree t) {
+            stringstream ss;
+            ss << ppsig(t, fEnv, 0, fMaxSize, fNames);
+            return ss.str();
+        };
+        // the clocks differ by their cadence, sel == i : their parent and their occurrence are
+        // printed once
+        const int o = clkOccurrence(clks[0]);
+        fout << "OneOf(" << clockText(clkParent(clks[0]), text) << ".(" << text(sel) << ")"
+             << (o != 0 ? "#" + std::to_string(o) : "") << ";";
+        char sep = ' ';
+        for (Tree y : ys) {
+            fout << sep << text(y);
+            sep = ',';
+        }
+        fout << ")";
+    }
+
     else if (Tree clk; isSigUp(fSig, clk, x) ||
                        ((clk = sigClock(fSig)) != nullptr && clk != clkSamples() &&
                         (isSigDelay1(fSig, x) || isSigDelay(fSig, x, y) || isSigPrefix(fSig, x, y)))) {

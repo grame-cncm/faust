@@ -238,6 +238,42 @@ SIGS_API bool isSigBraid(Tree s, Tree& clk, Tree& phase, tvec& ys)
     return true;
 }
 
+SIGS_API Tree sigOneOf(Tree sel, const tvec& clks, const tvec& ys)
+{
+    if (clks.size() < 2 || clks.size() != ys.size()) {
+        tlib::error("ERROR : a selection of circuits has less than two circuits, or a circuit without a clock\n");
+    }
+    std::vector<Clock<Tree>> cs;
+    cs.reserve(clks.size());
+    for (Tree clk : clks) {
+        if (isClkRoot(clk)) {
+            tlib::error("ERROR : a circuit of a selection carries the root clock\n");
+        }
+        cs.push_back(clkOf(clk));
+    }
+    return A().OneOf(sel, cs, ys);
+}
+
+SIGS_API bool isSigOneOf(Tree s)
+{
+    return s->node() == Node(sigs::g.SIGONEOF);
+}
+
+SIGS_API bool isSigOneOf(Tree s, Tree& sel, tvec& clks, tvec& ys)
+{
+    if (!isSigOneOf(s)) {
+        return false;
+    }
+    sel = s->branch(0);
+    clks.clear();
+    ys.clear();
+    for (int k = 1; k < s->arity(); k += 2) {
+        clks.push_back(s->branch(k));
+        ys.push_back(s->branch(k + 1));
+    }
+    return true;
+}
+
 SIGS_API bool isSigUp(Tree s)
 {
     Tree clk, y;

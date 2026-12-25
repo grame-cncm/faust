@@ -34,6 +34,7 @@
 
 #include "boxIdentity.hh"
 #include "boxModulationImplanter.hh"
+#include "boxslices.hh"
 #include "compatibility.hh"
 #include "environment.hh"
 #include "errormsg.hh"
@@ -711,6 +712,37 @@ static Tree realeval(Tree exp, Tree visited, Tree localValEnv)
         Tree bn = boxInt(n);
         Tree bm = boxInt(m);
         return boxInterleaved(bn, bm, c);
+
+    } else if (isBoxOneOf(exp, ins, outs, body)) {
+        // P and Q are constants ; the number n of circuits is deduced from the arities of the body
+        int  p = eval2int(ins, visited, localValEnv);
+        int  q = eval2int(outs, visited, localValEnv);
+        Tree c = a2sb(eval(body, visited, localValEnv));
+        int  i, o;
+        getBoxType(c, &i, &o);
+        const int n = (p > 0) ? i / p : (q > 0) ? o / q : 0;
+        if (p < 0 || q < 0 || n < 1 || i != n * p || o != n * q) {
+            stringstream error;
+            error << "oneof(" << p << "," << q << ",C) : C has " << i << " inputs and " << o
+                  << " outputs, it must be the parallel composition of n circuits of " << p << " inputs and " << q
+                  << " outputs, with n*" << p << " inputs and n*" << q << " outputs for a same n >= 1, in";
+            evalerror(FAUSTfilename, FAUSTlineno, error.str().c_str(), exp);
+        }
+        if (int out, in; !areBoxSlicesIndependent(c, p, q, out, in)) {
+            stringstream error;
+            error << "oneof(" << p << "," << q << ",C) : the circuits of C are not independent, the output "
+                  << out % q << " of the circuit " << out / q << " depends on the input " << in % p << " of the circuit "
+                  << in / p << ", in";
+            evalerror(FAUSTfilename, FAUSTlineno, error.str().c_str(), exp);
+        }
+        if (n == 1) {
+            // one circuit : it is always chosen, and the selector is not read
+            Tree cut = boxCut();
+            return boxPar(cut, c);
+        }
+        Tree bp = boxInt(p);
+        Tree bq = boxInt(q);
+        return boxOneOf(bp, bq, c);
 
     } else if (isBoxRoute(exp, ins, outs, routes)) {
         // Evaluate the route description
@@ -1983,6 +2015,8 @@ static Tree insideBoxSimplification(Tree box)
         return boxDownsampling(boxSimplification(t1));
     } else if (isBoxInterleaved(box, ins, outs, t1)) {
         return boxInterleaved(ins, outs, boxSimplification(t1));
+    } else if (isBoxOneOf(box, ins, outs, t1)) {
+        return boxOneOf(ins, outs, boxSimplification(t1));
     }
 
     cerr << "ASSERT : in file " << __FILE__ << ':' << __LINE__

@@ -167,6 +167,20 @@ class FaustCoreAlgebra
         }
         return r;
     }
+    // An output of a selection of circuits : the clocks clks have one parent, their cadences are
+    // sel == i, exactly one is 1 at each instant of the parent, and the signal is worth the
+    // result ys[sel]. Its meaning is the one of its definition : one of the exits, chosen by
+    // the selector. An interval algebra overrides it, the 0 of an exit before the first instant
+    // of its clock is never read here, and an algebra that builds terms does too.
+    virtual T OneOf(const T& sel, const std::vector<Clock<T>>& clks, const std::vector<T>& ys) const
+    {
+        T r = Up(clks.back(), ys.back());
+        for (size_t i = ys.size() - 1; i-- > 0;) {
+            const T u = Up(clks[i], ys[i]);
+            r         = Select2(sel, r, u);
+        }
+        return r;
+    }
     virtual T SoundFile(const T& label) const = 0;
     virtual T SoundFileRate(const T& sf, const T& x) const = 0;
     virtual T SoundFileLength(const T& sf, const T& x) const = 0;

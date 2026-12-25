@@ -93,6 +93,8 @@ enum class SignalOpcode : std::uint8_t {
     Braid,
     // the entry of an interleaved circuit, a sample of the frame of an input
     Unbraid,
+    // the output of a selection of circuits, the result of the one that is chosen
+    OneOf,
     Count
 };
 

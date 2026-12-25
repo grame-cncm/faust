@@ -1215,21 +1215,46 @@ static Tree clockFault(Tree L)
  */
 static void checkCadences(Tree L)
 {
-    std::unordered_set<Tree> seen;
-    std::vector<Tree>        work{L};
-    while (!work.empty()) {
-        Tree t = work.back();
-        work.pop_back();
-        if (!seen.insert(t).second) {
-            continue;
+    // (the cadences of a selection of circuits, sel == i, are 0 or 1 by construction)
+    std::unordered_set<Tree> chosen;
+    const auto               visit = [L](const std::function<void(Tree)>& check) {
+        std::unordered_set<Tree> seen;
+        std::vector<Tree>        work{L};
+        while (!work.empty()) {
+            Tree t = work.back();
+            work.pop_back();
+            if (!seen.insert(t).second) {
+                continue;
+            }
+            check(t);
+            Tree var, body;
+            if (isRec(t, var, body)) {
+                if (body != nullptr) {
+                    work.push_back(body);
+                }
+                continue;
+            }
+            for (Tree b : t->branches()) {
+                work.push_back(b);
+            }
         }
-        Tree p, r, var, body;
+    };
+    visit([&](Tree t) {
+        Tree sel;
+        tvec clks, ys;
+        if (isSigOneOf(t, sel, clks, ys)) {
+            chosen.insert(clks.begin(), clks.end());
+        }
+    });
+    visit([&](Tree t) {
+        Tree p, r;
         // (a clock derived from the root clock is a base frame, the clock of the samples :
         // its cadence, the size of a block, is not the cadence of a region)
         // (a constant cadence is the cadence of a subdivision, an upsampling, or of a region
         // that never runs)
         int subdivision;
-        if (isClkDerive(t, p, r) && !isClkRoot(p) && !(isSigInt(r, &subdivision) && subdivision >= 0)) {
+        if (isClkDerive(t, p, r) && !isClkRoot(p) && chosen.count(t) == 0 &&
+            !(isSigInt(r, &subdivision) && subdivision >= 0)) {
             Tree demand = r;
             if (Tree h; isSigIntCast(r, h)) {
                 demand = h;
@@ -1256,16 +1281,7 @@ static void checkCadences(Tree L)
                 throw faustexception(error.str());
             }
         }
-        if (isRec(t, var, body)) {
-            if (body != nullptr) {
-                work.push_back(body);
-            }
-            continue;
-        }
-        for (Tree b : t->branches()) {
-            work.push_back(b);
-        }
-    }
+    });
 }
 
 static void generateCode(Tree signals, int numInputs, int numOutputs, bool generate)
@@ -1285,7 +1301,7 @@ static void generateCode(Tree signals, int numInputs, int numOutputs, bool gener
         typeAnnotation(L1, true);
         checkCadences(L1);
         if (gGlobal->gOutputLang != "ocpp") {
-            throw faustexception("ERROR : a clock region (ondemand, upsampling, downsampling, interleaved) is not "
+            throw faustexception("ERROR : a clock region (ondemand, upsampling, downsampling, interleaved, oneof) is not "
                                  "compiled yet by this backend : its signals are propagated, in normal form "
                                  "and typed, but only the scalar code of -lang ocpp knows the clock regions\n");
         }

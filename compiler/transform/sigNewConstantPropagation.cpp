@@ -87,7 +87,42 @@ class ConstantPropagationAlgebra final : public TransformAlgebra {
         return o(numericFrame(r.out));
     }
 
+    // The selector of a selection of n circuits, min(n-1, max(0, x)), is x when x is proved in
+    // [0, n-1]. The clocks of the circuits keep the cadences written with the saturated one.
+    XSig OneOf(const XSig& sel, const std::vector<Clock<XSig>>& clks, const std::vector<XSig>& ys) const override
+    {
+        const int last = int(ys.size()) - 1;
+        Tree      x    = unsaturated(sel.orig, last);
+        Tree      out  = unsaturated(sel.out, last);
+        if (x != sel.orig && out != sel.out && !gGlobal->gNoCert) {
+            const interval I = getCertifiedSigType(x)->getInterval();
+            if (I.isValid() && !I.moves() && I.lo() >= 0 && I.hi() <= last) {
+                return TransformAlgebra::OneOf(o(out), clks, ys);
+            }
+        }
+        return TransformAlgebra::OneOf(sel, clks, ys);
+    }
+
    private:
+    // x, for min(last, max(0, x)) or a part of it ; the signal itself otherwise
+    static Tree unsaturated(Tree sig, int last)
+    {
+        for (bool found = true; found;) {
+            found = false;
+            const void* p = sigXtendedData(sig);
+            if (p != nullptr && (p == gGlobal->gMinPrim || p == gGlobal->gMaxPrim)) {
+                for (int k = 0; k < 2 && !found; k++) {
+                    int bound;
+                    if (isSigInt(sig->branch(k), &bound) && bound == ((p == gGlobal->gMinPrim) ? last : 0)) {
+                        sig   = sig->branch(1 - k);
+                        found = true;
+                    }
+                }
+            }
+        }
+        return sig;
+    }
+
     // Memoized "this subtree contains an observable side effect" predicate.
     // The provisional-false insertion before descending cuts the cycles of
     // recursive trees (conservative fixpoint, standard for rec groups).

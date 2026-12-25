@@ -93,6 +93,18 @@ void SignalVisitor::visit(Tree sig)
             self(r);
         }
         return;
+    } else if (isSigOneOf(sig)) {
+        // a selection of circuits reads its selector, the cadences of its clocks, and the
+        // results of its circuits
+        Tree choice;
+        tvec clks, ys;
+        isSigOneOf(sig, choice, clks, ys);
+        self(choice);
+        for (size_t k = 0; k < ys.size(); k++) {
+            self(clkCadence(clks[k]));
+            self(ys[k]);
+        }
+        return;
     } else if (Tree clk; isSigUp(sig, clk, x)) {
         // the exit of a region reads the cadence of its clock, then its signal
         self(clkCadence(clk));

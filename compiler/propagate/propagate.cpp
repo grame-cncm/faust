@@ -19,6 +19,7 @@
  ************************************************************************
  ************************************************************************/
 
+#include "boxslices.hh"
 #include "propagate.hh"
 #include "Text.hh"
 #include "aterm.hh"
@@ -1021,6 +1022,67 @@ static siglist realPropagate(Tree clk, Tree slotenv, Tree path, Tree box, const 
             braided[b] = sigBraid(c, phase, results);
         }
         return braided;
+
+    } else if (isBoxOneOf(box, t1, t2, t3)) {
+        // The rule of the choice. In oneof(P, Q, C), C is the parallel composition of n circuits
+        // P -> Q. The first input, converted to an integer and saturated in [0, n-1], is the
+        // selector sel ; the circuit number i is propagated on the P other inputs under the
+        // current clock extended by the cadence sel == i, and the output q of the choice is
+        // OneOf(sel, clocks, results), the result q of the circuit that runs. The clocks of a
+        // choice have one occurrence. A constant selector makes no region : the circuit it
+        // names is propagated under the current clock, and the others are not.
+        int p, q, ins, outs;
+        const bool sizes = isBoxInt(t1, &p) && isBoxInt(t2, &q);
+        faustassert(sizes);
+        getBoxType(t3, &ins, &outs);
+        const int n = (p > 0) ? ins / p : outs / q;
+        faustassert(n >= 2 && ins == n * p && outs == n * q && (int)lsig.size() == p + 1);
+
+        const siglist     xs = listRange(lsig, 1, p + 1);
+        std::vector<Tree> slices;
+        const bool        sliced  = boxSlices(t3, p, q, slices);
+        auto              circuit = [&](Tree c, int i) -> siglist {
+            if (sliced) {
+                return propagate(c, slotenv, path, slices[i], xs);
+            }
+            // C is not written as a parallel composition of its circuits : it is propagated
+            // whole, each circuit receiving the same inputs, and the slice i is kept. The other
+            // circuits do not reach it (areBoxSlicesIndependent)
+            siglist all;
+            for (int k = 0; k < n; k++) {
+                all.insert(all.end(), xs.begin(), xs.end());
+            }
+            const siglist ys = propagate(c, slotenv, path, t3, all);
+            return listRange(ys, i * q, (i + 1) * q);
+        };
+
+        Tree sel = sigIntCast(lsig[0]);
+        if (int i; isSigInt(sel, &i)) {
+            return circuit(clk, std::min(std::max(i, 0), n - 1));
+        }
+        Tree zero = sigInt(0);
+        Tree last = sigInt(n - 1);
+        Tree low  = gGlobal->gMaxPrim->computeSigOutput({zero, sel});
+        sel       = gGlobal->gMinPrim->computeSigOutput({last, low});
+        const int            occurrence = newOccurrence();
+        tvec                 clks;
+        std::vector<siglist> results;
+        for (int i = 0; i < n; i++) {
+            Tree num = sigInt(i);
+            Tree r   = sigEQ(sel, num);
+            Tree c   = clkDerive(clk, r, occurrence);
+            clks.push_back(c);
+            results.push_back(circuit(c, i));
+        }
+        siglist chosen(q);
+        for (int k = 0; k < q; k++) {
+            tvec ys;
+            for (int i = 0; i < n; i++) {
+                ys.push_back(results[i][k]);
+            }
+            chosen[k] = sigOneOf(sel, clks, ys);
+        }
+        return chosen;
 
     } else if (isBoxRoute(box, t1, t2, t3)) {
         int         ins, outs;

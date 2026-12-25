@@ -25,6 +25,9 @@ brought back to the library when the calculus is settled.
 - `Up`, the exit of a clock region, and `Braid` and `Unbraid`, the exit and the entry of a
   interleaved circuit, are new operations : opcodes, symbols, constructors, dispatch, tree and
   transformation algebras, sub-signals, printing.
+- `OneOf`, an output of a selection of circuits, carries its selector and the clock of each
+  circuit : opcode, symbol, constructor, dispatch, tree and transformation algebras, sub-signals,
+  clock rule, printing.
 - `Mem`, `Delay`, `Prefix`, the kernels `Fir`, `Iir` and `Irm` (with its computation
   form), `Waveform` and the table that is written, `WRTbl`, carry their clock as their
   first branch (a read-only table has none) : the constructors (`signals.hh`,

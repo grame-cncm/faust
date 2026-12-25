@@ -109,6 +109,17 @@ SIGS_API bool isSigUnbraid(Tree s, Tree& clk, Tree& phase, Tree& x, int& j, int&
 SIGS_API bool isSigBraid(Tree s);
 SIGS_API bool isSigBraid(Tree s, Tree& clk, Tree& phase, tvec& ys);
 
+/// An output of a selection of n circuits, n >= 2 : OneOf(sel, clks, ys) is the signal of the
+/// parent p of the clocks clks that is worth, at each of its instants, ys[sel]. The selector sel
+/// is an integer signal of p in [0, n-1]. The circuit number i is computed on the clock clks[i],
+/// of cadence sel == i : one circuit runs at each instant of p, the others are frozen, and the
+/// value read has always just been computed. The clocks of a selection have one occurrence. The
+/// outputs of one selection have the same selector and the same clocks.
+/// A circuit that is proved never chosen, its cadence being the constant 0, has the result 0.
+SIGS_API Tree sigOneOf(Tree sel, const tvec& clks, const tvec& ys);
+SIGS_API bool isSigOneOf(Tree s);
+SIGS_API bool isSigOneOf(Tree s, Tree& sel, tvec& clks, tvec& ys);
+
 /// The delays of the box primitives ' @ and prefix : written on the clock of the samples,
 /// until the propagation gives them its current clock
 SIGS_API Tree primDelay1(Tree t);

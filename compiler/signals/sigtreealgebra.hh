@@ -182,6 +182,35 @@ class SIGS_API TreeAlgebra : public SignalDispatch<Tree> {
         br.insert(br.end(), ys.begin(), ys.end());
         return tree(sigs::g.SIGBRAID, br);
     }
+    /// The simplifications of a selection of circuits, decided on the cadences as they are
+    /// given. A circuit whose cadence is the constant 1 is always chosen : its signal is a
+    /// signal of the parent, as in Up. A circuit whose cadence is the constant 0 is never
+    /// chosen : its result is 0, and nothing of it is computed. When the circuits that may be
+    /// chosen, two or more, have one result, it is a signal of the parent.
+    Tree OneOf(const Tree& sel, const std::vector<Clock<Tree>>& clks, const std::vector<Tree>& ys) const override
+    {
+        std::vector<Tree> br{sel};
+        Tree              same = nullptr;
+        int               live = 0, value;
+        bool              one  = true;
+        for (size_t i = 0; i < ys.size(); i++) {
+            const bool constant = isInt(clks[i].cadence()->node(), &value);
+            if (constant && value == 1) {
+                return ys[i];
+            }
+            Tree y = ys[i];
+            if (constant && value == 0) {
+                y = tree(0);
+            } else {
+                one  = one && (same == nullptr || same == y);
+                same = y;
+                live++;
+            }
+            br.push_back(clkTree(clks[i]));
+            br.push_back(y);
+        }
+        return (one && live >= 2) ? same : tree(sigs::g.SIGONEOF, br);
+    }
     Tree DocConstantTbl(const Tree& n, const Tree& init) const override
     {
         return tree(sigs::g.SIGDOCONSTANTTBL, n, init);

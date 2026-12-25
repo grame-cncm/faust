@@ -789,6 +789,41 @@ static schema* generateInsideSchema(Tree t, const StepContext* ctx)
             throw faustexception(error.str());
         }
 
+    } else if (isBoxOneOf(t, a, b, c)) {
+        // each input feeds the n circuits, each output reads the n circuits, one at a time ; the
+        // first input is the selector
+        int p, q;
+        if (isBoxInt(a, &p) && isBoxInt(b, &q)) {
+            schema*     body = generateDiagramSchema(c);
+            const int   n    = (p > 0) ? body->inputs() / p : body->outputs() / q;
+            vector<int> in, out;
+            for (int e = 0; e < p; e++) {
+                for (int i = 0; i < n; i++) {
+                    in.push_back(e + 1);
+                    in.push_back(i * p + e + 1);
+                }
+            }
+            for (int e = 0; e < q; e++) {
+                for (int i = 0; i < n; i++) {
+                    out.push_back(i * q + e + 1);
+                    out.push_back(e + 1);
+                }
+            }
+            schema* inside = body;
+            if (q > 0) {
+                inside = makeSeqSchema(inside, makeRouteSchema(n * q, q, out));
+            }
+            if (p > 0) {
+                inside = makeSeqSchema(makeRouteSchema(p, n * p, in), inside);
+            }
+            return makeClockRegionSchema(inside, "oneof", "choice");
+        } else {
+            stringstream error;
+            error << "ERROR : file " << __FILE__ << ':' << __LINE__ << ", invalid oneof expression : " << boxpp(t)
+                  << endl;
+            throw faustexception(error.str());
+        }
+
     } else if (isBoxRoute(t, a, b, c)) {
         int         ins, outs;
         vector<int> route;

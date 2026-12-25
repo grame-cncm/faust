@@ -214,6 +214,16 @@ class SIGS_API TransformAlgebra : public SignalDispatch<XSig> {
         }
         return o(fBuild.Braid(outOf(clk), phase.out, outs));
     }
+    XSig OneOf(const XSig& sel, const std::vector<Clock<XSig>>& clks, const std::vector<XSig>& ys) const override
+    {
+        std::vector<Clock<Tree>> cs;
+        std::vector<Tree>        outs;
+        for (size_t i = 0; i < ys.size(); i++) {
+            cs.push_back(outOf(clks[i]));
+            outs.push_back(ys[i].out);
+        }
+        return o(fBuild.OneOf(sel.out, cs, outs));
+    }
     XSig DocConstantTbl(const XSig& n, const XSig& i) const override
     {
         return o(fBuild.DocConstantTbl(n.out, i.out));

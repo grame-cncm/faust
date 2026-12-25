@@ -46,6 +46,7 @@ int getSubSignals(Tree sig, tvec& vsigs, bool visitgen)
     Tree size, gen, wi, ws, tbl, ri, c, sel, x, y, z, u, v, var, le, label, ff, largs, type, name,
         file, sf;
     tvec subsBraid;
+    tvec clksOneOf, subsOneOf;
 
     if (sigXtendedData(sig)) {
         for (int i1 = 0; i1 < sig->arity(); i1++) {
@@ -158,6 +159,16 @@ int getSubSignals(Tree sig, tvec& vsigs, bool visitgen)
             vsigs.push_back(y);
         }
         return int(subsBraid.size()) + 2;
+    }
+
+    else if (Tree choice; isSigOneOf(sig, choice, clksOneOf, subsOneOf)) {
+        // a selection of circuits reads its selector, from which the cadences of its clocks are
+        // written, then the results of its circuits
+        vsigs.push_back(choice);
+        for (Tree y : subsOneOf) {
+            vsigs.push_back(y);
+        }
+        return int(subsOneOf.size()) + 1;
     }
 
     else if (Tree clk; isSigUp(sig, clk, x)) {

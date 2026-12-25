@@ -377,6 +377,15 @@ static bool inferBoxType(Tree box, int* inum, int* onum)
         // n inputs and m outputs : the arities of the body were checked when it was evaluated
         return isBoxInt(ins, inum) && isBoxInt(outs, onum);
 
+    } else if (isBoxOneOf(box, ins, outs, a)) {
+        // the selector, then the P inputs, and Q outputs : the arities of the body were checked
+        // when it was evaluated
+        if (!isBoxInt(ins, inum) || !isBoxInt(outs, onum)) {
+            return false;
+        }
+        *inum += 1;
+        return true;
+
     } else if (isBoxClockRegion(box, a)) {
         // the rate of the derived clock, then the inputs of the body
         int u, v;

@@ -116,6 +116,17 @@ Tree SignalIdentity::transformation(Tree sig)
             ys[k] = self(ys[k]);
         }
         return sigBraid(clk2, phase2, ys);
+    } else if (isSigOneOf(sig)) {
+        // a selection of circuits : its selector, then the clock and the result of each circuit
+        Tree choice;
+        tvec clks, ys;
+        isSigOneOf(sig, choice, clks, ys);
+        Tree choice2 = self(choice);
+        for (size_t k = 0; k < ys.size(); k++) {
+            clks[k] = selfClock(clks[k]);
+            ys[k]   = self(ys[k]);
+        }
+        return sigOneOf(choice2, clks, ys);
     } else if (Tree clk; isSigUp(sig, clk, x)) {
         // the exit of a region : its clock, with its cadence, then its signal
         Tree clk2 = selfClock(clk);

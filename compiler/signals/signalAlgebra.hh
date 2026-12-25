@@ -460,6 +460,16 @@ V SignalDispatch<V>::combine(Tree sig, const std::vector<V>& c,
                 return this->Braid(clockOf(sig->branch(0), ev), c[1], ys);
             }
 
+            case sigs::SignalOpcode::OneOf: {  // the selector, then the clock and the result of each circuit
+                std::vector<Clock<V>> clks;
+                std::vector<V>        ys;
+                for (int k = 1; k < sig->arity(); k += 2) {
+                    clks.push_back(clockOf(sig->branch(k), ev));
+                    ys.push_back(c[k + 1]);
+                }
+                return this->OneOf(c[0], clks, ys);
+            }
+
             case sigs::SignalOpcode::Count: break;  // not a constructor
         }
         return unreachable("combine (signal opcode out of range)");

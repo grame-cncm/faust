@@ -402,6 +402,26 @@ interval interval_algebra::Bpf(const interval& x, const std::vector<interval>& t
     return acc.withInvalid(invalid);
 }
 
+// OneOf : the results of the circuits that sel may choose. The value read has always just been
+// computed : the 0 that an exit is worth before the first instant of its clock is not among them.
+interval interval_algebra::OneOf(const interval& sel, const std::vector<Clock<interval>>& clks,
+                                 const std::vector<interval>& ys) const
+{
+    if (movesAny(sel, ys)) return withMotionFrom(OneOf(still(sel), clks, still(ys)), OneOf(forAllTime(sel), clks, forAllTime(ys)));
+    if (sel.isEmpty()) return empty().withInvalid(sel.mayBeInvalid());
+    const bool any     = sel.mayBeInvalid();  // an invalid selector may choose any circuit
+    interval   acc     = empty();
+    bool       invalid = any;
+    for (size_t i = 0; i < ys.size(); i++) {
+        if (!any && (double(i) < sel.lo() || double(i) > sel.hi())) continue;
+        invalid = invalid || ys[i].mayBeInvalid();
+        if (ys[i].isEmpty()) continue;
+        acc = acc.isEmpty() ? ys[i] : interval(std::min(acc.lo(), ys[i].lo()), std::max(acc.hi(), ys[i].hi()),
+                                               std::min(acc.lsb(), ys[i].lsb()));
+    }
+    return acc.withInvalid(invalid);
+}
+
 // Iir : the certified gain of a stable filter with constant coefficients, the program's
 // rounding included ; anything, NaN included, otherwise
 interval interval_algebra::Iir(const Clock<interval>& clk, const interval& x, const std::vector<interval>& coefs) const
