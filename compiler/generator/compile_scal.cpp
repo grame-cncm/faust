@@ -10572,10 +10572,12 @@ string ScalarCompiler::generateDelayLine(DelayType dt, const string& ctype, cons
             return vname;
 
         case DelayType::kSingleDelay:
-            // candidate for the schedule-verified demotion to scalar, in the
-            // block of a region too (see the peephole at the end of
-            // compileMultiSignal)
-            fSingleDelayScalarCandidates.push_back(vname);
+            if (ccs.empty() || fZones) {
+                // candidate for the schedule-verified demotion to scalar, in
+                // the block of a clock region too (see the peephole at the
+                // end of compileMultiSignal)
+                fSingleDelayScalarCandidates.push_back(vname);
+            }
             fClass->addDeclCode(subst("$0 \t$1State; // Single Delay", ctype, vname));
             fClass->addClearCode(subst("$0State = 0;", vname));
             fClass->addZone2(subst("$0 \t$1[$2];", ctype, vname, T(mxd + 1)));
