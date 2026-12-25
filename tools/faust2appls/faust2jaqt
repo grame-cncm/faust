@@ -180,6 +180,13 @@ fi
 #
 for p in $FILES; do
 
+    # the effect is compiled by the backend of the instrument when it is ocpp, the only one that knows
+    # the clock regions, spectral and convolve
+    EFFECTLANG=""
+    if [[ "$OPTIONS " == *" -lang ocpp "* ]]; then
+        EFFECTLANG="-lang ocpp"
+    fi
+
     CUR=$(pwd)
     f=$(basename "$p")
     SRCDIR=$(dirname "$p")
@@ -200,11 +207,11 @@ for p in $FILES; do
             process = adaptor(library("$SRCDIR/$f").process, library("$SRCDIR/$f").effect) : library("$SRCDIR/$f").effect;
 EndOfCode
             faust -i -json -a $ARCHFILE $OPTIONS "$SRCDIR/$f" -o "$TMP/${f%.dsp}_tmp.cpp" || exit
-            faust -i -cn effect -a minimal-effect.cpp "$TMP/effect.dsp" -o "$TMP/effect.h" || exit
+            faust -i $EFFECTLANG -cn effect -a minimal-effect.cpp "$TMP/effect.dsp" -o "$TMP/effect.h" || exit
             rm "$TMP/effect.dsp"
         else
             faust -i -json -a $ARCHFILE $OPTIONS "$SRCDIR/$f" -o "$TMP/${f%.dsp}_tmp.cpp" || exit
-            faust -i -cn effect -a minimal-effect.cpp "$SRCDIR/$EFFECT" -o "$TMP/effect.h" || exit
+            faust -i $EFFECTLANG -cn effect -a minimal-effect.cpp "$SRCDIR/$EFFECT" -o "$TMP/effect.h" || exit
         fi
     else
         faust -i -json -a $ARCHFILE $OPTIONS "$SRCDIR/$f" -o "$TMP/${f%.dsp}_tmp.cpp" || exit

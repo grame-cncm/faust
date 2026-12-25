@@ -20,18 +20,20 @@ decr(x) = x < x';
 // The onsets of E(b,s) among the pulses c: the ramp b*step modulo s falls b times in s steps
 euclid(b, s, c) = c * ondemand((+(1) : %(s)) ~ _ : *(b) : %(s) : decr)(upfront(c));
 
-tempo = hslider("h:[0]Tempo/tempo[unit:bpm]", 110, 40, 240, 1);
+tempo = hslider("[0]tempo[unit:bpm]", 110, 40, 240, 1);
 clock = ba.pulse(int(60 * ma.SR / (4 * tempo))) > 0;  // the sixteenth notes
 
-voice(n, b0, s0, sound) = euclid(b, s, clock) : upfront : sound : *(level)
+voice(b0, s0, sound) = euclid(b, s) : upfront : sound : *(level)
 with {
-    b = nentry("h:[1]Voices/v:%n/[0]onsets", b0, 1, 16, 1) : int : min(s);
-    s = nentry("h:[1]Voices/v:%n/[1]steps", s0, 2, 16, 1) : int;
-    level = vslider("h:[1]Voices/v:%n/[2]level", 0.7, 0, 1, 0.01) : si.smoo;
+    b = nentry("[0]onsets", b0, 1, 16, 1) : int : min(s);
+    s = nentry("[1]steps", s0, 2, 16, 1) : int;
+    level = vslider("[2]level", 0.7, 0, 1, 0.01) : si.smoo;
 };
 
 kick(t) = os.osc(50 * (1 + 3 * en.ar(0.001, 0.05, t))) * en.ar(0.001, 0.3, t);
 drum    = pm.djembe(180, 0.4, 0.5, 1);
 hat(t)  = no.noise * en.ar(0.001, 0.06, t) : fi.highpass(2, 7000) : *(0.4);
 
-process = voice(0, 3, 8, kick), voice(1, 5, 8, drum), voice(2, 7, 16, hat) :> *(0.6) <: _, _;
+process = clock <: hgroup("[1]voices", vgroup("[0]kick", voice(3, 8, kick)),
+                                       vgroup("[1]djembe", voice(5, 8, drum)),
+                                       vgroup("[2]hat", voice(7, 16, hat))) :> *(0.6) <: _, _;
