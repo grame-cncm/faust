@@ -828,7 +828,7 @@ static siglist realPropagate(Tree clk, Tree slotenv, Tree path, Tree box, const 
         if (clk != clkSamples()) {
             throw faustexception("ERROR : convolve(\"" + std::string(tree2str(label)) +
                                  "\", ...) is used inside a clock region (ondemand, upsampling, "
-                                 "downsampling, interleaved, spectral) : it must be outside every region\n");
+                                 "downsampling, interleaved, oneof, spectral) : it must be outside every region\n");
         }
         Tree    where = normalizePath(cons(label, path));
         siglist out(n);

@@ -250,6 +250,12 @@ samples must match the model in each one, a program without control must give
 the same samples bit for bit in every partition, and a second pass after
 `instanceClear` must give the samples of the first one, bit for bit.
 
+`spectral-selection-check.py` checks `spectral` nested with `oneof`, the selection
+of circuits: a selection in the bins of `P`, with and without states, spectral
+processings among the circuits of a selection, a selection before and after
+one. Each program must give, bit for bit, the samples of the definition of
+`oneof`: one `ondemand` per circuit, and the selection of their outputs.
+
 `spectral-processes.py` writes well-known processes with the construction
 (a gate, a brickwall band, a denoiser by spectral subtraction, robotization, a
 compressor, a freeze, a blur, a cross synthesis), and the same processes in C++

@@ -10,7 +10,8 @@
 #   make check-loop         the loop over the bins of P against each bin written apart, and against
 #                           the whole loop at the instant of P, bit for bit
 #   make check-nesting      spectral in the other clock regions and the regions in P, against a model of
-#                           each nesting, under several partitions in blocks ; and a planted fault
+#                           each nesting, under several partitions in blocks ; and a planted fault ;
+#                           spectral and oneof against the definition of oneof
 #
 # FAUST names the compiler under test ; CXX the C++ compiler of the programs.
 
@@ -69,3 +70,4 @@ check-nesting:
 	$(PYTHON) spectral-nesting-check.py --faust $(FAUST) --cxx $(CXX) --options=
 	$(PYTHON) spectral-nesting-check.py --faust $(FAUST) --cxx $(CXX) --options="-double -cut"
 	$(PYTHON) spectral-nesting-check.py --faust $(FAUST) --cxx $(CXX) --options=-double --shapes 32/2/0 --plant sample | tail -2
+	$(PYTHON) spectral-selection-check.py --faust $(FAUST) --cxx $(CXX)

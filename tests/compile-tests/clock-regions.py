@@ -138,7 +138,7 @@ def main():
                    f"interleaved(1, 1, {four});")
         cwd = fresh("svg")
         run(faust, ["-svg"], program, cwd)
-        expected = {"ondemand", "upsampling", "downsampling", "run", "rate", "interleaved"}
+        expected = {"ondemand", "upsampling", "downsampling", "run", "\u00d7 rate", "\u00f7 rate", "interleaved(1, 1)"}
         found = labels(cwd)
         verdict("-svg", [f"labels missing from process.svg : {sorted(expected - found)}"]
                 if expected - found else [], f"the frames are labelled {sorted(expected)}")
@@ -156,7 +156,7 @@ def main():
         blind = []
         if plain.returncode != 0 or NOT_YET in plain.stderr or "is not compiled yet" in plain.stderr:
             blind.append("a program without a region is refused")
-        if labels(cwd) & {"ondemand", "upsampling", "downsampling", "run", "rate", "interleaved"}:
+        if labels(cwd) & {"ondemand", "upsampling", "downsampling", "run", "\u00d7 rate", "\u00f7 rate", "interleaved(1, 1)"}:
             blind.append("a drawing without a region shows the labels of one")
         verdict("self check", blind, "a program without a region compiles, and its drawing has no frame")
 

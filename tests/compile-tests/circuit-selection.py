@@ -269,7 +269,7 @@ def main():
         verdict("one circuit", [] if r.returncode == 0 else [r.stderr.strip()[:200]],
                 "oneof(P, Q, C) with one circuit is C, and compiles with every backend")
         r = compiled("process = oneof(1, 1, (sin, cos));", ["-lang", "cpp"])
-        verdict("the other backends", [] if "oneof) is not compiled yet by this backend" in r.stderr else [r.stderr.strip()[:200]],
+        verdict("the other backends", [] if "oneof, spectral) is not compiled yet by this backend" in r.stderr else [r.stderr.strip()[:200]],
                 "they refuse the program, and name oneof")
         r = compiled("oneof = 3;\nprocess = oneof;")
         verdict("reserved word", [] if "syntax error" in r.stderr else ["a definition of the word is accepted"],
