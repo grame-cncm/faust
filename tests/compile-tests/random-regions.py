@@ -35,6 +35,13 @@ KINDS = ["od", "us", "ds", "one", "il", "sp"]
 # refused : the terms of a sum that were on the clock of its region cancelled out, and a comparison
 # of values whose bounds move was not known to be 0 or 1
 FOUND = [(5342, True), (20107, False), (61343, True)]
+# written programs of three outputs, run with the first ones. The loop on the bins of a spectral kept the past of an
+# expression that reads the past of another : the second was shifted before the first was computed
+WRITTEN = [
+    "process = x2 : SP(8,1,0,par(ib,5,\\(a,b).(0, (0.5*a+0.25*a')'))) <: _, _, _;\n",
+    "process = x2 : SP(8,2,3,par(ib,5,\\(a,b).(sin(a+b')', cos((b-a@2)')@2))) <: _, _, _;\n",
+    "process = (h0, x2) : od(SP(8,2,0,par(ib,5,\\(a,b).((tb(a')*b)', (ma.tanh(a'+b)' : fi.pole(0.5))')))) <: _, _, _;\n",
+]
 PRE = r"""import("stdfaust.lib"); ramp=(+(1)~_)-1; x0=os.osc(441)*0.7+0.1; x1=os.osc(1234)*0.5; x2=((ramp*7919)%101)/101.0-0.5;
 h0=((ramp*7919%13)<5); h1=((ramp>=9)&((ramp*31%7)<4)); h2=((ramp%5)==0); c0=hslider("c0",0.3,0,1,0.01); c1=nentry("c1",0.6,0,1,0.01);
 od(C)=ondemand(C); us(n,C)=(n,si.bus(inputs(C))):upsampling(C); ds(n,C)=(n,si.bus(inputs(C))):downsampling(C);
@@ -182,7 +189,7 @@ def main():
     faust = args.faust.resolve()
     runs = [(seed, args.single) for seed in range(args.first, args.first + args.count)]
     if args.first == 0:
-        runs += FOUND
+        runs += FOUND + [(text, args.single) for text in WRITTEN]
 
     with tempfile.TemporaryDirectory(prefix="faust-random-regions-") as temp:
 
@@ -215,15 +222,19 @@ def main():
 
         def judge(job):
             seed, single = job
-            work = Path(temp) / f"{seed}{'s' if single else 'd'}"
+            if isinstance(seed, str):
+                used, text, seed = Counter(), seed, WRITTEN.index(seed) * 5
+                work = Path(temp) / f"written{seed}"
+            else:
+                p = Program(seed, args.kinds.split(","))
+                used, text = p.used, p.text()
+                work = Path(temp) / f"{seed}{'s' if single else 'd'}"
             work.mkdir()
-            p = Program(seed, args.kinds.split(","))
-            text = p.text()
             verdicts = []
             try:
                 u, e = run(work, "p", PRIM + text, single, sanitize=seed % 5 == 0)
                 if u is None:
-                    return p.used, [("primitives", e)], text
+                    return used, [("primitives", e)], text
                 v, e = run(work, "d", DEF + text, single)
                 verdicts.append(("definition", e, v, u))
                 s, e = shown(work, PRIM + text, single, 300)
@@ -232,27 +243,27 @@ def main():
                     w, e = run(work, "o" + o[1:], PRIM + text, single, [o])
                     verdicts.append((o, e, w, u))
             except subprocess.TimeoutExpired:
-                return p.used, [("timeout", "a command takes too long")], text
+                return used, [("timeout", "a command takes too long")], text
             results = []
             for name, error, w, reference in verdicts:
                 if not error:
                     at = gap(w, reference, 3e-4 if single else 1e-7)
                     error = "ok" if at is None else f"other values from the sample {at} on"
                 results.append((name, error))
-            return p.used, results, text
+            return used, results, text
 
-        used, counts, failures = Counter(), Counter(), 0
+        total, counts, failures = Counter(), Counter(), 0
         with ThreadPoolExecutor(args.jobs) as pool:
             for (seed, single), (kinds, results, text) in zip(runs, pool.map(judge, runs)):
-                used += kinds
+                total += kinds
                 bad = [(n, e) for n, e in results if e != "ok"]
                 for n, e in results:
                     counts[n, e if e == "ok" else "FAIL"] += 1
                 if bad:
                     failures += 1
-                    print(f"FAIL [{seed}{' single' if single else ''}]: " + " ; ".join(f"{n} : {e}" for n, e in bad) + "\n    " + text.strip())
+                    print(f"FAIL [{'written' if isinstance(seed, str) else seed}{' single' if single else ''}]: " + " ; ".join(f"{n} : {e}" for n, e in bad) + "\n    " + text.strip())
 
-    print(f"{len(runs)} programs, regions : " + ", ".join(f"{k} {n}" for k, n in sorted(used.items())))
+    print(f"{len(runs)} programs, regions : " + ", ".join(f"{k} {n}" for k, n in sorted(total.items())))
     print(", ".join(f"{n} {e} {c}" for (n, e), c in sorted(counts.items())))
     print("OK" if not failures else f"{failures} failure(s)")
     return 1 if failures else 0

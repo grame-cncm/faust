@@ -474,7 +474,14 @@ std::string ScalarCompiler::famHist(FamCtx& g, Tree x, int k)
     if (g.history) {
         // the loop of the bins of a spectral processing : the past of any node of the template,
         // its values of the last frames in arrays, shifted at the end of the iteration
-        const std::string v   = famExpr(g, x);
+        std::string v = famExpr(g, x);
+        if (v.find(subst("fFam$0S", T(g.id))) != std::string::npos) {
+            // the value reads the past of another node : it is computed before the arrays are
+            // shifted, one after the other
+            const std::string l = g.local();
+            g.body.push_back(subst("$0 $1 = $2;", g.lty(), l, v));
+            v = g.val[x] = l;
+        }
         const std::string key = g.stateKey(x, 0);
         g.stateValue[key]     = v;
         g.need[key]           = std::max(g.need[key], k);

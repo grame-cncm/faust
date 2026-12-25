@@ -796,7 +796,10 @@ delays : both must give the same values, but for the rounding. The code of
 `-vec` and `-cut` and the values shown by `-sst` are compared too, and one
 program out of five runs under the sanitizers. The default is 40 programs ;
 `--count`, `--first` and `--single` run others. It found the samples that
-`spectral(N, R, d, P)` added too early for some odd latencies d.
+`spectral(N, R, d, P)` added too early for some odd latencies d. Three written
+programs run with the first ones : the loop on the bins of a spectral kept the
+past of an expression that reads another past, and shifted the second before it
+computed the first.
 
 ```sh
 python3 tests/compile-tests/random-regions.py --faust build/bin/faust --count 200 --first 1000
