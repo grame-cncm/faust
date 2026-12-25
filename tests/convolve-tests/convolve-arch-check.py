@@ -17,7 +17,12 @@ The judges :
              signal, 64 tones from 100 Hz to 10 kHz (a single tone would judge the response at one
              frequency, in dB, where it may have a notch) : a file at 48 kHz and a file at 96 kHz, so
              that both the upsampling and the downsampling are judged ;
-  duration   the duration covered is M / f_host.
+  duration   the duration covered is M / f_host ;
+  region     in upsampling(2) at 24 kHz and in downsampling(2) at 96 kHz, a file at 48 kHz gives its own
+             samples as coefficients : the output is the convolution at the rate of the region, below
+             -280 dB, and the duration covered is M / 48000 ;
+  ratio      the rate of a region reaches ConvolveUI through a DSP, a polyphony (grouped voices or one UI
+             per voice), two instances side by side and the description JSON, for its element only.
 
 Each planted fault (a mutation of ConvolveUI.h on a copy of the architecture) must make one of the
 judges fail.
@@ -102,12 +107,58 @@ int main(int argc, char** argv) {
 }
 """
 
+RATIOS = r"""
+#include <cstdio>
+#include <list>
+#include <string>
+#include <vector>
+#include "faust/dsp/dsp.h"
+#include "faust/gui/UI.h"
+#include "faust/gui/meta.h"
+#include "generated.cpp"
+#include "faust/gui/ConvolveUI.h"
+#include "faust/gui/JSONUI.h"
+#include "faust/gui/JSONUIDecoder.h"
+#include "faust/dsp/poly-dsp.h"
+#include "faust/dsp/dsp-combiner.h"
+std::list<GUI*> GUI::fGuiList;
+ztimedmap GUI::gTimedZoneMap;
+// the ratios seen by ConvolveUI, and by a user interface that gives the metadata to the next widget
+static void show(const char* name, ::dsp* d)
+{
+    ConvolveUI c; JSONUI j; d->init(48000); d->buildUserInterface(&c); d->buildUserInterface(&j);
+    printf("%s", name);
+    for (const auto& e : c.getElements()) printf(" %.4f", e.fRatio);
+    const std::string t = j.JSON(); int n = 0;
+    for (size_t p = 0; (p = t.find("clock_ratio", p)) != std::string::npos; p++) n++;
+    printf(" ; %d\n", n);
+}
+int main()
+{
+    show("dsp", new mydsp());
+    show("poly", new mydsp_poly(new mydsp(), 2, false, true));
+    show("polyvoices", new mydsp_poly(new mydsp(), 2, false, false));
+    show("par", new dsp_parallelizer(new mydsp(), new mydsp()));
+    // the description, whose convolve items are given an index in a memory block
+    JSONUI j; mydsp m; m.buildUserInterface(&j);
+    std::string t = j.JSON(); int index = 0;
+    for (size_t p = 0; (p = t.find("\"data_bytes\"", p)) != std::string::npos; p += 40) t.insert(p, "\"index\": " + std::to_string(64 * index++) + ", ");
+    JSONUIDecoderReal<FAUSTFLOAT, FAUSTFLOAT> decoder(t);
+    std::vector<char> memory(65536);
+    ConvolveUI c; decoder.buildUserInterface(&c, memory.data());
+    printf("json"); for (const auto& e : c.getElements()) printf(" %.4f", e.fRatio);
+    JSONUI k; decoder.buildUserInterface(&k);
+    printf(" ; %d\n", int(k.JSON().find("clock_ratio") != std::string::npos));
+}
+"""
+
 # (name, text of ConvolveUI.h, mutation)
 PLANTS = [
-    ("no amplitude correction", "const double scale = double(file_sr) / double(sample_rate);", "const double scale = 1.0;"),
+    ("no amplitude correction", "const double scale = double(file_sr) / sample_rate;", "const double scale = 1.0;"),
     ("no resampling", "std::vector<double> r = convolveResample(x, file_sr, sample_rate);", "std::vector<double> r = x;"),
     ("channel 0 for every channel", "buffers[c % file_channels]", "buffers[0]"),
     ("no fade", "if (longer && k >= e.fLength - fade) {", "if (false) {"),
+    ("rate of the region ignored", "e.fRatio = (r != fRatios.end()) ? r->second : 1.0;", "e.fRatio = 1.0;"),
     ("choice not written", "e.fZone->fCurrent = int(e.fChoice);", "(void)e;"),
 ]
 
@@ -136,11 +187,11 @@ def level(y, start):
 
 
 class Build:
-    def __init__(self, args, work, name, program, arch):
+    def __init__(self, args, work, name, program, arch, harness=HARNESS):
         self.dir = work / name
         self.dir.mkdir(parents=True, exist_ok=True)
         (self.dir / "t.dsp").write_text(program)
-        (self.dir / "main.cpp").write_text(HARNESS)
+        (self.dir / "main.cpp").write_text(harness)
         r = subprocess.run([str(args.faust), "-lang", "ocpp", "-double", "t.dsp", "-o", "generated.cpp"],
                            cwd=self.dir, capture_output=True, text=True, timeout=300)
         if r.returncode != 0:
@@ -225,6 +276,26 @@ def judges(args, work, arch):
             l.append(level(y[0], rate))
         worst = max(worst, abs(l[0] - l[1]))
     out.append(("level", worst <= 0.05, f"{worst:.4f} dB"))
+    # region : at the rate of the file, its samples are the coefficients
+    n, h, worst, good = 20000, a / 2.0**31, -np.inf, True
+    for name, box, rate in (("up", "(2, _) : upsampling", RATE // 2), ("down", "(2, _) : downsampling", 2 * RATE)):
+        q = Build(args, work, name, f"process = {box}(convolve(\"ir[url:{{'a.wav'}}]\", 1, {M}));\n", arch)
+        y, lines, _ = q.run(files, rate, 0, "noise", n, 1)
+        x = noise(n, 0)
+        if name == "up":  # the input held twice, the last output of each pair
+            e = conv(np.repeat(x, 2), h, 2 * n)[1::2]
+        else:  # one sample out of two, its output held
+            e = np.repeat(conv(x[::2], h, n // 2), 2)
+        worst = max(worst, db(y[0] - e, e))
+        dur = next((l for l in lines if l.startswith("duration ")), "duration 0")
+        good = good and abs(float(dur.split()[1]) - M / RATE) < 1e-9
+    out.append(("region", bool(worst <= -280) and good, f"{worst:.1f} dB, duration {'ok' if good else 'wrong'}"))
+    q = Build(args, work, "ratio", "process = _ <: ((2,_) : upsampling(convolve(\"a\", 1, 200))), convolve(\"b\", 1, 100), "
+              "((3,_) : downsampling(convolve(\"c\", 1, 150))) :> _*hslider(\"gain\", 0, 0, 1, 0.1);\n", arch, RATIOS)
+    t = subprocess.run(["./main"], cwd=q.dir, capture_output=True, text=True, timeout=600).stdout.splitlines()
+    one = "2.0000 1.0000 0.3333"
+    expected = [f"dsp {one} ; 2", f"poly {one} ; 2", f"polyvoices {one} ; 2", f"par {one} {one} ; 4", f"json {one} ; 0"]
+    out.append(("ratio", sorted(t) == sorted(expected), "ok" if sorted(t) == sorted(expected) else " | ".join(t)))
     return out
 
 

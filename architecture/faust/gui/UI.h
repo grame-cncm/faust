@@ -50,6 +50,10 @@ struct Soundfile;
  * coefficients. fCurrent is the number of the response to use, bounded by the
  * DSP to [0, fCount - 1] ; without data (fData null or fCount <= 0) the output
  * is silent. A response may be rewritten in place while the DSP plays.
+ * In an upsampling or a downsampling, the DSP counts the coefficients at the rate of
+ * the region : declare, called just before addConvolve with the address of the
+ * Convolve as its zone, gives the key "clock_ratio", the rate of the region
+ * divided by the rate of the host. The ratio is 1 when it is not declared.
  ******************************************************************************/
 
 #ifndef FAUST_CONVOLVE_STRUCT

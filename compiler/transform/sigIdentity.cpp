@@ -126,7 +126,7 @@ Tree SignalIdentity::transformation(Tree sig)
         isSigConvolve(sig, cclk, path, c, n, m, x);
         Tree clk2 = selfClock(cclk);
         Tree x2   = self(x);
-        return sigConvolve(clk2, path, c, n, m, x2);
+        return sigConvolve(clk2, path, c, n, m, sigConvolveRatio(sig), x2);
     } else if (isSigSpecHold(sig)) {
         // a control held by a spectral processing : its clock, its time, the control
         Tree sclk, stime, sx;

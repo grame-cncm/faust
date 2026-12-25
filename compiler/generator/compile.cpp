@@ -772,6 +772,16 @@ void Compiler::generateWidgetCode(Tree fulllabel, Tree varname, Tree sig)
     } else if (Tree cx; isSigConvolve(sig, path, ci, cn, cm, cx)) {
         // the element of a convolution : its channels, its length, the bytes of a response, its zone
         fClass->incUIActiveCount();
+        if (const double ratio = sigConvolveRatio(sig); ratio != 1) {
+            // in an upsampling or a downsampling, the rate for which the architecture adapts the
+            // coefficients, as a factor of the rate of the host
+            stringstream number;
+            number.imbue(std::locale::classic());
+            number << std::setprecision(17) << ratio;
+            const string text = number.str();
+            fClass->addUICode(subst("ui_interface->declare((FAUSTFLOAT*)&$0, \"clock_ratio\", \"$1\");", tree2str(varname), text));
+            fJSON.declare(NULL, "clock_ratio", text.c_str());
+        }
         fClass->addUICode(subst("ui_interface->addConvolve(\"$0\", \"$1\", $2, $3, size_t($2) * FaustConvolveM$3::CBYTES, &$4);",
                                 checkNullLabel(varname, label), ((url == "") ? prepareURL(label).c_str() : url.c_str()),
                                 T(cn), T(cm), tree2str(varname)));

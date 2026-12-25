@@ -356,14 +356,19 @@ SIGS_API bool isSigSpecHold(Tree s, Tree& clk, Tree& time, Tree& x, int& n, int&
     return true;
 }
 
-SIGS_API Tree sigConvolve(Tree clk, Tree path, int c, int n, int m, Tree x)
+SIGS_API Tree sigConvolve(Tree clk, Tree path, int c, int n, int m, double ratio, Tree x)
 {
-    return A().Convolve(clkOf(clk), path, c, n, m, x);
+    return A().Convolve(clkOf(clk), path, c, n, m, ratio, x);
 }
 
 SIGS_API bool isSigConvolve(Tree s)
 {
     return s->node() == Node(sigs::g.SIGCONVOLVE);
+}
+
+SIGS_API double sigConvolveRatio(Tree s)
+{
+    return tree2double(s->branch(6));
 }
 
 SIGS_API bool isSigConvolve(Tree s, Tree& path, int& c, int& n, int& m, Tree& x)

@@ -372,8 +372,9 @@ struct FAUST_API JSONUIDecoderReal : public JSONUIDecoderBase {
                     ui_interface->declare(&static_cast<ZoneParam*>(fPathOutputTable[countOut])->fZone, it.meta[i].first.c_str(), it.meta[i].second.c_str());
                 }
             }
-            // Meta data declaration for group opening or closing
-            else {
+            // Meta data declaration for group opening or closing (a convolution, that has no zone here,
+            // is not published, nor is its metadata)
+            else if (type != "convolve") {
                 for (size_t i = 0; i < it.meta.size(); i++) {
                     ui_interface->declare(0, it.meta[i].first.c_str(), it.meta[i].second.c_str());
                 }
@@ -450,6 +451,12 @@ struct FAUST_API JSONUIDecoderReal : public JSONUIDecoderBase {
                     REAL_UI(ui_interface)->declare(REAL_ADR(index), it.meta[i].first.c_str(), it.meta[i].second.c_str());
                 }
             }
+            // Meta data declaration for a convolution, whose zone is a Convolve
+            else if (type == "convolve") {
+                for (size_t i = 0; it.indexed && i < it.meta.size(); i++) {
+                    REAL_UI(ui_interface)->declare(REAL_ADR(index), it.meta[i].first.c_str(), it.meta[i].second.c_str());
+                }
+            }
             // Meta data declaration for group opening or closing
             else {
                 for (size_t i = 0; i < it.meta.size(); i++) {
@@ -523,6 +530,12 @@ struct FAUST_API JSONUIDecoderReal : public JSONUIDecoderBase {
             // Meta data declaration for output items
             else if (isOutput(type)) {
                 for (size_t i = 0; i < it.meta.size(); i++) {
+                    ui_interface->declare(ui_interface->uiInterface, REAL_EXT_ADR(index), it.meta[i].first.c_str(), it.meta[i].second.c_str());
+                }
+            }
+            // Meta data declaration for a convolution, whose zone is a Convolve
+            else if (type == "convolve") {
+                for (size_t i = 0; it.indexed && ui_interface->addConvolve && i < it.meta.size(); i++) {
                     ui_interface->declare(ui_interface->uiInterface, REAL_EXT_ADR(index), it.meta[i].first.c_str(), it.meta[i].second.c_str());
                 }
             }

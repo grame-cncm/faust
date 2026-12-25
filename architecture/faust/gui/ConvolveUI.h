@@ -31,10 +31,11 @@
  For each element, the files are the list of the 'url' metadata of its label ({'a.wav';'b.wav'}), or
  the label itself : K files give K responses. ConvolveUI reads them with the soundfile reader of the
  configuration (the one SoundUI uses), on an instance of its own that never resamples, then, at the
- rate of the host :
+ rate f of the element, the rate of the host multiplied by its "clock_ratio" metadata, when it is in an
+ upsampling or a downsampling :
 
  - resamples each response from the rate of its file, by a windowed sinc ;
- - multiplies it by f_file / f_host : a sampled response approaches h(t) dt, so that the gain of the
+ - multiplies it by f_file / f : a sampled response approaches h(t) dt, so that the gain of the
    convolution does not depend on the rate ;
  - brings it to M coefficients, a short fade ending a longer response and zeros completing a shorter
    one, and to N channels, the channel c of the element reading the channel c % C of a file of C ;
@@ -50,6 +51,8 @@
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
+#include <locale>
+#include <map>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -64,12 +67,12 @@
  * g a sinc of cutoff min(1, to/from) (relative to the Nyquist frequency of 'from') under a Kaiser window
  * of 32 zero crossings on each side. The gain is 1 in the passband.
  */
-static std::vector<double> convolveResample(const std::vector<double>& x, int from, int to)
+static std::vector<double> convolveResample(const std::vector<double>& x, double from, double to)
 {
     if (from == to || x.empty()) {
         return x;
     }
-    const double ratio  = double(to) / double(from);
+    const double ratio  = to / from;
     const double fc     = std::min(1.0, ratio) * 0.97;  // a margin below the lower Nyquist frequency
     const int    zeros  = 32;
     const double half   = zeros / fc;                   // the half width of the window, in input samples
@@ -118,6 +121,7 @@ class ConvolveUI : public GenericUI, public PathBuilder {
             Convolve* fZone;                  // its zone
             void* fData;                      // the K blocks installed in the zone
             FAUSTFLOAT fChoice;               // the number chosen in the menu
+            double fRatio;                    // its rate, as a factor of the rate of the host
         };
 
     private:
@@ -125,6 +129,7 @@ class ConvolveUI : public GenericUI, public PathBuilder {
         Soundfile::Directories fDirectories;
         decltype(gReader) fReader;  // the reader of the configuration, never resampling
         std::vector<Element> fElements;
+        std::map<const void*, double> fRatios;  // zone -> the clock_ratio declared
         int fSampleRate;
 
         static void* allocateBlocks(size_t bytes)
@@ -137,7 +142,7 @@ class ConvolveUI : public GenericUI, public PathBuilder {
         }
 
         // The N x M coefficients of one response from the file 'path' (an empty path : silence)
-        bool readResponse(const std::string& path, const Element& e, int sample_rate, std::vector<double>& h)
+        bool readResponse(const std::string& path, const Element& e, double sample_rate, std::vector<double>& h)
         {
             h.assign(size_t(e.fChannels) * size_t(e.fLength), 0.0);
             if (path == "__empty_sound__") {
@@ -151,9 +156,9 @@ class ConvolveUI : public GenericUI, public PathBuilder {
             const int file_channels = std::max(1, sf->fChannels);
             const int length = sf->fLength[0];
             const int file_sr = sf->fSR[0];
-            const double scale = double(file_sr) / double(sample_rate);
+            const double scale = double(file_sr) / sample_rate;
             // a fade of 1 ms ends a response longer than M
-            const int fade = std::max(1, std::min(e.fLength, sample_rate / 1000));
+            const int fade = std::max(1, std::min(e.fLength, int(sample_rate / 1000)));
             double** buffers = static_cast<double**>(sf->fBuffers);
             for (int c = 0; c < e.fChannels; c++) {
                 const double* src = buffers[c % file_channels] + sf->fOffset[0];
@@ -194,6 +199,19 @@ class ConvolveUI : public GenericUI, public PathBuilder {
         void openVerticalBox(const char* label) { pushLabel(label); }
         void closeBox() { popLabel(); }
 
+        // -- metadata
+        void declare(FAUSTFLOAT* zone, const char* key, const char* value)
+        {
+            if (zone && std::string(key) == "clock_ratio") {
+                std::istringstream text(value);
+                text.imbue(std::locale::classic());  // the decimal point, whatever the language of the host
+                double ratio = 0;
+                if (text >> ratio && ratio > 0) {
+                    fRatios[zone] = ratio;
+                }
+            }
+        }
+
         // -- convolutions
         void addConvolve(const char* label, const char* url, int channels, int length, size_t bytes, Convolve* zone)
         {
@@ -210,6 +228,8 @@ class ConvolveUI : public GenericUI, public PathBuilder {
             e.fZone = zone;
             e.fData = nullptr;
             e.fChoice = FAUSTFLOAT(0);
+            const auto r = fRatios.find(zone);
+            e.fRatio = (r != fRatios.end()) ? r->second : 1.0;
             fElements.push_back(e);
         }
 
@@ -233,7 +253,7 @@ class ConvolveUI : public GenericUI, public PathBuilder {
                 }
                 std::vector<double> h;
                 for (int q = 0; q < K; q++) {
-                    if (!readResponse(paths[q], e, sample_rate, h)) {
+                    if (!readResponse(paths[q], e, sample_rate * e.fRatio, h)) {
                         std::cerr << "ConvolveUI : " << e.fFiles[q] << " cannot be read, its response is silent" << std::endl;
                     }
                     if (!d->prepare(e.fZone, h.data(), static_cast<char*>(data) + e.fBytes * size_t(q))) {
@@ -256,10 +276,10 @@ class ConvolveUI : public GenericUI, public PathBuilder {
 
         const std::vector<Element>& getElements() const { return fElements; }
 
-        // The duration a response covers at the rate of the host : M / f_host
+        // The duration a response covers at the rate of its element : M / (f_host ratio)
         double getDuration(size_t element) const
         {
-            return (fSampleRate > 0) ? double(fElements[element].fLength) / double(fSampleRate) : 0.0;
+            return (fSampleRate > 0) ? double(fElements[element].fLength) / (double(fSampleRate) * fElements[element].fRatio) : 0.0;
         }
 
         // One menu per element : its zone holds the number of the response, written by updateChoices

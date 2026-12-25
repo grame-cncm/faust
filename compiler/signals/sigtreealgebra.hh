@@ -232,13 +232,14 @@ class SIGS_API TreeAlgebra : public SignalDispatch<Tree> {
         br.insert(br.end(), ys.begin(), ys.end());
         return tree(sigs::g.SIGSPECOUT, br);
     }
-    Tree Convolve(const Clock<Tree>& clk, const Tree& path, int c, int n, int m, const Tree& x) const override
+    Tree Convolve(const Clock<Tree>& clk, const Tree& path, int c, int n, int m, double ratio, const Tree& x) const override
     {
+        Tree rr = tree(ratio);
         Tree ck = clkTree(clk);
         Tree cc = tree(c);
         Tree nn = tree(n);
         Tree mm = tree(m);
-        return tree(sigs::g.SIGCONVOLVE, {ck, path, cc, nn, mm, x});
+        return tree(sigs::g.SIGCONVOLVE, {ck, path, cc, nn, mm, x, rr});
     }
     Tree SpecHold(const Clock<Tree>& clk, const Tree& time, const Tree& x, int n, int r, int d) const override
     {

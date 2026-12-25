@@ -147,12 +147,16 @@ SIGS_API Tree sigSpecHold(Tree clk, Tree time, Tree x, int n, int r, int d);
 SIGS_API bool isSigSpecHold(Tree s);
 SIGS_API bool isSigSpecHold(Tree s, Tree& clk, Tree& time, Tree& x, int& n, int& r, int& d);
 
-/// A partitioned convolution : Convolve(clk, path, c, n, m, x) is channel c of convolve(label, n, m)
+/// A partitioned convolution : Convolve(clk, path, c, n, m, ratio, x) is channel c of convolve(label, n, m)
 /// applied to x, y(t) = sum_{k < m} h_c[k] x(t - k), where h_c is channel c of the response that
 /// the user interface element at path selects at the start of each block. The n channels of one
 /// element share its path and its zone. t counts the instants of clk, as it does for FIR.
-SIGS_API Tree sigConvolve(Tree clk, Tree path, int c, int n, int m, Tree x);
+/// ratio is the sampling rate seen where the convolution is written, as a factor of the rate of the
+/// host : N in an upsampling by N, 1/N in a downsampling by N, 1 elsewhere. The architecture, that
+/// gives the coefficients, adapts them to that rate.
+SIGS_API Tree sigConvolve(Tree clk, Tree path, int c, int n, int m, double ratio, Tree x);
 SIGS_API bool isSigConvolve(Tree s);
+SIGS_API double sigConvolveRatio(Tree s);
 SIGS_API bool isSigConvolve(Tree s, Tree& path, int& c, int& n, int& m, Tree& x);
 SIGS_API bool isSigConvolve(Tree s, Tree& clk, Tree& path, int& c, int& n, int& m, Tree& x);
 

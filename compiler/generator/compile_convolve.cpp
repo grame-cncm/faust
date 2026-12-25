@@ -284,11 +284,18 @@ string ScalarCompiler::generateConvolveZone(Tree sig, Tree path, int n, int m)
                   << " and " << n << ", " << m << ")\n";
             throw faustexception(error.str());
         }
+        if (z->second.ratio != sigConvolveRatio(sig)) {
+            stringstream error;
+            error << "ERROR : two convolve elements have the same label and path, " << tree2str(hd(path))
+                  << ", in regions of different sampling rates (" << z->second.ratio << " and " << sigConvolveRatio(sig)
+                  << " times the rate of the host) : their coefficients cannot be the same\n";
+            throw faustexception(error.str());
+        }
         return z->second.name;
     }
     const string kind = generateConvolveKind(m);
     const string name = getFreshID("fConvolve");
-    fConvolveZones[path] = ConvolveZone{name, n, m};
+    fConvolveZones[path] = ConvolveZone{name, n, m, sigConvolveRatio(sig)};
 
     // the trees are created in separate statements, left to right
     Tree uipath   = reverse(tl(path));

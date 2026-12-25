@@ -61,9 +61,11 @@ per element. It writes its own files (32-bit PCM).
 | missing | a file that cannot be read gives a silent response |
 | level | one file played at 48 and at 96 kHz gives the same level, within 0.05 dB, for 64 tones from 100 Hz to 10 kHz, for a file at 48 kHz and a file at 96 kHz |
 | duration | the duration covered is M / f_host |
+| region | in `upsampling(2)` at 24 kHz and in `downsampling(2)` at 96 kHz, a file at 48 kHz gives its own samples as coefficients: the convolution at the rate of the region, below -280 dB |
+| ratio | the metadata `clock_ratio` reaches `ConvolveUI` through a DSP, a polyphony (grouped voices or one UI per voice), two instances side by side and the description JSON, for its element only |
 
 `--plant` mutates `ConvolveUI.h` on a copy: no amplitude correction, no resampling, channel 0 for
-every channel, no fade, the choice not written.
+every channel, no fade, the rate of the region ignored, the choice not written.
 
 ```sh
 python3 convolve-arch-check.py --plant
@@ -78,6 +80,7 @@ coefficients as a loop on the coefficients.
 | :--- | :--- |
 | witness | the two writings of the definition give the values of `convolve`, and a definition whose coefficients are shifted by one does not |
 | cases | a convolution in each region, in nested ones, in and around a loop, on a constant and on a signal of the outside, an element shared by several regions: the values of the definition, under the address and undefined behaviour sanitizers, for `convolve` and for `-fftfir` |
+| ratios | the rate of the region declared for an element, `clock_ratio`, in the code and in the JSON; an element used at two rates is refused |
 | switching | in `ondemand` and in `upsampling`, the response changes from a block to another: bit for bit, the output of the convolution alone on the signal of the region |
 | definition, -cut, one block | the random programs of `tests/compile-tests/random-regions.py`, where some functions are convolutions, against the definition |
 | -fftfir | the sums of delays of the definition, up to 200 coefficients, computed by the construction; the FIRs so computed are counted |

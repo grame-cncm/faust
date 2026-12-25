@@ -17,6 +17,8 @@ instants of the region, and in a loop, the sample of delay of ~ is enough, for i
   spectral, that the cases cover.
 - cases : a convolution in each region, in nested ones, in and around a loop, on a constant and on a signal
   of the outside, an element shared by several regions ; the same comparison, under the sanitizers.
+- ratios : the rate of the region that is declared to the architecture, clock_ratio, in the code and in the
+  json ; an element used at two rates is refused.
 - switching : in ondemand and in upsampling, the response changes from a block to another. The output is,
   bit for bit, that of the convolution alone on the signal of the region.
 - witness : the two writings of the FIR, a sum of delays and a loop on the coefficients, give the
@@ -65,7 +67,8 @@ CASES = {
     "nested": "process = (h0, x0) : od(us(3,\\(x).((x : ds(2,CV1(100,300))) + (x : CV1(200,129)))));",
     "loops": "process = (h0, x0) : od((+ : CV1(100,300)) ~ *(0.25)), (x1 : us(2,(+ : @(3)) ~ CV1(200,450)));",
     "loop around": "process = x0 : (+ <: (h1,_) : od(CV1(100,300))) ~ *(0.5);",
-    "one element": "process = (h0, x0) : od(CV1(100,300)), (x1 : us(2,CV1(100,300))), (x0 : CV1(100,300));",
+    "one element": "process = (h0, x0) : od(CV1(100,300)), (((h1, x1) : ONE(1,1,(CV1(100,300), _)))), (x0 : CV1(100,300));",
+    "one element, one rate": "process = (x0 : us(2,CV1(100,300))), (x1 : us(4,ds(2,CV1(100,300))));",
     "same input": "process = (h0, x0) : od(CV1(100,300)), ((h1, x0) : od(CV1(100,300))), (x0 : CV1(100,300));",
     "outer signals": "process = h0 : ondemand((x0 : CV1(100,300)) + (c0 : CV1(200,129)) + (0.5 : CV1(300,200)));",
     "past": "process = (h0, x0) : od(CV1(100,300) <: _', @(7)) :> _;",
@@ -132,6 +135,7 @@ int main(int, char** argv) {
 """
 
 
+TWO_RATES = "in regions of different sampling rates"
 FFTFIR = {"options": ["-fftfir", "1"], "env": {"FAUST_OPT": "FAUST_FFTFIR_NOMODEL"}}
 
 
@@ -200,7 +204,7 @@ def main():
                             *([f"./{name}", *c] for c in calls)):
                 r = subprocess.run(command, cwd=work, capture_output=True, timeout=600, env={**os.environ, **(env or {})})
                 if r.returncode or (command[0] == f"./{name}" and r.stderr):
-                    return None, f"{Path(command[0]).name} ({r.returncode}) : {r.stderr.decode(errors='replace').strip()[:250]}"
+                    return None, f"{Path(command[0]).name} ({r.returncode}) : {r.stderr.decode(errors='replace').strip()[:400]}"
                 if command[0] == f"./{name}":
                     outputs.append(struct.unpack(f"{len(r.stdout) // 8}d", r.stdout))
             return outputs, ""
@@ -223,7 +227,8 @@ def main():
             try:
                 u, e = go("p", ELEMENT, sanitize=seed % 5 == 0)
                 if u is None:
-                    return p.used, [("convolve", e)], text
+                    # an element drawn in two regions of different rates : the refusal is expected
+                    return (Counter({"refused, two rates": 1}), [], text) if TWO_RATES in e else (p.used, [("convolve", e)], text)
                 for judge, name, convolution, more in (
                         ("definition", "d", DIRECT, {}), ("-cut", "c", ELEMENT, {"options": ["-cut"]}),
                         ("one block", "b", ELEMENT, {"env": {"FAUST_OPT": "FAUST_CONV_ONE_BLOCK"}}),
@@ -263,6 +268,28 @@ def main():
                 return "the output does not move"
             return "ok" if at is None else "other values than the FIR"
 
+        def ratios():
+            """The clock_ratio declared for an element, and the refusal of one element at two rates"""
+            for region, expected in (("CV1(1,40)", []), ("us(4,CV1(1,40))", [4]), ("ds(3,CV1(1,40))", [1 / 3]),
+                                     ("us(4,ds(2,CV1(1,40)))", [2]), ("us(2,ds(2,CV1(1,40)))", []),
+                                     ("us(3,\\(x).((h0,x):od(CV1(1,40))))", [3]), ("(\\(x).((h0,x):od(CV1(1,40))))", []),
+                                     ("us(3,CV2(1,40) : +)", [3])):
+                work = Path(temp) / f"ratio-{len(list(Path(temp).iterdir()))}"
+                work.mkdir()
+                source = regions.PRE + regions.PRIM + ELEMENT + f"process = {'x0,x1' if 'CV2' in region else 'x0'} : {region};\n"
+                (work / "r.dsp").write_text(source.replace("us(3,CV2(1,40) : +)", "us(3,(CV2(1,40) : +))"))
+                r = subprocess.run([faust, "-lang", "ocpp", precision, "-json", "r.dsp", "-o", "r.cpp"], cwd=work, capture_output=True, text=True)
+                if r.returncode:
+                    return f"{region} : {r.stderr.strip()[:200]}"
+                for file, pattern in (("r.cpp", r'declare\(\(FAUSTFLOAT\*\)&fConvolve0, "clock_ratio", "([^"]*)"\);\s*ui_interface->addConvolve'),
+                                      ("r.dsp.json", r'"clock_ratio": "([^"]*)"')):
+                    found = [float(v) for v in re.findall(pattern, (work / file).read_text())]
+                    if found != expected:
+                        return f"{region} : {file} declares {found}, not {expected}"
+            (work / "t.dsp").write_text(regions.PRE + regions.PRIM + ELEMENT + "process = (x0 : us(2,CV1(1,40))), (x0 : CV1(1,40));\n")
+            r = subprocess.run([faust, "-lang", "ocpp", "t.dsp", "-o", "t.cpp"], cwd=work, capture_output=True, text=True)
+            return "ok" if r.returncode and TWO_RATES in r.stderr else "one element at two rates is not refused"
+
         def switching(kind, m):
             work = Path(temp) / f"switch-{kind}-{m}"
             work.mkdir()
@@ -300,6 +327,7 @@ def main():
         count("witness", "ok" if regions.gap(outs[0], outs[1], tolerance) is None and
               regions.gap(outs[0], outs[3], tolerance) is None and regions.gap(outs[0], outs[2], tolerance) is not None else "a wrong coefficient is not seen")
         with ThreadPoolExecutor(args.jobs) as pool:
+            count("ratios", ratios())
             for name, result in zip(CASES, pool.map(case, CASES)):
                 count("cases", result, f" ({name})")
             cases = [(k, m) for k in ("od", "up") for m in (40, 129, 700, 3000)]

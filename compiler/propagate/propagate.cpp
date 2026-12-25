@@ -853,9 +853,10 @@ static siglist realPropagate(Tree clk, Tree slotenv, Tree path, Tree box, const 
         const int m = tree2int(cm);
         faustassert(int(lsig.size()) == n);
         Tree    where = normalizePath(cons(label, path));
+        const double ratio = double(gRateUp) / double(gRateDown);
         siglist out(n);
         for (int c = 0; c < n; c++) {
-            out[c] = sigConvolve(clk, where, c, n, m, lsig[c]);
+            out[c] = sigConvolve(clk, where, c, n, m, ratio, lsig[c]);
         }
         return out;
     }

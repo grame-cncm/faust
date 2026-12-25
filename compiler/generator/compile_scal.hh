@@ -126,6 +126,7 @@ class ScalarCompiler : public Compiler {
     struct ConvolveZone {
         std::string name;
         int         n, m;
+        double      ratio;  // the rate of its region, as a factor of the rate of the host
     };
     std::map<Tree, ConvolveZone, treeorder> fConvolveZones;
     std::set<int>                           fConvolveKinds;

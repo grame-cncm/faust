@@ -467,9 +467,10 @@ V SignalDispatch<V>::combine(Tree sig, const std::vector<V>& c,
                 return this->SpecOut(clockOf(sig->branch(0), ev), c[1], tree2int(sig->branch(2)),
                                      tree2int(sig->branch(3)), tree2int(sig->branch(4)), ys);
             }
-            case sigs::SignalOpcode::Convolve:  // the clock, the path, c, n, m, the input
+            case sigs::SignalOpcode::Convolve:  // the clock, the path, c, n, m, the input, the ratio
                 return this->Convolve(clockOf(sig->branch(0), ev), c[1], tree2int(sig->branch(2)),
-                                      tree2int(sig->branch(3)), tree2int(sig->branch(4)), c[5]);
+                                      tree2int(sig->branch(3)), tree2int(sig->branch(4)),
+                                      tree2double(sig->branch(6)), c[5]);
             case sigs::SignalOpcode::SpecHold:  // the clock, the time, the control, n, r, d
                 return this->SpecHold(clockOf(sig->branch(0), ev), c[1], c[2], tree2int(sig->branch(3)),
                                       tree2int(sig->branch(4)), tree2int(sig->branch(5)));

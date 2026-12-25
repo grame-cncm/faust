@@ -295,7 +295,6 @@ class PolyphonicUI : public GenericUI {
         // the proxy DSP of the first pass has no zone to prepare
         void addConvolve(const char* label, const char* url, int channels, int length, size_t bytes, Convolve* zone)
         {
-            clearMetadata();
             if (fMode == Mode::kBargraphs) {
                 if (fConvolveGroups) {
                     auto it = fConvolveGroups->find(zone);
@@ -303,7 +302,10 @@ class PolyphonicUI : public GenericUI {
                         zone = it->second;
                     }
                 }
+                applyMetadata(reinterpret_cast<FAUSTFLOAT*>(zone));
                 fUI->addConvolve(label, url, channels, length, bytes, zone);
+            } else {
+                clearMetadata();
             }
         }
 
@@ -525,6 +527,11 @@ struct dsp_voice_group {
         NoConvolveUI(UI* ui):DecoratorUI(ui) {}
         virtual ~NoConvolveUI() { fUI = nullptr; }  // the decorated UI is not owned
         void addConvolve(const char* label, const char* url, int channels, int length, size_t bytes, Convolve* zone) {}
+        void declare(FAUSTFLOAT* zone, const char* key, const char* value)
+        {
+            // the metadata of a convolution goes with it
+            if (std::string(key) != "clock_ratio") fUI->declare(zone, key, value);
+        }
     };
 
     dsp_voice_group(uiCallback cb, void* arg, bool control, bool group)
