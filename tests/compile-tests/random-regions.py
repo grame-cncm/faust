@@ -32,6 +32,9 @@ import sys
 import tempfile
 
 KINDS = ["od", "us", "ds", "one", "il", "sp"]
+# programs that found a defect, (seed, in float), run with the first ones : the definition of 5342 was
+# refused, the terms of a sum that were on the clock of its region cancelled out
+FOUND = [(5342, True)]
 PRE = r"""import("stdfaust.lib"); ramp=(+(1)~_)-1; x0=os.osc(441)*0.7+0.1; x1=os.osc(1234)*0.5; x2=((ramp*7919)%101)/101.0-0.5;
 h0=((ramp*7919%13)<5); h1=((ramp>=9)&((ramp*31%7)<4)); h2=((ramp%5)==0); c0=hslider("c0",0.3,0,1,0.01); c1=nentry("c1",0.6,0,1,0.01);
 od(C)=ondemand(C); us(n,C)=(n,si.bus(inputs(C))):upsampling(C); ds(n,C)=(n,si.bus(inputs(C))):downsampling(C);
@@ -177,13 +180,15 @@ def main():
     parser.add_argument("--jobs", type=int, default=6)
     args = parser.parse_args()
     faust = args.faust.resolve()
-    real, precision = ("float", "-single") if args.single else ("double", "-double")
-    tolerance = 3e-4 if args.single else 1e-7
+    runs = [(seed, args.single) for seed in range(args.first, args.first + args.count)]
+    if args.first == 0:
+        runs += FOUND
 
     with tempfile.TemporaryDirectory(prefix="faust-random-regions-") as temp:
 
-        def run(work, name, program, options=(), sanitize=False):
+        def run(work, name, program, single, options=(), sanitize=False):
             """The samples of a program, or an error"""
+            real, precision = ("float", "-single") if single else ("double", "-double")
             (work / f"{name}.dsp").write_text(PRE + program)
             (work / f"{name}-main.cpp").write_text(MAIN % (f"{name}.cpp", 1500))
             checks = ["-fsanitize=address,undefined"] if sanitize else []
@@ -195,8 +200,9 @@ def main():
                     return None, f"{Path(command[0]).name} : {r.stderr.decode(errors='replace').strip()[:250]}"
             return struct.unpack(f"{len(r.stdout) // 8}d", r.stdout), ""
 
-        def shown(work, program, count):
+        def shown(work, program, single, count):
             """The outputs shown by -sst"""
+            precision = "-single" if single else "-double"
             (work / "s.dsp").write_text(PRE + program)
             r = subprocess.run([faust, "-lang", "ocpp", precision, "-sst", str(count), "s.dsp", "-o", "s.cpp"],
                                cwd=work, capture_output=True, text=True, timeout=300)
@@ -207,46 +213,46 @@ def main():
             outs = [[float(v) for v in data["s"][k]["v"]] for k in data["out"]]
             return [o[i] for i in range(count) for o in outs], ""
 
-        def judge(seed):
-            work = Path(temp) / str(seed)
+        def judge(job):
+            seed, single = job
+            work = Path(temp) / f"{seed}{'s' if single else 'd'}"
             work.mkdir()
             p = Program(seed, args.kinds.split(","))
             text = p.text()
             verdicts = []
             try:
-                u, e = run(work, "p", PRIM + text, sanitize=seed % 5 == 0)
+                u, e = run(work, "p", PRIM + text, single, sanitize=seed % 5 == 0)
                 if u is None:
                     return p.used, [("primitives", e)], text
-                v, e = run(work, "d", DEF + text)
+                v, e = run(work, "d", DEF + text, single)
                 verdicts.append(("definition", "refused" if v is None and "demand of an" in e else e, v, u))
-                s, e = shown(work, PRIM + text, 300)
+                s, e = shown(work, PRIM + text, single, 300)
                 verdicts.append(("-sst", e, s, u[:900]))
                 for o in ("-vec", "-cut"):
-                    w, e = run(work, "o" + o[1:], PRIM + text, [o])
+                    w, e = run(work, "o" + o[1:], PRIM + text, single, [o])
                     verdicts.append((o, e, w, u))
             except subprocess.TimeoutExpired:
                 return p.used, [("timeout", "a command takes too long")], text
             results = []
             for name, error, w, reference in verdicts:
                 if not error:
-                    at = gap(w, reference, tolerance)
+                    at = gap(w, reference, 3e-4 if single else 1e-7)
                     error = "ok" if at is None else f"other values from the sample {at} on"
                 results.append((name, error))
             return p.used, results, text
 
         used, counts, failures = Counter(), Counter(), 0
         with ThreadPoolExecutor(args.jobs) as pool:
-            seeds = range(args.first, args.first + args.count)
-            for seed, (kinds, results, text) in zip(seeds, pool.map(judge, seeds)):
+            for (seed, single), (kinds, results, text) in zip(runs, pool.map(judge, runs)):
                 used += kinds
                 bad = [(n, e) for n, e in results if e not in ("ok", "refused")]
                 for n, e in results:
                     counts[n, e if e in ("ok", "refused") else "FAIL"] += 1
                 if bad:
                     failures += 1
-                    print(f"FAIL [{seed}]: " + " ; ".join(f"{n} : {e}" for n, e in bad) + "\n    " + text.strip())
+                    print(f"FAIL [{seed}{' single' if single else ''}]: " + " ; ".join(f"{n} : {e}" for n, e in bad) + "\n    " + text.strip())
 
-    print(f"{args.count} programs {precision}, regions : " + ", ".join(f"{k} {n}" for k, n in sorted(used.items())))
+    print(f"{len(runs)} programs, regions : " + ", ".join(f"{k} {n}" for k, n in sorted(used.items())))
     print(", ".join(f"{n} {e} {c}" for (n, e), c in sorted(counts.items())))
     print("OK" if not failures else f"{failures} failure(s)")
     return 1 if failures else 0

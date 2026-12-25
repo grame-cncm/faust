@@ -105,7 +105,8 @@ struct AtomDef {
 
 class Planner {
    public:
-    bool fRegions = false;  ///< the program has a clock region
+    bool                           fRegions = false;  ///< the program has a clock region
+    std::unordered_map<Tree, Tree> fClocks;           ///< the clocks of its signals
     std::vector<AtomDef>                           fAtoms;
     std::unordered_map<AtomKey, int, AtomKeyHash>  fIndex;
     std::vector<Row>                               fRows;
@@ -128,6 +129,13 @@ class Planner {
     std::unordered_set<Tree> fCone;  ///< the cone of the memory decisions : no row there
 
     bool isReal(Tree t) const { return fExact.nature(t) == kReal; }
+    Tree clockOf(Tree t) const
+    {
+        auto it = fClocks.find(t);
+        return (it != fClocks.end()) ? it->second : sigClockOf(t);
+    }
+    /// true when a sum of atoms holds a signal of the clock clk
+    bool holdsClock(const Signed& s, Tree clk) const;
     int  atom(Tree base, int delay, Tree clk = nullptr);
     bool parseTerm(Tree t, double sign, std::vector<std::pair<int, double>>& terms,
                    std::vector<SymTerm>& sym);
@@ -146,8 +154,9 @@ int Planner::atom(Tree base, int delay, Tree clk)
     Tree dclk, x, d;
     int  k;
     // (the view of a signal from a clock, x@0 on another clock than the one of x, is where the past
-    // of x at the instants of that clock is kept : it stays under the delay)
-    auto isView = [&]() { return fRegions && k == 0 && delay > 0 && sigClockOf(x) != dclk; };
+    // of x at the instants of that clock is kept : it is an atom. Without it, a sum of such signals
+    // would leave the clock, and the past of the sum with it)
+    auto isView = [&]() { return fRegions && k == 0 && clockOf(x) != dclk; };
     if (isSigDelay(base, dclk, x, d) && isSigInt(d, &k) && k >= 0 && (delay == 0 || clk == dclk) && !isView()) {
         base = x;
         delay += k;
@@ -766,6 +775,13 @@ void Planner::plan()
                 gain = true;
             }
         }
+        // a row of a region stays on its clock : when its terms on that clock cancel out, k x - k x,
+        // the others may be signals of the outside, and the sum, whose past may be read, would
+        // become one of them
+        if (gain && fRegions) {
+            Tree clk = clockOf(fRows[r].node);
+            gain     = isClkRoot(clk) || clk == clkSamples() || holdsClock(fSums[r], clk);
+        }
         fRewrite[r] = gain;
     }
     for (auto& s : fSums) {
@@ -777,6 +793,25 @@ void Planner::plan()
             fReads[def.v]++;
         }
     }
+}
+
+bool Planner::holdsClock(const Signed& s, Tree clk) const
+{
+    for (const auto& [a, sg] : s) {
+        const AtomDef& def = fAtoms[a];
+        bool           on;
+        if (def.kind == AtomDef::kOrig) {
+            on = (def.orig.delay > 0 ? def.orig.clock : clockOf(def.orig.base)) == clk;
+        } else if (def.kind == AtomDef::kProduct) {
+            on = holdsClock(fSums[def.sum], clk);
+        } else {
+            on = holdsClock({{def.u, 1}}, clk) || holdsClock({{def.v, 1}}, clk);
+        }
+        if (on) {
+            return true;
+        }
+    }
+    return false;
 }
 
 Tree Planner::buildAtom(int a, std::unordered_map<Tree, Tree>& memo)
@@ -800,7 +835,7 @@ Tree Planner::buildAtom(int a, std::unordered_map<Tree, Tree>& memo)
             // a tap has no clock of its own : it is read on its own clock.
             Tree clk = def.orig.clock;
             if (clk == nullptr) {
-                clk = fRegions ? sigClockOf(def.orig.base) : clkSamples();
+                clk = fRegions ? clockOf(def.orig.base) : clkSamples();
             }
             if (auto c = memo.find(clk); c != memo.end()) {
                 clk = c->second;
@@ -1209,6 +1244,9 @@ Tree shareSums(Tree L, std::unordered_map<Tree, Tree>* image)
 {
     Planner p(L);
     p.fRegions = hasClockRegion(L);
+    if (p.fRegions) {
+        p.fClocks = sigClocks(L, "in the sharing of the sums");
+    }
     p.collect(L);
     p.plan();
     bool any = false;

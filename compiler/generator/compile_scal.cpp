@@ -720,7 +720,6 @@ Tree ScalarCompiler::prepare(Tree LS)
         // constant itself : 1' in a region is the constant delayed on the clock of the region)
         typeAnnotation(L2, true);
         L2 = settleExits(L2);
-        stage(L2, "settleExits");
         L2 = insertViews(L2);
         typeAnnotation(L2, true);
         stage(L2, "insertViews");
@@ -779,6 +778,7 @@ Tree ScalarCompiler::prepare(Tree LS)
             endTiming("Sum lowering");
         };
         callWithLargeStack(lsOnly);
+        stage(L2, "lowerSums");
     }
     if (gGlobal->optionApplies(global::ScopedOption::kGateEquiv)) {
         // spec LA-PAIRE-CANONIQUE : the canonical form of the gated
@@ -791,6 +791,7 @@ Tree ScalarCompiler::prepare(Tree LS)
             endTiming("gatequiv");
         };
         callWithLargeStack(gq);
+        stage(L2, "gatequivNormalize");
     }
 
     startTiming("conditionAnnotation");
