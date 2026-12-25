@@ -21,6 +21,7 @@
 
 #include <algorithm>
 
+#include "choiceSchema.h"
 #include "clockRegionSchema.h"
 #include "exception.hh"
 
@@ -31,22 +32,25 @@ const double clockRegionSchema::fHorMargin(10);
 const double clockRegionSchema::fBotMargin(10);
 const double clockRegionSchema::fMinWidth(50);
 
-schema* makeClockRegionSchema(schema* s, const string& name, const string& rate)
+schema* makeClockRegionSchema(schema* s, const string& name, const string& rate,
+                              const vector<muxSchema*>& targets)
 {
-    return new clockRegionSchema(s, name, rate);
+    return new clockRegionSchema(s, name, rate, targets);
 }
 
 /**
  * A frame around the schema, with room above it for the keyword and the rate input.
  */
-clockRegionSchema::clockRegionSchema(schema* s, const string& name, const string& rate)
+clockRegionSchema::clockRegionSchema(schema* s, const string& name, const string& rate,
+                                     const vector<muxSchema*>& targets)
     : schema(s->inputs() + (rate.empty() ? 0 : 1), s->outputs(),
              max(max(fMinWidth, s->width() + 2 * fHorMargin), (4 + name.size()) * dLetter),
              s->height() + fTopMargin + fBotMargin),
       fSchema(s),
       fName(name),
       fRate(rate),
-      fRateInputs(rate.empty() ? 0 : 1)
+      fRateInputs(rate.empty() ? 0 : 1),
+      fTargets(targets)
 {
     for (unsigned int i = 0; i < inputs(); i++) {
         fInputPoint.push_back(point(0, 0));
@@ -163,6 +167,17 @@ void clockRegionSchema::draw(device& dev)
         } else {
             // the label ends inside the frame, whatever its length
             dev.label(p.x - 2 - rateWidth(), p.y, fRate.c_str());
+        }
+
+        // the command of the targets
+        const double s = (orientation() == kLeftRight) ? 1 : -1;
+        double       from = p.x + s * (rateWidth() + 5);
+        for (const muxSchema* m : fTargets) {
+            const point t = m->command();
+            dev.dasharray(from, p.y, t.x, p.y);
+            dev.dasharray(t.x, p.y, t.x, t.y);
+            dev.fleche(t.x, t.y, 90, orientation());
+            from = t.x;
         }
     }
 }

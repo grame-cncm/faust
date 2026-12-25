@@ -31,7 +31,8 @@
  * The frame of a clock region : ondemand, upsampling, downsampling, interleaved or oneof. With a
  * rate label, it has one input more than the schema it encloses, the rate of the derived
  * clock or the selector of a circuit, drawn first ; with an empty one (interleaved), it has the
- * inputs of that schema.
+ * inputs of that schema. The targets are the multiplexers of that schema that the rate input
+ * commands, from its inputs to its outputs : a dashed line goes from the label to each of them.
  * The constructor is private : use makeClockRegionSchema.
  */
 
@@ -45,12 +46,14 @@ class clockRegionSchema : public schema {
     std::string        fName;         // the keyword, displayed on the frame
     std::string        fRate;         // the label of the rate input, empty when there is none
     unsigned int       fRateInputs;   // 1 with a rate input, 0 without
+    std::vector<muxSchema*> fTargets;  // what the rate input commands
     std::vector<point> fInputPoint;   // input points
     std::vector<point> fOutputPoint;  // output points
 
    public:
     friend schema* makeClockRegionSchema(schema* s, const std::string& name,
-                                         const std::string& rate);
+                                         const std::string& rate,
+                                         const std::vector<muxSchema*>& targets);
 
     virtual void  place(double ox, double oy, int orientation);
     virtual void  draw(device& dev);
@@ -59,7 +62,8 @@ class clockRegionSchema : public schema {
     virtual void  collectTraits(collector& c);
 
    private:
-    clockRegionSchema(schema* s, const std::string& name, const std::string& rate);
+    clockRegionSchema(schema* s, const std::string& name, const std::string& rate,
+                      const std::vector<muxSchema*>& targets);
     double rateWidth() const;  // an estimate of the width of the rate label
 };
 

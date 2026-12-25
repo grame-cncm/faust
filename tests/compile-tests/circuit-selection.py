@@ -281,7 +281,7 @@ def main():
         svg = cwd / "t-svg" / "process.svg"
         drawn = svg.read_text() if svg.is_file() else ""
         errors = [] if "oneof(1,1" in text else ["-e does not print the selection"]
-        errors += [f"-svg does not show the label {w}" for w in ("oneof", "choice") if f">{w}</text>" not in drawn]
+        errors += [f"-svg does not show the label {w}" for w in ("oneof(1, 1)", "choice") if f">{w}</text>" not in drawn]
         verdict("-e, -svg", errors, "the selection is printed and drawn")
 
         # the comparison must see a definition that chooses another circuit

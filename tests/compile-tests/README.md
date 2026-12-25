@@ -19,7 +19,7 @@ FAUST=<binary>` runs those that need only faust and a C/C++ compiler
 `family-writable`, `filter-gain`, `hoist-negation`, `llvm-foreign-functions`,
 `mapp-remainders`, `multiplicative-algebra`, `phase-decisions`,
 `infinite-coefficients`, `integer-pow`, `defined-integer-operations`, `power-nature`,
-`svg-inner-process`, `svg-root-name`, `trig-special-angles`) ;
+`region-diagrams`, `svg-inner-process`, `svg-root-name`, `trig-special-angles`) ;
 `make check-scripts-all` runs every one, the others needing Java, Julia,
 Cargo, Node, the Xilinx `ap_fixed.h` header or the static libfaust of the build
 (`SCRIPT_ARGS` passes their paths). One verdict per script ; the target fails when one script fails.
@@ -785,6 +785,21 @@ function, constant and variable. With a faust built without the LLVM backend
 
 ```sh
 python3 tests/compile-tests/llvm-foreign-functions.py --faust build/bin/faust
+```
+
+### The diagrams of the clock regions
+
+`region-diagrams.py` draws thirteen programs with `-svg`, `-ps` and `-sst 4`
+and reads the svg files : the title and the labels of `ondemand`,
+`upsampling` (`× rate`), `downsampling` (`÷ rate`), `interleaved` and
+`oneof` ; the numbered cells of the frames up to 16 samples, the
+multiplexers, the bundles and the file of the circuit beyond ; the
+multiplexers of `oneof`, whose size does not depend on its circuits ; the
+output wire, that goes beyond the frame. One program folds a diagram inside
+a region, which used to crash `-sst`.
+
+```sh
+python3 tests/compile-tests/region-diagrams.py --faust build/bin/faust
 ```
 
 ### The diagram of a program that calls an inner process

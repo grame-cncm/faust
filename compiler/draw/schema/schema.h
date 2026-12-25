@@ -176,10 +176,14 @@ schema* makeTopSchema(schema* s1, double margin, const std::string& text, const 
 schema* makeDecorateSchema(schema* s1, double margin, const std::string& text);
 schema* makeConnectorSchema();
 schema* makeRouteSchema(unsigned int inputs, unsigned int outputs, const std::vector<int>& routes);
+class muxSchema;
+
 schema* makeCellsSchema(unsigned int signals, unsigned int k, bool split);
 schema* makeWideFrameSchema(unsigned int n, unsigned int m, unsigned int k,
                             const std::string& name, const std::string& color,
                             const std::string& link);
-schema* makeClockRegionSchema(schema* s, const std::string& name, const std::string& rate);
+schema* makeChoiceSchema(const std::vector<schema*>& circuits);
+schema* makeClockRegionSchema(schema* s, const std::string& name, const std::string& rate,
+                              const std::vector<muxSchema*>& targets = std::vector<muxSchema*>());
 
 #endif

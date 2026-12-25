@@ -45,6 +45,8 @@
 #include "blockSchema.h"
 #include "boxcomplexity.hh"
 #include "boxes.hh"
+#include "boxslices.hh"
+#include "choiceSchema.h"
 #include "compatibility.hh"
 #include "description.hh"
 #include "devLib.h"
@@ -810,33 +812,31 @@ static schema* generateInsideSchema(Tree t, const StepContext* ctx)
         }
 
     } else if (isBoxOneOf(t, a, b, c)) {
-        // each input feeds the n circuits, each output reads the n circuits, one at a time ; the
-        // first input is the selector
         int p, q;
         if (isBoxInt(a, &p) && isBoxInt(b, &q)) {
-            schema*     body = generateDiagramSchema(c);
-            const int   n    = (p > 0) ? body->inputs() / p : body->outputs() / q;
-            vector<int> in, out;
-            for (int e = 0; e < p; e++) {
-                for (int i = 0; i < n; i++) {
-                    in.push_back(e + 1);
-                    in.push_back(i * p + e + 1);
-                }
+            int ins, outs;
+            getBoxType(c, &ins, &outs);
+            const int       n = (p > 0) ? ins / p : outs / q;
+            vector<Tree>    slices;
+            vector<schema*> parts;
+            if (!boxSlices(c, p, q, slices)) {
+                slices.assign(1, c);  // C is drawn whole
             }
-            for (int e = 0; e < q; e++) {
-                for (int i = 0; i < n; i++) {
-                    out.push_back(i * q + e + 1);
-                    out.push_back(e + 1);
-                }
+            for (Tree slice : slices) {
+                parts.push_back(generateDiagramSchema(slice));
             }
-            schema* inside = body;
-            if (q > 0) {
-                inside = makeSeqSchema(inside, makeRouteSchema(n * q, q, out));
-            }
+            schema*            choice = makeChoiceSchema(parts);
+            vector<muxSchema*> targets;
             if (p > 0) {
-                inside = makeSeqSchema(makeRouteSchema(p, n * p, in), inside);
+                targets.push_back(makeMuxSchema(n, p, true));
+                choice = makeSeqSchema(targets.back(), choice);
             }
-            return makeClockRegionSchema(inside, "oneof", "choice");
+            if (q > 0) {
+                targets.push_back(makeMuxSchema(n, q, false));
+                choice = makeSeqSchema(choice, targets.back());
+            }
+            const string title = "oneof(" + to_string(p) + ", " + to_string(q) + ")";
+            return makeClockRegionSchema(choice, title, "choice", targets);
         } else {
             stringstream error;
             error << "ERROR : file " << __FILE__ << ':' << __LINE__ << ", invalid oneof expression : " << boxpp(t)
