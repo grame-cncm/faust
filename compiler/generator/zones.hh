@@ -66,8 +66,20 @@
  *  - outside the region, when its clock is a subdivision, an upsampling : they are computed
  *    once, not at each of the N instants. An operation never goes down through a
  *    subdivision, and it is kept in a variable (hoisted) rather than written in line in the
- *    loop that reads it.
+ *    loop that reads it ;
+ *  - in each of the circuits of a selection that read it, when there are several and not all :
+ *    one of them runs at most. Each copy has its own node, the copy key (the operation, the
+ *    zone of the copy), and its own variable.
  * An operation whose past is read, a delay line, stays on its clock.
+ *
+ * The circuits of a selection, oneof, are on n clocks of one parent, and exactly one of them
+ * runs at each instant of the parent. Their zones, the cases, are put in one more zone, the
+ * choice : a node of the parent's zone that holds the n cases and nothing else, the body of a
+ * 'switch' on the selector. A computation of the parent cannot be ordered between two cases :
+ * an input of the selection would depend on its output in the same instant. The assignment of
+ * an output OneOf(sel, clks, ys) by the circuit number i has its own node, the case key (i, the
+ * output), executed in the case ; the output depends on its case keys. The cases read the
+ * selector and not their cadence, sel == i.
  *
  * Seen from the zone that contains it, a zone counts for one node. Each zone is ordered
  * alone, and the order of a zone takes the place of its node in the order of the zone that
@@ -143,6 +155,11 @@ class Zones {
     /// outside of it : it needs a variable
     bool hoisted(Tree sig) const { return fHoisted.count(sig) > 0; }
 
+    /// true for a copy key, whose operation is then given
+    static bool isCopyKey(Tree node, Tree& sig);
+    /// The emission enters the zone of a copy : until the next one, it is the zone of the operation
+    void enterCopy(Tree key);
+
     /// The signals and the exit keys in the order of their execution : each zone in one
     /// piece, at the place of its node in the zone that contains it
     std::vector<Tree> order();
@@ -161,12 +178,26 @@ class Zones {
     /// true for an exit key, whose exit is then given
     static bool isExitKey(Tree node, Tree& up);
 
+    /// The case key of the circuit number i of an output of a selection : the assignment of the
+    /// output by that circuit
+    static Tree caseKey(Tree oneof, int i);
+    /// true for a case key, whose output and circuit are then given
+    static bool isCaseKey(Tree node, Tree& oneof, int& i);
+
     /// The clocks of a region, from the child of the clock of the samples down to clk ;
     /// empty for the clock of the samples and for the root clock
     static std::vector<Tree> chain(Tree clk);
 
     static bool isZone(Tree t);
+    /// The clock of a zone, or the choice of the zone that holds the cases of a selection
     static Tree zoneClock(Tree zone);
+    /// A choice : its selector and its clocks, CHOICE(sel, c0, c1, ...)
+    static bool isChoice(Tree t);
+    static Tree choiceSelector(Tree choice) { return choice->branch(0); }
+    /// The clocks of the circuits that may be chosen : the cadence of the others is 0
+    static std::vector<Tree> choiceClocks(Tree choice);
+    /// The number of the circuit of a choice that is on the clock clk
+    static int  choiceCase(Tree choice, Tree clk);
     static Tree zoneParent(Tree zone);
 
 
@@ -177,9 +208,16 @@ class Zones {
     std::map<std::pair<Tree, Tree>, int>    fExitRanks;     ///< (exit key, its clock) -> the rank where it is assigned
     std::unordered_map<Tree, Tree>          fZones;         ///< the zone of each signal
     std::unordered_set<Tree>                fHoisted;       ///< see hoisted
+    std::unordered_map<Tree, Tree>          fChoices;       ///< the clock of a circuit of a selection -> its choice
+    std::unordered_map<Tree, std::vector<Tree>> fCopies;    ///< the zones of an operation that is copied
     std::vector<Tree>                       fNodes;         ///< the signals and the keys
     bool                                    fHasRegions = false;
 
+    /// The signal that decides whether a clock runs : its cadence, or the selector of its choice
+    Tree guardOf(Tree clk) const;
+    /// The zone of the clock clk in the zone of its parent, inside the zone of its choice when
+    /// it has one
+    Tree innerZone(Tree clk, Tree parent) const;
     /// The zone of the clock of a node
     Tree clockZone(Tree node);
     /// Puts each operation without memory in the zone where it is computed
@@ -187,5 +225,8 @@ class Zones {
 
     /// What a node needs in the instant where it is executed : its immediate dependencies,
     /// and the cadences of the clock on which it is executed
-    std::vector<Tree> needs(Tree node) const;
+    std::vector<Tree> operands(Tree node) const;
+    /// The same, once the zones are settled : for an operand that is copied, its copy in the
+    /// zone of the node
+    std::vector<Tree> needs(Tree node);
 };

@@ -383,6 +383,94 @@ int Zones::entrySize(Tree key)
     return tree2int(size);
 }
 
+// The case key of an output of a selection : CASE(output, i)
+static Sym caseSym()
+{
+    static Sym s = symbol("CASE");
+    return s;
+}
+
+Tree Zones::caseKey(Tree oneof, int i)
+{
+    Tree num = tree(i);
+    return tree(caseSym(), oneof, num);
+}
+
+bool Zones::isCaseKey(Tree node, Tree& oneof, int& i)
+{
+    Tree num;
+    if (!isTree(node, caseSym(), oneof, num)) {
+        return false;
+    }
+    i = tree2int(num);
+    return true;
+}
+
+// The copy key of an operation without memory computed in several cases : COPY(operation, zone)
+static Sym copySym()
+{
+    static Sym s = symbol("COPY");
+    return s;
+}
+
+// The choice of a selection, CHOICE(sel, c0, c1, ...) : the outputs of one selection have the
+// same selector and the same clocks, and one choice
+static Sym choiceSym()
+{
+    static Sym s = symbol("CHOICE");
+    return s;
+}
+
+bool Zones::isChoice(Tree t)
+{
+    return t->node() == Node(choiceSym());
+}
+
+/// true for the clock of a circuit that is proved never chosen
+static bool isNever(Tree clk)
+{
+    int r;
+    return isSigInt(clkCadence(clk), &r) && r == 0;
+}
+
+vector<Tree> Zones::choiceClocks(Tree choice)
+{
+    vector<Tree> clks;
+    for (int k = 1; k < choice->arity(); k++) {
+        if (!isNever(choice->branch(k))) {
+            clks.push_back(choice->branch(k));
+        }
+    }
+    return clks;
+}
+
+int Zones::choiceCase(Tree choice, Tree clk)
+{
+    for (int k = 1; k < choice->arity(); k++) {
+        if (choice->branch(k) == clk) {
+            return k - 1;
+        }
+    }
+    faustassert(false);
+    return -1;
+}
+
+Tree Zones::guardOf(Tree clk) const
+{
+    auto c = fChoices.find(clk);
+    return (c != fChoices.end()) ? choiceSelector(c->second) : clkCadence(clk);
+}
+
+Tree Zones::innerZone(Tree clk, Tree parent) const
+{
+    Tree rk = tree(0);
+    auto c  = fChoices.find(clk);
+    if (c != fChoices.end()) {
+        parent = tree(zoneSym(), c->second, rk, parent);
+    }
+    return tree(zoneSym(), clk, rk, parent);
+}
+
 Tree Zones::exitKey(Tree up)
 {
     return tree(exitSym(), up);
@@ -458,9 +546,18 @@ Zones::Zones(Tree L, const digraph<Tree>& G) : fGraph(G)
     // (an exit is enough : a region may compute nothing on its own clock, the exit of a
     // constant for instance)
     for (Tree n : fGraph.nodes()) {
-        if (isSigUp(n) || isSigBraid(n) || !chain(clockOf(n)).empty()) {
+        Tree sel;
+        tvec clks, ys;
+        if (isSigOneOf(n, sel, clks, ys)) {
+            tvec br{sel};
+            br.insert(br.end(), clks.begin(), clks.end());
+            Tree choice = tree(choiceSym(), br);
+            for (Tree c : clks) {
+                fChoices[c] = choice;
+            }
             fHasRegions = true;
-            break;
+        } else if (isSigUp(n) || isSigBraid(n) || !chain(clockOf(n)).empty()) {
+            fHasRegions = true;
         }
     }
     if (fHasRegions) {
@@ -489,14 +586,13 @@ void Zones::settle(Tree L)
         fNodes.push_back(n);
         const vector<Tree> clocks = chain(clockOf(n));
         for (Tree a : clocks) {
-            Tree r = clkCadence(a);
-            guards[r].push_back(a);
+            guards[guardOf(a)].push_back(a);
         }
-        for (Tree d : needs(n)) {
+        for (Tree d : operands(n)) {
             work.push_back(d);
             bool guard = false;
             for (Tree a : clocks) {
-                guard = guard || clkCadence(a) == d;
+                guard = guard || guardOf(a) == d;
             }
             if (!guard) {
                 readers[d].push_back(n);
@@ -520,8 +616,7 @@ void Zones::settle(Tree L)
     auto zoneOfClock = [&](Tree clk) {
         Tree zone = gGlobal->nil;
         for (Tree a : chain(clk)) {
-            Tree rk = tree(0);
-            zone    = tree(zoneSym(), a, rk, zone);
+            zone = innerZone(a, zone);
         }
         return zone;
     };
@@ -532,26 +627,28 @@ void Zones::settle(Tree L)
         }
         return zones;
     };
-    function<Tree(Tree)> place = [&](Tree n) -> Tree {
-        if (auto z = fZones.find(n); z != fZones.end()) {
-            return z->second;
-        }
-        Tree own = clockZone(n);
-        // (a value computed once per block or at the initialization is not in a zone)
-        if (pinned.count(n) || !isMemoryless(n) ||
-            getCertifiedSigType(n)->variability() != kSamp) {
-            fZones[n] = own;
-            return own;
-        }
+    function<Tree(Tree)> place;
+    // the zones that read a node : the zone of each reader, or the zones of its copies
+    auto readingPaths = [&](Tree n) {
         vector<vector<Tree>> paths;
         for (Tree r : readers[n]) {
-            paths.push_back(path(place(r)));
+            Tree zone = place(r);
+            if (auto c = fCopies.find(r); c != fCopies.end()) {
+                for (Tree z : c->second) {
+                    paths.push_back(path(z));
+                }
+            } else {
+                paths.push_back(path(zone));
+            }
         }
         for (Tree a : guards[n]) {
             paths.push_back(path(zoneOfClock(clkParent(a))));
         }
-        Tree   zone  = own;
-        size_t depth = path(own).size();
+        return paths;
+    };
+    // from the zone of the given depth, the smallest zone that holds the paths, no subdivision
+    // being entered
+    auto descend = [&](Tree n, const vector<vector<Tree>>& paths, Tree zone, size_t depth) {
         for (bool down = !paths.empty(); down;) {
             Tree next = nullptr;
             for (const vector<Tree>& p : paths) {
@@ -567,6 +664,21 @@ void Zones::settle(Tree L)
                 depth++;
             }
         }
+        if (!isNil(zone) && isChoice(zoneClock(zone))) {
+            // read by several circuits of a selection. When some of the others do not read it,
+            // it is copied in each of those that do : one of them runs at most, it is computed
+            // once at most, and not at all for the others. When they all read it, it is computed
+            // before the choice.
+            map<Tree, vector<vector<Tree>>, treeorder> cases;
+            for (const vector<Tree>& p : paths) {
+                cases[p[depth]].push_back(p);
+            }
+            if (cases.size() < choiceClocks(zoneClock(zone)).size()) {
+                return pair<Tree, size_t>(zone, depth);
+            }
+            zone = zoneParent(zone);
+            depth--;
+        }
         for (const vector<Tree>& p : paths) {
             for (size_t k = depth; k < p.size(); k++) {
                 if (isSubdivision(zoneClock(p[k]))) {
@@ -574,12 +686,103 @@ void Zones::settle(Tree L)
                 }
             }
         }
-        fZones[n] = zone;
-        return zone;
+        return pair<Tree, size_t>(zone, depth);
+    };
+    place = [&](Tree n) -> Tree {
+        if (auto z = fZones.find(n); z != fZones.end()) {
+            return z->second;
+        }
+        Tree own = clockZone(n);
+        // (a value computed once per block or at the initialization is not in a zone)
+        if (pinned.count(n) || !isMemoryless(n) ||
+            getCertifiedSigType(n)->variability() != kSamp) {
+            fZones[n] = own;
+            return own;
+        }
+        // the zones where it is computed : one, or one for each copy
+        vector<Tree>                                          zones;
+        function<void(const vector<vector<Tree>>&, Tree, size_t)> settleIn =
+            [&](const vector<vector<Tree>>& paths, Tree from, size_t first) {
+                const auto [zone, depth] = descend(n, paths, from, first);
+                if (isNil(zone) || !isChoice(zoneClock(zone))) {
+                    zones.push_back(zone);
+                    return;
+                }
+                for (Tree clk : choiceClocks(zoneClock(zone))) {
+                    vector<vector<Tree>> inCase;
+                    for (const vector<Tree>& p : paths) {
+                        if (zoneClock(p[depth]) == clk) {
+                            inCase.push_back(p);
+                        }
+                    }
+                    if (!inCase.empty()) {
+                        settleIn(inCase, inCase[0][depth], depth + 1);
+                    }
+                }
+            };
+        const vector<vector<Tree>> paths = readingPaths(n);
+        settleIn(paths, own, path(own).size());
+        if (zones.size() > 1) {
+            fCopies[n] = zones;
+        }
+        fZones[n] = zones[0];
+        return zones[0];
     };
     for (Tree n : fNodes) {
         place(n);
     }
+    // a node that is copied is executed by its copies
+    vector<Tree> nodes;
+    for (Tree n : fNodes) {
+        auto c = fCopies.find(n);
+        if (c == fCopies.end()) {
+            nodes.push_back(n);
+            continue;
+        }
+        for (Tree z : c->second) {
+            Tree key    = tree(copySym(), n, z);
+            fZones[key] = z;
+            nodes.push_back(key);
+        }
+    }
+    fNodes = nodes;
+}
+
+bool Zones::isCopyKey(Tree node, Tree& sig)
+{
+    Tree zone;
+    return isTree(node, copySym(), sig, zone);
+}
+
+void Zones::enterCopy(Tree key)
+{
+    Tree       sig, zone;
+    const bool copy = isTree(key, copySym(), sig, zone);
+    faustassert(copy);
+    fZones[sig] = zone;
+}
+
+vector<Tree> Zones::needs(Tree node)
+{
+    Tree         sig;
+    Tree         reader = isCopyKey(node, sig) ? sig : node;
+    vector<Tree> ds     = operands(reader);
+    for (Tree& d : ds) {
+        auto c = fCopies.find(d);
+        if (c == fCopies.end()) {
+            continue;
+        }
+        // the copy whose zone holds the reader
+        Tree found = nullptr;
+        for (Tree z = zoneOf(node); found == nullptr && !isNil(z); z = zoneParent(z)) {
+            if (find(c->second.begin(), c->second.end(), z) != c->second.end()) {
+                found = tree(copySym(), d, z);
+            }
+        }
+        faustassert(found != nullptr);
+        d = found;
+    }
+    return ds;
 }
 
 Tree Zones::signalClock(Tree sig) const
@@ -598,20 +801,32 @@ Tree Zones::clockOf(Tree node) const
     if (isEntryKey(node, c, phase, x)) {
         return clkParent(c);  // a sample is written at each instant of the parent of the frames
     }
+    if (int i; isCaseKey(node, up, i)) {
+        return up->branch(1 + 2 * i);  // the clock of the circuit number i
+    }
     return signalClock(node);
 }
 
-vector<Tree> Zones::needs(Tree node) const
+vector<Tree> Zones::operands(Tree node) const
 {
     vector<Tree> ds;
     Tree         up, c;
-    tvec         ys;
+    tvec         clks, ys;
     Tree eclk, ephase, ex;
     if (isEntryKey(node, eclk, ephase, ex)) {
         ds.push_back(ex);  // the writing of a sample reads the input and the phase
         ds.push_back(ephase);
     } else if (isSigUnbraid(node)) {
         ds.push_back(entryKey(node));  // a sample is read once the frame is written
+    } else if (int i; isCaseKey(node, up, i)) {
+        ds.push_back(up->branch(2 + 2 * i));  // the assignment reads the result of the circuit
+    } else if (Tree sel; isSigOneOf(node, sel, clks, ys)) {
+        ds.push_back(sel);
+        for (size_t k = 0; k < clks.size(); k++) {
+            if (!isNever(clks[k])) {
+                ds.push_back(caseKey(node, int(k)));  // read once it is assigned, by each circuit
+            }
+        }
     } else if (isExitKey(node, up) && isExit(up, c, ys)) {
         ds = ys;  // the assignment reads the signals of the region
     } else if (isExit(node, c, ys)) {
@@ -626,7 +841,7 @@ vector<Tree> Zones::needs(Tree node) const
         }
     }
     for (Tree a : chain(clockOf(node))) {
-        Tree r = clkCadence(a);
+        Tree r = guardOf(a);
         if (r != node) {
             ds.push_back(r);
         }
@@ -647,12 +862,13 @@ int Zones::rank(Tree sig, Tree clk)
     }
     fRanks[key] = -1;
     int k = 0;
-    for (Tree d : needs(sig)) {
+    for (Tree d : operands(sig)) {
         k = max(k, rank(d, clk));
     }
     Tree up, c;
     tvec ys;
-    if (isExitKey(sig, up) && isExit(up, c, ys) && c == clk) {
+    if (int i; (isExitKey(sig, up) && isExit(up, c, ys) && c == clk) ||
+               (isCaseKey(sig, up, i) && clockOf(sig) == clk)) {
         // the exit of the clock is assigned in the zone of that rank, and crossed by its
         // readers : the only rule that adds a detour
         fExitRanks[key] = k;
@@ -694,8 +910,7 @@ Tree Zones::clockZone(Tree sig)
                   << text.str() << endl;
             throw faustexception(error.str());
         }
-        Tree rk = tree(k);
-        zone    = tree(zoneSym(), a, rk, zone);
+        zone = innerZone(a, zone);
     }
     return zone;
 }
@@ -760,6 +975,19 @@ vector<Tree> Zones::order()
     // each zone is ordered alone ; the order of a zone takes the place of its node
     vector<Tree>                 result;
     function<void(Tree)> emit = [&](Tree zone) {
+        if (!isNil(zone) && isChoice(zoneClock(zone))) {
+            // the cases of a choice, that do not depend on each other, in the order of its circuits
+            Tree                    choice = zoneClock(zone);
+            const digraph<Tree>&    g      = graphs[zone];
+            for (Tree clk : choiceClocks(choice)) {
+                Tree rk    = tree(0);
+                Tree inner = tree(zoneSym(), clk, rk, zone);
+                if (g.nodes().count(inner)) {
+                    emit(inner);
+                }
+            }
+            return;
+        }
         const schedule<Tree> s = dfschedule(graphs[zone]);
         for (Tree e : s.elements()) {
             if (isZone(e)) {

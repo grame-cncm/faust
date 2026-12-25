@@ -100,10 +100,13 @@ class ScalarCompiler : public Compiler {
     std::set<std::string>              fGuardsDeclared;    // the guards that are declared
     std::set<std::string>              fGuardsEmitted;     // the guards that are computed : block and guard
     std::map<Tree, std::string, treeorder> fLoopHeaders;   // the zone of a subdivision -> the header of its loop
-    std::vector<std::string>           fOpenLoops;         // the loops whose statements are being emitted
-    std::map<std::string, size_t>      fLoopStart;         // a loop -> its first statement
-    std::map<std::string, std::vector<Statement>> fLoopPost;  // a loop -> what ends each of its iterations
-    std::set<std::string>              fIotasAdvanced;     // the counts of instants that advance in their loop
+    std::map<Tree, std::string, treeorder> fChoiceNames;   // the choice of a selection of circuits -> its selector
+    // the blocks that end the instants of the clocks they hold : the loop of a subdivision and
+    // the case of a selection of circuits
+    std::vector<std::string>           fOpenBlocks;        // the ones whose statements are being emitted
+    std::map<std::string, size_t>      fBlockStart;        // a block -> its first statement
+    std::map<std::string, std::vector<Statement>> fBlockPost;  // a block -> what ends an instant in it
+    std::set<std::string>              fIotasAdvanced;     // the counts of instants that advance in their block
     bool                               fGuardEmission = false;  // the guards are computed when they are asked
     std::map<std::string, std::string> fRegionIotas;       // guard -> the count of instants of its clock
     std::map<Tree, std::string, treeorder> fExitNames;     // the exit of a region -> its variable
@@ -299,14 +302,19 @@ class ScalarCompiler : public Compiler {
     std::string zonePath(Tree zone);
     std::string zoneBlock(Tree zone, const std::string& parent);
     void        addStatePost(const std::string& ccs, const std::string& code);
-    void        enterBlocks(const std::string& path);
-    void        closeLoop(const std::string& loop);
+    void        leaveBlocks(const std::string& path);
+    void        enterZone(Tree zone);
+    void        closeBlock(const std::string& block);
     std::string iotaName(const std::string& guard);
     std::string iotaOf(Tree line) { return iotaName(getConditionCode(line)); }
     std::string generateUp(Tree sig, Tree y);
     std::string generateExit(Tree up);
     std::string generateEntry(Tree key);
+    std::string oneOfName(Tree sig);
+    void        generateCase(Tree sig, int i);
+    std::string generateOneOf(Tree sig);
     std::string guardedValue(Tree sig, const std::string& exp);
+    void        addLocalValue(Tree sig, const std::string& decl, const std::string& name, const std::string& value);
 
     // code generation
     std::string         generateXtended(Tree sig);

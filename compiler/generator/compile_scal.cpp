@@ -1342,8 +1342,10 @@ void ScalarCompiler::buildZones(Tree L)
     }
 }
 
-/// A path of blocks without its last elements : up to its last loop, "" when it has none
-static string loopPrefix(const string& path)
+/// A path of blocks without its last elements : up to the last block that ends the instants of
+/// its clocks, the loop of a subdivision or the case of a selection of circuits, "" when it
+/// has none
+static string closingPrefix(const string& path)
 {
     size_t from = 0, end = string::npos;
     while (from <= path.size()) {
@@ -1351,12 +1353,18 @@ static string loopPrefix(const string& path)
         if (sep == string::npos) {
             sep = path.size();
         }
-        if (path.compare(from, 4, "for ") == 0) {
+        if (path.compare(from, 4, "for ") == 0 || path.compare(from, 5, "case ") == 0) {
             end = sep;
         }
         from = sep + 1;
     }
     return (end == string::npos) ? "" : path.substr(0, end);
+}
+
+/// true for a path that goes through the loop of a subdivision
+static bool inLoop(const string& path)
+{
+    return path.compare(0, 4, "for ") == 0 || path.find(string(1, kBlockSeparator) + "for ") != string::npos;
 }
 
 /// true when the path is in the block, the block itself or one of its inner blocks
@@ -1376,10 +1384,41 @@ static bool inBlock(const string& path, const string& block)
  *
  * The zone of a subdivision, the clock of an upsampling, is the body of a loop over the N
  * instants of the clock in one instant of the parent. Each zone has its own loop.
+ *
+ * The zone of the choice of a selection of circuits is the body of a 'switch' on its selector,
+ * and the zone of a circuit is a case. The selector is a variable, computed as a guard is : at
+ * each instant of the parent, or once per block when it is a control.
  */
 string ScalarCompiler::zoneBlock(Tree zone, const string& parent)
 {
-    Tree clk     = Zones::zoneClock(zone);
+    Tree clk = Zones::zoneClock(zone);
+    if (Zones::isChoice(clk)) {
+        auto c = fChoiceNames.find(clk);
+        if (c == fChoiceNames.end()) {
+            c = fChoiceNames.insert({clk, getFreshID("iChoice")}).first;
+        }
+        const string name = c->second;
+        if (fGuardEmission) {
+            Tree         sel   = Zones::choiceSelector(clk);
+            const bool   slow  = getCertifiedSigType(sel)->variability() < kSamp;
+            const string place = slow ? "" : parent;
+            if (fGuardsEmitted.insert(place + kBlockSeparator + name).second) {
+                const string value = CS(sel);
+                if (slow) {
+                    fClass->addZone2(subst("int \t$0 = $1;", name, value));
+                } else {
+                    if (fGuardsDeclared.insert(name).second) {
+                        fClass->addZone2(subst("int \t$0 = 0;", name));
+                    }
+                    fClass->addExecCode(Statement(parent, subst("$0 = $1;", name, value)));
+                }
+            }
+        }
+        return subst("switch $0 ($1)", T(int(Zones::choiceClocks(clk).size())), name);
+    }
+    if (Tree out = Zones::zoneParent(zone); !isNil(out) && Zones::isChoice(Zones::zoneClock(out))) {
+        return subst("case $0", T(Zones::choiceCase(Zones::zoneClock(out), clk)));
+    }
     Tree cadence = clkCadence(clk);
     if (int n; isSigInt(cadence, &n) && n >= 2) {
         auto h = fLoopHeaders.find(zone);
@@ -1421,66 +1460,88 @@ string ScalarCompiler::zonePath(Tree zone)
 /**
  * A statement that advances a state at the end of an instant : the rotation of a delay
  * line, a count of instants. It ends the sample, in the block of its clock. In the loop of
- * a subdivision it ends each iteration : it is kept, and emitted when the loop is closed.
+ * a subdivision it ends each iteration, and in the case of a selection of circuits nothing
+ * reads the line after the case : it is kept, and emitted when the block is closed.
  */
 void ScalarCompiler::addStatePost(const string& ccs, const string& code)
 {
-    const string loop = loopPrefix(ccs);
-    if (loop.empty()) {
+    const string block = closingPrefix(ccs);
+    if (block.empty()) {
         fClass->addPostCode(Statement(ccs, code));
     } else {
-        fLoopPost[loop].push_back(Statement(ccs, code));
+        fBlockPost[block].push_back(Statement(ccs, code));
     }
 }
 
+/// true for the path of a loop, false for the path of a case
+static bool isLoopPath(const string& path)
+{
+    const size_t cut = path.rfind(kBlockSeparator);
+    return path.compare((cut == string::npos) ? 0 : cut + 1, 4, "for ") == 0;
+}
+
 /**
- * The statements of a loop are complete : what ends each of its iterations is emitted. The
- * loop must be one block. The statements that were emitted meanwhile without its block are
+ * The statements of a loop or of a case are complete : what ends an instant in it is emitted.
+ *
+ * A loop must be one block. The statements that were emitted meanwhile without its block are
  * put in it, at their place : most of them belong to it (a statement that helps a
  * computation of the zone, written without the block of its signal), and a computation of
  * the outside compiled there, where it was first read, gives the same value at each
- * iteration.
+ * iteration. A case may be several blocks, its statements are executed under the same
+ * selector : the statements that are not its own stay where they are, before those that read
+ * them.
  */
-void ScalarCompiler::closeLoop(const string& loop)
+void ScalarCompiler::closeBlock(const string& block)
 {
     // (in the reverse of their order, as the statements that end a sample are printed : the
     // rotation of a line is written from its first cell and done from its last one)
-    const std::vector<Statement>& post = fLoopPost[loop];
+    const std::vector<Statement>& post = fBlockPost[block];
     for (auto st = post.rbegin(); st != post.rend(); ++st) {
         fClass->addExecCode(*st);
     }
-    fLoopPost.erase(loop);
+    fBlockPost.erase(block);
     for (const auto& [guard, name] : fRegionIotas) {
-        if (loopPrefix(guard) == loop && fIotasAdvanced.insert(name).second) {
+        if (closingPrefix(guard) == block && fIotasAdvanced.insert(name).second) {
             fClass->addExecCode(Statement(guard, subst("$0 = faust_wrap_add($0, 1);", name)));
         }
     }
-    fClass->encloseExecCode(fLoopStart[loop], loop);
-    fLoopStart.erase(loop);
+    if (isLoopPath(block)) {
+        fClass->encloseExecCode(fBlockStart[block], block);
+    }
+    fBlockStart.erase(block);
+}
+
+/// The loops and the cases that do not hold the blocks of 'path' are closed
+void ScalarCompiler::leaveBlocks(const string& path)
+{
+    while (!fOpenBlocks.empty() && !inBlock(path, fOpenBlocks.back())) {
+        const string block = fOpenBlocks.back();
+        fOpenBlocks.pop_back();
+        closeBlock(block);
+    }
 }
 
 /**
- * The emission goes on in the blocks of 'path' : the loops it leaves are closed, the loops
- * it enters are opened.
+ * The emission goes on in a zone. The loops and the cases that it leaves are closed first, then
+ * the zones that hold it are entered from the outermost : the guard or the selector of each one
+ * is computed in the block of its parent, before the loop or the case is opened.
  */
-void ScalarCompiler::enterBlocks(const string& path)
+void ScalarCompiler::enterZone(Tree zone)
 {
-    while (!fOpenLoops.empty() && !inBlock(path, fOpenLoops.back())) {
-        const string loop = fOpenLoops.back();
-        fOpenLoops.pop_back();
-        closeLoop(loop);
+    const bool emission = fGuardEmission;
+    fGuardEmission      = false;
+    leaveBlocks(zonePath(zone));
+    fGuardEmission = emission;
+    std::vector<Tree> zones;
+    for (Tree z = zone; !isNil(z); z = Zones::zoneParent(z)) {
+        zones.insert(zones.begin(), z);
     }
-    // the loops of the path, from the outermost
-    std::vector<string> loops;
-    for (string l = loopPrefix(path); !l.empty();) {
-        loops.insert(loops.begin(), l);
-        const size_t cut = l.rfind(kBlockSeparator);
-        l                = (cut == string::npos) ? "" : loopPrefix(l.substr(0, cut));
-    }
-    for (const string& l : loops) {
-        if (std::find(fOpenLoops.begin(), fOpenLoops.end(), l) == fOpenLoops.end()) {
-            fOpenLoops.push_back(l);
-            fLoopStart[l] = fClass->execSize();
+    for (Tree z : zones) {
+        const string path = zonePath(z);
+        if (closingPrefix(path) == path && !path.empty() &&
+            std::find(fOpenBlocks.begin(), fOpenBlocks.end(), path) == fOpenBlocks.end()) {
+            fOpenBlocks.push_back(path);
+            fBlockStart[path] = fClass->execSize();
         }
     }
 }
@@ -1582,6 +1643,42 @@ string ScalarCompiler::generateUp(Tree sig, Tree y)
 {
     (void)y;
     const string vname = generateExit(sig);
+    if (fOccMarkup->retrieve(sig)->getMaxDelay() > 0) {
+        return generateCacheCode(sig, vname);
+    }
+    return vname;
+}
+
+/**
+ * An output of a selection of circuits : a variable of the instant, that the circuit chosen
+ * assigns. It is not kept : a circuit runs at each instant of the parent of their clocks.
+ */
+string ScalarCompiler::oneOfName(Tree sig)
+{
+    auto v = fExitNames.find(sig);
+    if (v == fExitNames.end()) {
+        string ctype, vname;
+        getTypedNames(getCertifiedSigType(sig), "One", ctype, vname);
+        fClass->addZone2(subst("$0 \t$1 = 0;", ctype, vname));
+        v = fExitNames.insert({sig, vname}).first;
+    }
+    return v->second;
+}
+
+/// The assignment of an output of a selection by the circuit number i, in its case
+void ScalarCompiler::generateCase(Tree sig, int i)
+{
+    const string block = zonePath(fZones->zoneOf(Zones::caseKey(sig, i)));
+    const string value = CS(sig->branch(2 + 2 * i));
+    const string vname = oneOfName(sig);
+    fClass->addExecCode(Statement(block, subst("$0 = $1;", vname, value)));
+}
+
+/// An output of a selection, as a signal of the parent clock : its variable, and a delay line of
+/// the parent clock when the output is delayed there
+string ScalarCompiler::generateOneOf(Tree sig)
+{
+    const string vname = oneOfName(sig);
     if (fOccMarkup->retrieve(sig)->getMaxDelay() > 0) {
         return generateCacheCode(sig, vname);
     }
@@ -6587,16 +6684,17 @@ void ScalarCompiler::compileMultiSignalAux(Tree L)
     fGuardsDeclared.clear();
     fGuardsEmitted.clear();
     fLoopHeaders.clear();
-    fOpenLoops.clear();
-    fLoopStart.clear();
-    fLoopPost.clear();
+    fChoiceNames.clear();
+    fOpenBlocks.clear();
+    fBlockStart.clear();
+    fBlockPost.clear();
     fIotasAdvanced.clear();
     fRegionIotas.clear();
     fExitNames.clear();
     fGuardEmission = false;
     buildZones(L);
     if (fZones && (gGlobal->gSchedulerSwitch || gGlobal->gOpenMPSwitch)) {
-        throw faustexception("ERROR : a clock region (ondemand, upsampling, downsampling, interleaved) is not compiled "
+        throw faustexception("ERROR : a clock region (ondemand, upsampling, downsampling, interleaved, oneof) is not compiled "
                              "yet by the scheduler and OpenMP modes\n");
     }
     censusAdjacentReads(L);
@@ -7062,10 +7160,25 @@ void ScalarCompiler::compileMultiSignalAux(Tree L)
                 fCutAt = s;
             }
             if (fZones) {
-                enterBlocks(zonePath(fZones->zoneOf(s)));  // the loops that s leaves, and enters
+                enterZone(fZones->zoneOf(s));  // the loops and the cases that s leaves, and enters
             }
-            if (Tree up; Zones::isExitKey(s, up)) {
+            Tree up;
+            if (Zones::isExitKey(s, up)) {
                 generateExit(up);  // the variable of an exit is assigned in its region
+                gGlobal->gSTEP++;
+                continue;
+            }
+            if (Tree op; Zones::isCopyKey(s, op)) {
+                // an operation computed in several circuits of a selection : its code in this one,
+                // the code of another one is out of reach
+                fZones->enterCopy(s);
+                fCompileProperty.clear(op);
+                CS(op);
+                gGlobal->gSTEP++;
+                continue;
+            }
+            if (int circuit; Zones::isCaseKey(s, up, circuit)) {
+                generateCase(up, circuit);  // an output of a selection is assigned in each case
                 gGlobal->gSTEP++;
                 continue;
             }
@@ -7078,7 +7191,7 @@ void ScalarCompiler::compileMultiSignalAux(Tree L)
             gGlobal->gSTEP++;
         }
         if (fZones) {
-            enterBlocks("");  // every loop is closed
+            leaveBlocks("");  // every loop, every case is closed
         }
 
         std::map<Tree, int, treeorder> firstChan;
@@ -7300,6 +7413,8 @@ string ScalarCompiler::generateCode(Tree sig)
         return forceCacheCode(sig, CS(x));
     } else if (Tree uc, uy; isSigUp(sig, uc, uy)) {
         return generateUp(sig, uy);
+    } else if (isSigOneOf(sig)) {
+        return generateOneOf(sig);
     } else if (isSigUnbraid(sig)) {
         // The entry of an interleaved circuit : a cell of the buffer of the frame of the input. The
         // sample j of the frame was written when the phase was (j + 1) mod k.
@@ -7918,6 +8033,20 @@ string ScalarCompiler::guardedValue(Tree sig, const string& exp)
         return exp;
     }
     return g->second.second ? subst("(($0) ? $1 : 0)", sel, exp) : subst("(($0) ? 0 : $1)", sel, exp);
+}
+
+/// A variable that helps the computation of sig, read by its statements only : declared where it
+/// is computed or, in the block of a region, before the loop and assigned in that block. 'decl'
+/// is the type and the space that follows it
+void ScalarCompiler::addLocalValue(Tree sig, const string& decl, const string& name, const string& value)
+{
+    const string block = getConditionCode(sig);
+    if (block.empty()) {
+        fClass->addExecCode(Statement("", subst("$0$1 = $2;", decl, name, value)));
+    } else {
+        fClass->addZone2(subst("$0$1 = 0;", decl, name));
+        fClass->addExecCode(Statement(block, subst("$0 = $1;", name, value)));
+    }
 }
 
 // Definition of variables: Const (computed at init time), Slow (computed at control rate) and
@@ -9200,7 +9329,7 @@ string ScalarCompiler::generateIRMError(Tree sig, Tree x, Tree p)
     std::string code = subst("($0 + $1)", sx, lname);
     if (b.clampLo || b.clampHi) {
         const std::string t = subst("f$0", getFreshID("Temp"));
-        fClass->addExecCode(Statement("", subst("$0 $1 = $2;", ctype, t, code)));
+        addLocalValue(sig, ctype + " ", t, code);
         const std::string hi = b.clampHi ? subst("(($0 > $1) ? $1 : $0)", t, realLiteral(b.hi)) : t;
         code = b.clampLo ? subst("(($0 < $1) ? $1 : $2)", t, realLiteral(b.lo), hi) : hi;
     }
@@ -9454,7 +9583,7 @@ DelayType ScalarCompiler::analyzeDelayTypeAux(Tree sig)
     // (a dense line slides by one cell per sample in a window sized for a block : in the
     // loop of a subdivision it would slide several times per sample)
     if ((mxd <= gGlobal->gMaxDenseDelay) && (dnsty >= gGlobal->gMinDensity) &&
-        loopPrefix(getConditionCode(sig)).empty()) {
+        !inLoop(getConditionCode(sig))) {
         return DelayType::kDenseDelay;
     }
     if (mxd <= gGlobal->gMaskDelayLineThreshold) {
@@ -9628,7 +9757,7 @@ std::string ScalarCompiler::generateMemoCall(Tree sig, xtendedCodegen* p, std::v
         const std::string temp  = subst("$0$1", isInt ? "i" : "f", getFreshID("Temp"));
         fClass->addDeclCode(subst("$0 \t$1;", ctype, last));
         fClass->addClearCode(subst("$0 = 0;", last));
-        fClass->addExecCode(Statement("", subst("$0 \t$1 = $2;", ctype, temp, args[i])));
+        addLocalValue(sig, ctype + " \t", temp, args[i]);
         cond += subst(" | $0($1, $2)", isInt ? "faustdiffi" : "faustdiff" + suffix, temp, last);
         stores += subst("$0 = $1; ", last, temp);
         targs.push_back(temp);
@@ -10526,7 +10655,7 @@ void ScalarCompiler::ensureIotaCode()
     for (const auto& [guard, name] : fRegionIotas) {
         fClass->addDeclCode(subst("int \t$0;", name));
         fClass->addClearCode(subst("$0 = 0;", name));
-        if (fIotasAdvanced.count(name) == 0) {  // (in a loop, it advances with each iteration)
+        if (fIotasAdvanced.count(name) == 0) {  // (in a loop, a case, it advances at the end of the block)
             fClass->addPostCode(Statement(guard, subst("$0 = faust_wrap_add($0, 1);", name)));
         }
     }

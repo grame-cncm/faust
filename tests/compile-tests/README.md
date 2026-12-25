@@ -308,7 +308,7 @@ python3 tests/compile-tests/display-tail-sharing.py --faust build/bin/faust
 
 ### Display contexts
 
-`display-contexts.py` compiles, with the ocpp backend, fifteen programs
+`display-contexts.py` compiles, with the ocpp backend, seventeen programs
 whose harvested bargraph displays an expression, and for each a witness
 program that outputs the same expression. After each of 30 blocks, the
 bargraph must hold the last sample of the witness channel. The cases cover
@@ -316,8 +316,10 @@ a negation shared by an output and the display, a node shared with the
 branch of `enable`, `control` or `select2` (`-lazyselect`, `-selectn`),
 the rewrites `-reassoc`, `-temp 1` and `-mindelay 2`, a block of no sample
 (the bargraph keeps its value, 0 at first) and an input read by the display
-only under `-ls`, and under `-inpl` and `-ls -inpl` (called in place). The chain of 16 shared
-negations must call `sin` 16 times:
+only under `-ls`, and under `-inpl` and `-ls -inpl` (called in place). Two
+programs display a signal of a clock region, an `ondemand` and a circuit of a
+selection, that does not run in every block: the bargraph shows the last value
+that the region computed. The chain of 16 shared negations must call `sin` 16 times:
 
 ```sh
 python3 tests/compile-tests/display-contexts.py --faust build/bin/faust
@@ -654,6 +656,33 @@ between two instants).
 
 ```sh
 python3 tests/compile-tests/clock-placement.py --faust build/bin/faust
+```
+
+### The selection of a circuit
+
+`circuit-selection.py` checks `oneof(P, Q, C)`. `C` is the parallel composition
+of `n` circuits of `P` inputs and `Q` outputs, written in any way; the result
+has `1+P` inputs and `Q` outputs, and its first input, an integer saturated in
+`[0, n-1]`, chooses at each sample the only circuit that is executed. Each
+program is compiled twice by `-lang ocpp`, with `oneof` and with its definition
+by `ondemand`, one region per circuit; both run, in single and in double
+precision, and their samples are the same, digit for digit. The programs are
+selectors of every kind (a control, a signal, a constant, a real, out of
+bounds), circuits with and without inputs, two alike, constants, a selection in
+a selection, a region in a circuit and the reverse, a recursion around the
+selection, delays inside and outside, circuits written by an iteration, by a
+route, by one recursion.
+
+The test also reads the code: a selection is one `switch` whose last case is the
+default, or an `if` and its `else`; the states of a circuit advance in its case;
+an operation without memory is computed in the cases that read it, or before the
+`switch` when they all do; a circuit that is never chosen is not compiled. It
+checks the refusals (the arities of `C`, a circuit that reads the input of
+another one, the backends that do not compile a region), the printing, the
+drawing and the reserved word.
+
+```sh
+python3 tests/compile-tests/circuit-selection.py --faust build/bin/faust
 ```
 
 ### The propagation of ondemand

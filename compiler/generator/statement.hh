@@ -30,6 +30,11 @@
 // kBlockSeparator : the statement is printed in these blocks, nested. A block is a test,
 // printed 'if (test) {', or the header of a loop, that starts with "for " and is printed as
 // it is. Two statements that follow each other share the blocks their paths have in common.
+//
+// A selection of circuits is two blocks : "switch n (s)", s being an integer that has n possible
+// values, then "case i" for each of them. When its n cases follow each other in one piece the last one is printed as the
+// default, or as the 'else' of an 'if' when n is 2 : the C++ compiler knows that one of them is
+// executed. In several pieces every case is printed with its number.
 
 const char kBlockSeparator = '\x1f';
 
