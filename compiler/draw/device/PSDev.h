@@ -41,6 +41,9 @@ class PSDev : public device {
     void text(double, double, const char*, const char* link);
     void label(double, double, const char*);
     void markSens(double, double, int);
+    void polygon(const std::vector<std::pair<double, double>>&, const char*);
+    void thick(double, double, double, double);
+    void caption(double, double, const char*);
     void Error(const char*, const char*, int, double, double, double);
 };
 

@@ -328,6 +328,32 @@ void SVGDev::markSens(double x, double y, int sens)
     fprintf(fic_repr, "<circle cx=\"%f\" cy=\"%f\" r=\"1\"/>\n", x + offset, y + offset);
 }
 
+void SVGDev::polygon(const std::vector<std::pair<double, double>>& points, const char* color)
+{
+    fprintf(fic_repr, "<polygon fill=\"%s\" stroke=\"black\" stroke-width=\".25\" points=\"", color);
+    for (const auto& p : points) {
+        fprintf(fic_repr, "%f,%f ", p.first, p.second);
+    }
+    fprintf(fic_repr, "\"/>\n");
+}
+
+void SVGDev::thick(double x1, double y1, double x2, double y2)
+{
+    fprintf(fic_repr,
+            "<line x1=\"%f\" y1=\"%f\" x2=\"%f\" y2=\"%f\"  style=\"stroke:black; "
+            "stroke-width:1;\"/>\n",
+            x1, y1, x2, y2);
+}
+
+void SVGDev::caption(double x, double y, const char* name)
+{
+    char name2[256];
+    fprintf(fic_repr,
+            "<text x=\"%f\" y=\"%f\" font-family=\"Arial\" font-size=\"7\" "
+            "text-anchor=\"middle\">%s</text>\n",
+            x, y + 2.5, xmlcode(name, name2));
+}
+
 void SVGDev::Error(const char* message, const char* reason, int nb_error, double x, double y,
                    double largeur)
 {

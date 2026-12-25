@@ -305,6 +305,29 @@ static void scheduleDrawing(Tree t)
     }
 }
 
+// The largest number of wires that the frame of a region draws one by one ; more are a bundle,
+// and the circuit that reads them is a block, drawn in its own file
+static const int kMaxDrawnWires = 16;
+
+/**
+ * Schedule the drawing in its own file of a circuit that is the body of a region. Returns the
+ * link to the file, and in 'name' the name of the circuit when it has one.
+ */
+static string scheduleBody(Tree t, string& name)
+{
+    Tree id;
+    if (getDefNameProperty(t, id)) {
+        name = tree2str(id);
+    }
+    if (gStepDrawing) {
+        return "";  // the signals inside a region are not known here
+    }
+    char   temp[1024];
+    string link = string(legalFileName(t, 1024, temp)) + "." + gGlobal->gDevSuffix;
+    scheduleDrawing(t);
+    return link;
+}
+
 /**
  * Retrieve next block diagram that must be drawn.
  */
@@ -527,6 +550,10 @@ static schema* generateDiagramSchema(Tree t, const StepContext* ctx)
             scheduleDrawing(key);
             return stepped(makeBlockSchema(ins, outs, tree2str(id), linkcolor, l.str()), t, ctx,
                            kStepBlock, tree2str(id));
+        }
+        if (gStepDrawing) {
+            // inside a region the signals are not known : a block without its file
+            return makeBlockSchema(ins, outs, tree2str(id), linkcolor, "");
         }
         l << legalFileName(t, 1024, temp) << "." << gGlobal->gDevSuffix;
         scheduleDrawing(t);
@@ -754,34 +781,27 @@ static schema* generateInsideSchema(Tree t, const StepContext* ctx)
         return makeClockRegionSchema(generateDiagramSchema(a), "ondemand", "run");
 
     } else if (isBoxUpsampling(t, a)) {
-        return makeClockRegionSchema(generateDiagramSchema(a), "upsampling", "rate");
+        return makeClockRegionSchema(generateDiagramSchema(a), "upsampling", "\u00d7 rate");
 
     } else if (isBoxDownsampling(t, a)) {
-        return makeClockRegionSchema(generateDiagramSchema(a), "downsampling", "rate");
+        return makeClockRegionSchema(generateDiagramSchema(a), "downsampling", "\u00f7 rate");
 
     } else if (isBoxInterleaved(t, a, b, c)) {
-        // each input feeds the k inputs of its frame, each output reads the k results of its frame
         int n, m;
         if (isBoxInt(a, &n) && isBoxInt(b, &m)) {
-            schema*     body = generateDiagramSchema(c);
-            int         k    = body->inputs() / n;
-            vector<int> in, out;
-            for (int e = 0; e < n; e++) {
-                for (int j = 0; j < k; j++) {
-                    in.push_back(e + 1);
-                    in.push_back(e * k + j + 1);
-                }
+            int ins, outs;
+            getBoxType(c, &ins, &outs);
+            const int    k     = ins / n;
+            const string title = "interleaved(" + to_string(n) + ", " + to_string(m) + ")";
+            if (k <= kMaxDrawnWires) {
+                schema* tail = makeSeqSchema(generateDiagramSchema(c), makeCellsSchema(m, k, false));
+                return makeClockRegionSchema(makeSeqSchema(makeCellsSchema(n, k, true), tail),
+                                             title, "");
             }
-            for (int e = 0; e < m; e++) {
-                for (int j = 0; j < k; j++) {
-                    out.push_back(e * k + j + 1);
-                    out.push_back(e + 1);
-                }
-            }
-            return makeClockRegionSchema(
-                makeSeqSchema(makeRouteSchema(n, n * k, in),
-                              makeSeqSchema(body, makeRouteSchema(m * k, m, out))),
-                "interleaved", "");
+            string       name = "C";
+            const string link = scheduleBody(c, name);
+            return makeClockRegionSchema(makeWideFrameSchema(n, m, k, name, linkcolor, link), title,
+                                         "");
         } else {
             stringstream error;
             error << "ERROR : file " << __FILE__ << ':' << __LINE__

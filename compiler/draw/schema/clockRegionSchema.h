@@ -30,7 +30,8 @@
 /**
  * The frame of a clock region : ondemand, upsampling, downsampling, interleaved or oneof. With a
  * rate label, it has one input more than the schema it encloses, the rate of the derived
- * clock or the selector of a circuit, drawn first ; with an empty one (interleaved), it has the inputs of that schema.
+ * clock or the selector of a circuit, drawn first ; with an empty one (interleaved), it has the
+ * inputs of that schema.
  * The constructor is private : use makeClockRegionSchema.
  */
 
@@ -48,7 +49,8 @@ class clockRegionSchema : public schema {
     std::vector<point> fOutputPoint;  // output points
 
    public:
-    friend schema* makeClockRegionSchema(schema* s, const std::string& name, const std::string& rate);
+    friend schema* makeClockRegionSchema(schema* s, const std::string& name,
+                                         const std::string& rate);
 
     virtual void  place(double ox, double oy, int orientation);
     virtual void  draw(device& dev);
@@ -58,6 +60,7 @@ class clockRegionSchema : public schema {
 
    private:
     clockRegionSchema(schema* s, const std::string& name, const std::string& rate);
+    double rateWidth() const;  // an estimate of the width of the rate label
 };
 
 #endif

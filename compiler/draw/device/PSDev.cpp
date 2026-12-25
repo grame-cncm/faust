@@ -211,6 +211,18 @@ void PSDev::text(double x, double y, const char* nom, const char* link)
     fprintf(fic_repr, "grestore\n");
 }
 
+// The fonts of the PostScript files have no code for the signs of the rates
+static string psText(const char* text)
+{
+    string s(text);
+    for (const auto& sign : {make_pair("\u00d7", "x"), make_pair("\u00f7", "/")}) {
+        for (size_t i; (i = s.find(sign.first)) != string::npos;) {
+            s.replace(i, strlen(sign.first), sign.second);
+        }
+    }
+    return s;
+}
+
 void PSDev::label(double x, double y, const char* label)
 {
     fprintf(fic_repr, "gsave\n");
@@ -220,8 +232,38 @@ void PSDev::label(double x, double y, const char* label)
     fprintf(fic_repr, "newpath\n");
     fprintf(fic_repr, "%f unit %f unit moveto\n", (x + 2), y + 1.2);
     fprintf(fic_repr, "1 -1 scale\n");
-    fprintf(fic_repr, "(%s) show\n", label);
+    fprintf(fic_repr, "(%s) show\n", psText(label).c_str());
     fprintf(fic_repr, "grestore\n");
+}
+
+void PSDev::polygon(const std::vector<std::pair<double, double>>& points, const char*)
+{
+    fprintf(fic_repr, "gsave\n");
+    fprintf(fic_repr, "newpath\n");
+    const char* op = "moveto";
+    for (const auto& p : points) {
+        fprintf(fic_repr, "%f unit %f unit %s\n", p.first, p.second, op);
+        op = "lineto";
+    }
+    fprintf(fic_repr, "closepath\n");
+    fprintf(fic_repr, "stroke\n");
+    fprintf(fic_repr, "grestore\n");
+}
+
+void PSDev::thick(double x1, double y1, double x2, double y2)
+{
+    fprintf(fic_repr, "gsave\n");
+    fprintf(fic_repr, "1.5 unit setlinewidth\n");
+    fprintf(fic_repr, "newpath\n");
+    fprintf(fic_repr, "%f unit %f unit moveto\n", x1, y1);
+    fprintf(fic_repr, "%f unit %f unit lineto\n", x2, y2);
+    fprintf(fic_repr, "stroke\n");
+    fprintf(fic_repr, "grestore\n");
+}
+
+void PSDev::caption(double x, double y, const char* name)
+{
+    label(x - 2 - 1.75 * double(strlen(name)), y + 1, name);
 }
 
 void PSDev::markSens(double x, double y, int sens)

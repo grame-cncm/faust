@@ -48,6 +48,9 @@ class SVGDev : public device {
     void text(double x, double y, const char* name, const char* link);
     void label(double x, double y, const char* name);
     void markSens(double x, double y, int sens);
+    void polygon(const std::vector<std::pair<double, double>>& points, const char* color);
+    void thick(double x1, double y1, double x2, double y2);
+    void caption(double x, double y, const char* name);
     void Error(const char* message, const char* reason, int nb_error, double x, double y,
                double largeur);
 };

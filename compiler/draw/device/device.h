@@ -23,6 +23,10 @@
 #define DEVICE_H
 
 #include <stdio.h>
+
+#include <utility>
+#include <vector>
+
 #include "garbageable.hh"
 
 class device : public virtual Garbageable {
@@ -40,6 +44,13 @@ class device : public virtual Garbageable {
     virtual void text(double x, double y, const char* name, const char* link) = 0;
     virtual void label(double x, double y, const char* name)                  = 0;
     virtual void markSens(double x, double y, int sens)                       = 0;
+    /// a polygon with a thin black outline
+    virtual void polygon(const std::vector<std::pair<double, double>>& points,
+                         const char* color)                                   = 0;
+    /// a thick line, a bundle of wires
+    virtual void thick(double x1, double y1, double x2, double y2)            = 0;
+    /// a black text centered on a point
+    virtual void caption(double x, double y, const char* name)                = 0;
     virtual void Error(const char* message, const char* reason, int nb_error, double x, double y,
                        double largeur)                                        = 0;
 

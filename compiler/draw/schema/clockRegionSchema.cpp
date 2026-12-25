@@ -79,7 +79,7 @@ void clockRegionSchema::place(double ox, double oy, int orientation)
         }
         for (unsigned int i = 0; i < outputs(); i++) {
             point p         = fSchema->outputPoint(i);
-            fOutputPoint[i] = point(ox + width() - fHorMargin / 2, p.y);
+            fOutputPoint[i] = point(ox + width(), p.y);  // beyond the frame
         }
     } else {
         fSchema->place(ox + hmargin, oy + fBotMargin, orientation);
@@ -94,7 +94,7 @@ void clockRegionSchema::place(double ox, double oy, int orientation)
         }
         for (unsigned int i = 0; i < outputs(); i++) {
             point p         = fSchema->outputPoint(i);
-            fOutputPoint[i] = point(ox + fHorMargin / 2, p.y);
+            fOutputPoint[i] = point(ox, p.y);  // beyond the frame
         }
     }
     endPlace();
@@ -112,6 +112,13 @@ point clockRegionSchema::outputPoint(unsigned int i) const
     faustassert(placed());
     faustassert(i < outputs());
     return fOutputPoint[i];
+}
+
+double clockRegionSchema::rateWidth() const
+{
+    // the bytes that continue a character are not counted
+    const auto n = count_if(fRate.begin(), fRate.end(), [](char c) { return (c & 0xC0) != 0x80; });
+    return 0.8 * dLetter * double(n);
 }
 
 /**
@@ -154,7 +161,8 @@ void clockRegionSchema::draw(device& dev)
         if (orientation() == kLeftRight) {
             dev.label(p.x + 2, p.y, fRate.c_str());
         } else {
-            dev.label(p.x - 16 + dHorz, p.y, fRate.c_str());
+            // the label ends inside the frame, whatever its length
+            dev.label(p.x - 2 - rateWidth(), p.y, fRate.c_str());
         }
     }
 }
