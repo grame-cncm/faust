@@ -1221,6 +1221,16 @@ void ComputeForm::lower(LaneOrder order, bool families, bool columns)
         }
         composeImage(fImage, memo);
     }
+    if (hasClockRegion(fProgram) && hasMissingView(fProgram)) {
+        // every rewrite is done : the views that the rewriting of the sums made necessary
+        memo.clear();
+        fProgram = insertViews(fProgram, &memo);
+        completeTypes(fProgram, memo);
+        if (auto it = memo.find(fColumnFirNode); it != memo.end()) {
+            fColumnFirNode = it->second;
+        }
+        composeImage(fImage, memo);
+    }
     if (gGlobal->gLateTaps) {
         // the late term of a filter added last (-nolt)
         markLateTaps(fProgram, fColumnFirNode);

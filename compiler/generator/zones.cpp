@@ -50,7 +50,7 @@ static Sym zoneSym()
     return s;
 }
 
-Tree insertViews(Tree L)
+Tree insertViews(Tree L, unordered_map<Tree, Tree>* image)
 {
     const unordered_map<Tree, Tree> clocks  = sigClocks(L, "before the code generation");
     auto                            clockOf = [&](Tree sig) {
@@ -83,7 +83,11 @@ Tree insertViews(Tree L)
         }
         return rebuilt;
     };
-    return treeRewritePaired(L, rule, memo);
+    Tree result = treeRewritePaired(L, rule, memo);
+    if (image != nullptr) {
+        *image = memo;
+    }
+    return result;
 }
 
 bool isMemoryless(Tree sig)
@@ -545,7 +549,9 @@ bool Zones::isExitKey(Tree node, Tree& up)
     return isTree(node, exitSym(), up);
 }
 
-void checkViews(Tree L, const string& when)
+/// An operation of a clock of L that reads the past of a signal of another clock, nullptr when
+/// there is none
+static Tree missingView(Tree L, const string& when)
 {
     const unordered_map<Tree, Tree> clocks = sigClocks(L, when);
     for (const auto& [sig, clock] : clocks) {
@@ -561,14 +567,27 @@ void checkViews(Tree L, const string& when)
         if (source != nullptr) {
             auto c = clocks.find(source);
             if (c != clocks.end() && c->second != clk) {
-                stringstream text;
-                text << ppsig(sig, MAX_ERROR_SIZE);
-                stringstream error;
-                error << "ERROR : " << when << ", an operation of a clock region reads the past of a signal of "
-                      << "another clock, whose view is missing : " << text.str() << endl;
-                throw faustexception(error.str());
+                return sig;
             }
         }
+    }
+    return nullptr;
+}
+
+bool hasMissingView(Tree L)
+{
+    return missingView(L, "in the computation form") != nullptr;
+}
+
+void checkViews(Tree L, const string& when)
+{
+    if (Tree sig = missingView(L, when)) {
+        stringstream text;
+        text << ppsig(sig, MAX_ERROR_SIZE);
+        stringstream error;
+        error << "ERROR : " << when << ", an operation of a clock region reads the past of a signal of "
+              << "another clock, whose view is missing : " << text.str() << endl;
+        throw faustexception(error.str());
     }
 }
 

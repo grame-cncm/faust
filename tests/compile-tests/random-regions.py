@@ -15,8 +15,7 @@ compared with the values shown by -sst, that computes the regions by itself. One
 five runs under the address and undefined behaviour sanitizers.
 
 The comparisons and the conversions to integers have a threshold EPS that no exact value meets :
-the rounding of a Fourier transform would change a decision otherwise. A program that is refused
-because the compiler does not prove the demand of a definition is counted apart.
+the rounding of a Fourier transform would change a decision otherwise.
 """
 
 import argparse
@@ -32,9 +31,10 @@ import sys
 import tempfile
 
 KINDS = ["od", "us", "ds", "one", "il", "sp"]
-# programs that found a defect, (seed, in float), run with the first ones : the definition of 5342 was
-# refused, the terms of a sum that were on the clock of its region cancelled out
-FOUND = [(5342, True)]
+# programs that found a defect, (seed, in float), run with the first ones. Their definitions were
+# refused : the terms of a sum that were on the clock of its region cancelled out, and a comparison
+# of values whose bounds move was not known to be 0 or 1
+FOUND = [(5342, True), (20107, False), (61343, True)]
 PRE = r"""import("stdfaust.lib"); ramp=(+(1)~_)-1; x0=os.osc(441)*0.7+0.1; x1=os.osc(1234)*0.5; x2=((ramp*7919)%101)/101.0-0.5;
 h0=((ramp*7919%13)<5); h1=((ramp>=9)&((ramp*31%7)<4)); h2=((ramp%5)==0); c0=hslider("c0",0.3,0,1,0.01); c1=nentry("c1",0.6,0,1,0.01);
 od(C)=ondemand(C); us(n,C)=(n,si.bus(inputs(C))):upsampling(C); ds(n,C)=(n,si.bus(inputs(C))):downsampling(C);
@@ -225,7 +225,7 @@ def main():
                 if u is None:
                     return p.used, [("primitives", e)], text
                 v, e = run(work, "d", DEF + text, single)
-                verdicts.append(("definition", "refused" if v is None and "demand of an" in e else e, v, u))
+                verdicts.append(("definition", e, v, u))
                 s, e = shown(work, PRIM + text, single, 300)
                 verdicts.append(("-sst", e, s, u[:900]))
                 for o in ("-vec", "-cut"):
@@ -245,9 +245,9 @@ def main():
         with ThreadPoolExecutor(args.jobs) as pool:
             for (seed, single), (kinds, results, text) in zip(runs, pool.map(judge, runs)):
                 used += kinds
-                bad = [(n, e) for n, e in results if e not in ("ok", "refused")]
+                bad = [(n, e) for n, e in results if e != "ok"]
                 for n, e in results:
-                    counts[n, e if e in ("ok", "refused") else "FAIL"] += 1
+                    counts[n, e if e == "ok" else "FAIL"] += 1
                 if bad:
                     failures += 1
                     print(f"FAIL [{seed}{' single' if single else ''}]: " + " ; ".join(f"{n} : {e}" for n, e in bad) + "\n    " + text.strip())

@@ -97,7 +97,12 @@
  * of the clock c, whose line is filled at the instants of c. L is in symbolic form ; the
  * clock rules are checked on it.
  */
-Tree insertViews(Tree L);
+Tree insertViews(Tree L, std::unordered_map<Tree, Tree>* image = nullptr);
+
+/// true when a view is missing in L. A rewriting of a sum may move it to another clock : its terms
+/// on the clock of a region cancel out, and those that are left are signals of the outside. The
+/// operations that read its past keep their meaning, and need a view.
+bool hasMissingView(Tree L);
 
 /**
  * The signals of L, where the operations without memory at the exits of the regions are on the

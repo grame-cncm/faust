@@ -1204,6 +1204,38 @@ static Tree clockFault(Tree L)
     });
 }
 
+/// true for a signal that is 0 or 1 by construction : a comparison, a combination of such signals
+static bool isTruthValue(Tree sig)
+{
+    int  op, n;
+    Tree x, y;
+    if (isSigInt(sig, &n)) {
+        return n == 0 || n == 1;
+    }
+    if (isSigIntCast(sig, x)) {
+        return isTruthValue(x);
+    }
+    if (isSigBinOp(sig, &op, x, y)) {
+        switch (op) {
+            case kGT:
+            case kLT:
+            case kGE:
+            case kLE:
+            case kEQ:
+            case kNE:
+                return true;
+            case kAND:
+            case kOR:
+            case kXOR:
+            case kMul:
+                return isTruthValue(x) && isTruthValue(y);
+            default:
+                return false;
+        }
+    }
+    return false;
+}
+
 /**
  * (clk) : the cadence of a clock gives, at each instant of its parent, the number of
  * instants of the clock : an integer, positive or null. The region of the language that
@@ -1264,7 +1296,10 @@ static void checkCadences(Tree L)
             const interval itv   = ty->getInterval();
             const bool     isInt = (getCertifiedSigType(r)->nature() == kInt);
             const bool     known = !gGlobal->gNoCert && itv.isValid() && !itv.moves();
-            if (!isInt || !known || itv.lo() < 0 || itv.hi() > 1) {
+            // (a comparison is 0 or 1 whatever the values that it compares, whose bounds may move)
+            const bool     proved =
+                (known && itv.lo() >= 0 && itv.hi() <= 1) || (!gGlobal->gNoCert && isTruthValue(demand));
+            if (!isInt || !proved) {
                 // (the signal is printed apart : ppsig stops where the stream is long enough)
                 stringstream text;
                 text << ppsig(demand, MAX_ERROR_SIZE);
