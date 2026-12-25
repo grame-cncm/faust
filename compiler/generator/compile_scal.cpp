@@ -8391,6 +8391,25 @@ Tree ScalarCompiler::harvestDisplay(Tree L)
         // and a spurious rebuild shifts the schedule by a node -- dx7)
         return L;
     }
+    // A bargraph that displays a signal of a clock region is written once per block, outside :
+    // it displays the exit of the signal, the last value that the region computed.
+    if (hasClockRegion(L)) {
+        for (Tree& t : rakes) {
+            Tree       path, mn, mx, x;
+            const bool vertical = isSigVBargraph(t, path, mn, mx, x);
+            if (!vertical && !isSigHBargraph(t, path, mn, mx, x)) {
+                continue;
+            }
+            Tree clk = sigClockOf(x);
+            if (clkLeq(clkSamples(), clk)) {
+                continue;
+            }
+            for (; clk != clkSamples(); clk = clkParent(clk)) {
+                x = sigUp(clk, x);
+            }
+            t = vertical ? sigVBargraph(path, mn, mx, x) : sigHBargraph(path, mn, mx, x);
+        }
+    }
     Tree D  = gGlobal->nil;
     for (auto it = rakes.rbegin(); it != rakes.rend(); ++it) {
         D = cons(*it, D);
@@ -8498,7 +8517,8 @@ static bool displayStateful(Tree t)
     Tree x, y, g, id, body;
     tvec V;
     return isProj(t, &i, g) || isSigDelay(t, x, y) || isSigPrefix(t, x, y) || isSigFIR(t, V) ||
-           isSigIIR(t, V) || isIrmNode(t) || isRec(t, id, body);
+           isSigIIR(t, V) || isIrmNode(t) || isRec(t, id, body) || isSigUp(t) || isSigOneOf(t) || isSigBraid(t) ||
+           isSigUnbraid(t);
 }
 
 // The contexts of the occurrences (spec LE-CONTEXTE-DES-OCCURRENCES) : the

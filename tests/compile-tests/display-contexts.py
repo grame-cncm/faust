@@ -19,7 +19,10 @@ contexts had :
 - a block of no sample left the bargraph with an uninitialized capture (the bargraph keeps
   its value, 0 before the first block) ;
 - under -ls -inpl, an input read by the display only was captured from a buffer the
-  outputs had overwritten (it is read before the loops, under -ls with or without -inpl).
+  outputs had overwritten (it is read before the loops, under -ls with or without -inpl) ;
+- a signal of a clock region was captured as it is : after a block where the region did not
+  run, the bargraph showed 0 or an uninitialized value (it shows the exit of the signal, the
+  last value the region computed).
 """
 
 import argparse
@@ -37,6 +40,7 @@ LP = "lp = *(0.2) : + ~ *(0.8);"
 A_ENABLE = "A(x) = sin(x)*2 + x@3;"
 B_SELECT = "B(x) = cos(x)*3;"
 A_DELAY = "A(x) = (sin(x)*2)@3;"
+REGION = "at(n) = ((+(1) ~ _) % 150) == n; F = (+ ~ *(0.7)) : @(3);"  # runs in some blocks only
 STAGE = "st = _ <: (0.5 - sin(_)) * (0.7 - sin(_));"
 
 # name : (program, witness, faust options, witness channel, runner modes, sin calls expected)
@@ -86,6 +90,13 @@ CASES = {
     "input, -ls -inpl": (
         f'{LP}\nprocess = _ <: (lp : lp : *(0.5)), (sin : hbargraph("b", -1, 1)) : attach;',
         f"{LP}\nprocess = _ <: (lp : lp : *(0.5)), sin;", ["-ls", "-inpl"], 1, ["inplace"], None),
+    "in an ondemand": (
+        f'{REGION}\nprocess(x) = at(7), x : ondemand(\\(v).(attach(F(v), sin(F(v)) : hbargraph("b", -1, 1))));',
+        f"{REGION}\nprocess(x) = at(7), x : ondemand(\\(v).(F(v), sin(F(v))));", [], 1, [], None),
+    "in a circuit of a selection": (
+        f'{REGION}\nprocess(x) = at(7), x : oneof(1, 1, (_, \\(v).(attach(F(v), sin(F(v)) : hbargraph("b", -1, 1)))));',
+        f"{REGION}\nprocess(x) = (at(7), x : oneof(1, 1, (_, F))), (at(7), x : ondemand(\\(v).(sin(F(v)))));",
+        [], 1, [], None),
 }
 
 # Runs mydsp for NB blocks of B samples and prints, after each block, the first bargraph
