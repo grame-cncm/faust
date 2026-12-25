@@ -88,7 +88,7 @@ void SignalVisitor::visit(Tree sig)
         return;
     } else if (isSigConvolve(sig)) {
         // a convolution reads its input only
-        self(sig->branch(4));
+        self(sig->branch(5));
         return;
     } else if (isSigSpecHold(sig)) {
         // a control held by a spectral processing reads its time and the control

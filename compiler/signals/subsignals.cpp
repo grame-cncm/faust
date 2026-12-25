@@ -159,7 +159,7 @@ int getSubSignals(Tree sig, tvec& vsigs, bool visitgen)
 
     else if (isSigConvolve(sig)) {
         // a convolution reads its input only : the path names the user interface element
-        vsigs.push_back(sig->branch(4));
+        vsigs.push_back(sig->branch(5));
         return 1;
     }
 

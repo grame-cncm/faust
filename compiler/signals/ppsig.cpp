@@ -318,10 +318,18 @@ ostream& ppsig::print(ostream& fout) const
     }
 
     else if (isSigConvolve(fSig)) {
-        Tree path, x;
+        Tree clk, path, x;
         int  c, n, m;
-        isSigConvolve(fSig, path, c, n, m, x);
+        isSigConvolve(fSig, clk, path, c, n, m, x);
         fout << "convolve(";
+        if (clk != clkSamples()) {
+            auto text = [&](Tree t) {
+                stringstream ss;
+                ss << ppsig(t, fEnv, 0, fMaxSize, fNames);
+                return ss.str();
+            };
+            fout << clockText(clk, text) << ", ";
+        }
         printlabel(fout, path);
         fout << ", " << c << ", " << n << ", " << m << ", " << ppsig(x, fEnv, 0, fMaxSize, fNames) << ")";
     }

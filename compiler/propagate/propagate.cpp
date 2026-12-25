@@ -847,20 +847,15 @@ static siglist realPropagate(Tree clk, Tree slotenv, Tree path, Tree box, const 
     }
 
     else if (Tree cm; isBoxConvolve(box, label, chan, cm)) {
-        // channel c of the input convolved with channel c of the current response ; the n
-        // channels share the path of the element
+        // channel c of the input convolved with channel c of the current response, a FIR on the
+        // current clock ; the n channels share the path of the element
         const int n = tree2int(chan);
         const int m = tree2int(cm);
         faustassert(int(lsig.size()) == n);
-        if (clk != clkSamples()) {
-            throw faustexception("ERROR : convolve(\"" + std::string(tree2str(label)) +
-                                 "\", ...) is used inside a clock region (ondemand, upsampling, "
-                                 "downsampling, interleaved, oneof, spectral) : it must be outside every region\n");
-        }
         Tree    where = normalizePath(cons(label, path));
         siglist out(n);
         for (int c = 0; c < n; c++) {
-            out[c] = sigConvolve(where, c, n, m, lsig[c]);
+            out[c] = sigConvolve(clk, where, c, n, m, lsig[c]);
         }
         return out;
     }

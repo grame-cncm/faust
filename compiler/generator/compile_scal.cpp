@@ -5224,7 +5224,7 @@ void LoopSplitEmitter::emit(Tree L, const std::vector<Tree>& sched, int nouts)
                     return 1;
                 }
                 if (isSigConvolve(t)) {
-                    return 1 + tailOps(t->branch(4), seen);  // the path is not a signal
+                    return 1 + tailOps(t->branch(5), seen);  // the clock and the path are not signals
                 }
                 long n = 1;
                 for (int k = 0; k < t->arity(); k++) {

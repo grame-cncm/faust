@@ -356,9 +356,9 @@ SIGS_API bool isSigSpecHold(Tree s, Tree& clk, Tree& time, Tree& x, int& n, int&
     return true;
 }
 
-SIGS_API Tree sigConvolve(Tree path, int c, int n, int m, Tree x)
+SIGS_API Tree sigConvolve(Tree clk, Tree path, int c, int n, int m, Tree x)
 {
-    return A().Convolve(path, c, n, m, x);
+    return A().Convolve(clkOf(clk), path, c, n, m, x);
 }
 
 SIGS_API bool isSigConvolve(Tree s)
@@ -368,14 +368,21 @@ SIGS_API bool isSigConvolve(Tree s)
 
 SIGS_API bool isSigConvolve(Tree s, Tree& path, int& c, int& n, int& m, Tree& x)
 {
+    Tree clk;
+    return isSigConvolve(s, clk, path, c, n, m, x);
+}
+
+SIGS_API bool isSigConvolve(Tree s, Tree& clk, Tree& path, int& c, int& n, int& m, Tree& x)
+{
     if (!isSigConvolve(s)) {
         return false;
     }
-    path = s->branch(0);
-    c    = tree2int(s->branch(1));
-    n    = tree2int(s->branch(2));
-    m    = tree2int(s->branch(3));
-    x    = s->branch(4);
+    clk  = s->branch(0);
+    path = s->branch(1);
+    c    = tree2int(s->branch(2));
+    n    = tree2int(s->branch(3));
+    m    = tree2int(s->branch(4));
+    x    = s->branch(5);
     return true;
 }
 
@@ -432,7 +439,7 @@ SIGS_API Tree primPrefix(Tree t0, Tree t1)
 SIGS_API Tree sigClock(Tree t)
 {
     Tree clk, x, y;
-    if (isSigBraid(t) || isSigUnbraid(t)) {
+    if (isSigBraid(t) || isSigUnbraid(t) || isSigConvolve(t)) {
         return t->branch(0);
     }
     if (isSigDelay1(t, clk, x) || isSigDelay(t, clk, x, y) || isSigPrefix(t, clk, x, y) || isSigUp(t, clk, x)) {

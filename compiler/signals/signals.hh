@@ -147,13 +147,14 @@ SIGS_API Tree sigSpecHold(Tree clk, Tree time, Tree x, int n, int r, int d);
 SIGS_API bool isSigSpecHold(Tree s);
 SIGS_API bool isSigSpecHold(Tree s, Tree& clk, Tree& time, Tree& x, int& n, int& r, int& d);
 
-/// A partitioned convolution : Convolve(path, c, n, m, x) is channel c of convolve(label, n, m)
+/// A partitioned convolution : Convolve(clk, path, c, n, m, x) is channel c of convolve(label, n, m)
 /// applied to x, y(t) = sum_{k < m} h_c[k] x(t - k), where h_c is channel c of the response that
 /// the user interface element at path selects at the start of each block. The n channels of one
-/// element share its path and its zone. x is a signal of the clock of the samples.
-SIGS_API Tree sigConvolve(Tree path, int c, int n, int m, Tree x);
+/// element share its path and its zone. t counts the instants of clk, as it does for FIR.
+SIGS_API Tree sigConvolve(Tree clk, Tree path, int c, int n, int m, Tree x);
 SIGS_API bool isSigConvolve(Tree s);
 SIGS_API bool isSigConvolve(Tree s, Tree& path, int& c, int& n, int& m, Tree& x);
+SIGS_API bool isSigConvolve(Tree s, Tree& clk, Tree& path, int& c, int& n, int& m, Tree& x);
 
 /// The layout of spectral(n, r, d, P) in time. The work of the transforms is done at the ends of
 /// grains, the instants g - 1 modulo g, g = min(64, h) with h = n/r the hop. P runs dp instants
