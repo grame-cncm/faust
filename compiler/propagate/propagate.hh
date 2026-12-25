@@ -61,4 +61,45 @@ siglist propagate(Tree slotenv, Tree path, Tree box, const siglist& lsig);
  */
 siglist propagate(Tree clk, Tree slotenv, Tree path, Tree box, const siglist& lsig);
 
+/**
+ * The scope of a circuit : its clock, the sampling rate seen there, a factor of the sampling
+ * rate of the host, and the spectral processings that hold the controls it reads. By default,
+ * the scope of the program.
+ */
+struct PropagateScope {
+    struct Hold {
+        Tree fClock;
+        Tree fTime;
+        int  fN, fR, fD;
+    };
+    Tree              fClock;
+    int               fRateUp   = 1;
+    int               fRateDown = 1;
+    std::vector<Hold> fHolds;
+
+    PropagateScope();
+    /// the same scope, under one more recursive group
+    PropagateScope lifted() const;
+};
+
+/// propagate, in the scope of a circuit
+siglist propagate(const PropagateScope& scope, Tree slotenv, Tree path, Tree box,
+                  const siglist& lsig);
+
+/**
+ * The circuit inside a clock region : its scope and its inputs, those that the propagation of
+ * the region gives to it. oneof has a body for each of its circuits, or one when its selector
+ * is a constant.
+ */
+struct RegionBody {
+    int            fCircuit;  // the number of the circuit of oneof, 0 for the other regions
+    PropagateScope fScope;
+    siglist        fIns;
+};
+
+/// The bodies of a region propagated in a scope. They are recorded when the diagrams show the
+/// values of the signals (-sst) ; the list is empty otherwise.
+std::vector<RegionBody> regionBodies(const PropagateScope& scope, Tree slotenv, Tree path,
+                                     Tree box, const siglist& lsig);
+
 #endif

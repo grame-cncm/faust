@@ -35,6 +35,12 @@
  * The player runs alone when the SVG is opened as a document ; a page that inserts the SVG
  * starts it with FaustSvgStep(svg, options), see the player in drawstep.cpp.
  *
+ * The wires inside a clock region (ondemand, upsampling...) carry signals of its clock. What is
+ * shown at a sample is their last value, the exit of the signal from the region, and the number
+ * of times that the region ran at this sample, the growth of a counter placed in it : the
+ * player shows a value in grey when the region did not run, and followed by (xn) when it ran
+ * n times. The circuits of oneof have one clock each.
+ *
  * Inspired by faust-stepper (Pierre Cochard, https://github.com/pchdev/ujm-dsp),
  * a standalone web page that steps a Faust subset sample by sample; no code is
  * taken from it.
@@ -43,8 +49,10 @@
 #ifndef _DRAWSTEP_
 #define _DRAWSTEP_
 
+#include <map>
 #include <string>
 
+#include "propagate.hh"
 #include "signals.hh"
 
 class schema;
@@ -57,6 +65,7 @@ struct StepContext {
     Tree    fPath;     // user interface path, as in propagate()
     Tree    fRecs;     // enclosing de Bruijn recursive groups, innermost first (a list)
     siglist fIns;      // input signals of the box (open terms inside a recursion)
+    PropagateScope fScope;  // the clock of the box and the sampling rate it sees
 };
 
 enum StepKind {
@@ -82,7 +91,11 @@ void stepBeginFile();
 void stepRecord(schema* s, const StepContext& ctx, const siglist& outs, StepKind kind,
                 const std::string& name);
 // The delays of a recursion : the inputs of its second (feedback) diagram
-void stepRecordDelays(schema* rec, const siglist& delayed, Tree recs);
+void stepRecordDelays(schema* rec, const StepContext& ctx);
+
+// The contexts of the circuits inside a clock region, by their numbers : one, but for oneof,
+// whose circuits that never run have none
+std::map<int, StepContext> stepBodies(Tree region, const StepContext& ctx);
 
 // A file of the drawing, placed, with its traits collected : prepared now (signals of the
 // wires, value labels), written by stepWriteFiles with the wires carrying their signals,

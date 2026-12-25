@@ -19,7 +19,7 @@ FAUST=<binary>` runs those that need only faust and a C/C++ compiler
 `family-writable`, `filter-gain`, `hoist-negation`, `llvm-foreign-functions`,
 `mapp-remainders`, `multiplicative-algebra`, `phase-decisions`,
 `infinite-coefficients`, `integer-pow`, `defined-integer-operations`, `power-nature`,
-`region-diagrams`, `spectral-diagrams`, `svg-inner-process`, `svg-root-name`, `trig-special-angles`) ;
+`region-diagrams`, `spectral-diagrams`, `step-regions`, `svg-inner-process`, `svg-root-name`, `trig-special-angles`) ;
 `make check-scripts-all` runs every one, the others needing Java, Julia,
 Cargo, Node, the Xilinx `ap_fixed.h` header or the static libfaust of the build
 (`SCRIPT_ARGS` passes their paths). One verdict per script ; the target fails when one script fails.
@@ -812,6 +812,20 @@ the block of `convolve`, without the metadata of its label.
 
 ```sh
 python3 tests/compile-tests/spectral-diagrams.py --faust build/bin/faust
+```
+
+### The values of the steppable diagrams
+
+`step-regions.py` draws programs with `-sst 60` and compares the values of the
+diagrams with those of the compiled programs : the outputs, for plain
+recursions and for every clock region, alone, nested, in a recursion, with a
+waveform, a prefix, a table ; the wires inside a region, whose values are the
+last ones computed there ; the number of runs of each region at each sample ;
+the file of the circuit of a spectral processing. The step mode used to show
+1, 1, 1... for `+(1) ~ _`, and wrong values after a region.
+
+```sh
+python3 tests/compile-tests/step-regions.py --faust build/bin/faust
 ```
 
 ### The diagram of a program that calls an inner process

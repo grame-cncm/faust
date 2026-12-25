@@ -38,6 +38,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <functional>
+#include <memory>
 #include <unordered_map>
 #include <utility>
 
@@ -101,11 +102,7 @@ struct RateScope {
 // instants after their ends : a user interface element read in P is then held, SpecHold, so
 // that P reads its value at the end of the frame, whatever dp. The clock of the frames is in
 // the key of the memo, and a P is propagated under no other scope.
-struct SpecHoldContext {
-    Tree clk;
-    Tree time;
-    int  n, r, d;
-};
+using SpecHoldContext = PropagateScope::Hold;
 static std::vector<SpecHoldContext> gSpecHolds;
 
 /// The user interface elements are held by the spectral processing as long as the scope lives
@@ -121,7 +118,7 @@ static Tree heldControl(Tree w)
         return w;
     }
     const SpecHoldContext& c = gSpecHolds.back();
-    return sigSpecHold(c.clk, c.time, w, c.n, c.r, c.d);
+    return sigSpecHold(c.fClock, c.fTime, w, c.fN, c.fR, c.fD);
 }
 
 struct PropagateMemoKey {
@@ -195,6 +192,35 @@ class PropagateMemo {
 
 static PropagateMemo gPropagateMemo;
 
+// The bodies of the regions, by the arguments of their propagation, recorded for -sst
+static std::unordered_map<PropagateMemoKey, std::vector<RegionBody>, PropagateMemoKeyHash> gRegionBodies;
+
+/// Records the bodies of a region as they are propagated
+class BodyRecorder {
+    std::vector<RegionBody>* fBodies = nullptr;
+
+   public:
+    BodyRecorder(Tree clk, Tree slotenv, Tree path, Tree box, const siglist& lsig)
+    {
+        if (gGlobal->gSVGStepSamples > 0) {
+            fBodies = &gRegionBodies[PropagateMemoKey{clk, gRateUp, gRateDown, slotenv, path, box, lsig}];
+            fBodies->clear();
+        }
+    }
+    /// A body of clock clk, in the current rate and under the current holds
+    void add(Tree clk, const siglist& ins, int circuit = 0)
+    {
+        if (fBodies) {
+            PropagateScope scope;
+            scope.fClock    = clk;
+            scope.fRateUp   = gRateUp;
+            scope.fRateDown = gRateDown;
+            scope.fHolds    = gSpecHolds;
+            fBodies->push_back({circuit, scope, ins});
+        }
+    }
+};
+
 // The memo lives as long as one compilation : its entries point to the trees of the
 // compilation, deleted with it (global::destroy, libfaust compiles again in the same
 // process). It is cleared when a compilation starts and when it ends (global::init,
@@ -214,6 +240,7 @@ static int newOccurrence()
 void clearPropagateMemo()
 {
     gPropagateMemo.clear();
+    gRegionBodies.clear();
     gOccurrences = 0;
 }
 
@@ -921,6 +948,14 @@ static siglist realPropagate(Tree clk, Tree slotenv, Tree path, Tree box, const 
         Tree slotenv2 = lift(slotenv);
         // the current clock holds signals, its cadences : it goes under the group as they do
         Tree clk2     = lift(clk);
+        // and so does the clock of the spectral processing that holds the controls
+        std::unique_ptr<SpecHoldScope> held;
+        if (!gSpecHolds.empty()) {
+            SpecHoldContext h = gSpecHolds.back();
+            h.fClock          = lift(h.fClock);
+            h.fTime           = lift(h.fTime);
+            held.reset(new SpecHoldScope(h));
+        }
 
         // Connection coherency is checked in evaluateBlockDiagram
         siglist l0 = makeMemSigProjList(clk2, ref(1), in2);
@@ -971,6 +1006,7 @@ static siglist realPropagate(Tree clk, Tree slotenv, Tree path, Tree box, const 
         }
         siglist rest = listRange(lsig, 1, (int)lsig.size());
         Tree    c    = clkDerive(clk, r, newOccurrence());
+        BodyRecorder(clk, slotenv, path, box, lsig).add(c, rest);
         if (c == clk) {
             return propagate(clk, slotenv, path, t1, rest);
         }
@@ -996,7 +1032,9 @@ static siglist realPropagate(Tree clk, Tree slotenv, Tree path, Tree box, const 
             throw faustexception(error.str());
         }
         siglist rest = listRange(lsig, 1, (int)lsig.size());
+        BodyRecorder bodies(clk, slotenv, path, box, lsig);
         if (N == 1) {
+            bodies.add(clk, rest);
             return propagate(clk, slotenv, path, t1, rest);
         }
         const bool up = string(region) == "upsampling";
@@ -1024,6 +1062,7 @@ static siglist realPropagate(Tree clk, Tree slotenv, Tree path, Tree box, const 
         }
         Tree      c = clkDerive(clk, r, newOccurrence());
         RateScope seen(up ? N : 1, up ? 1 : N);
+        bodies.add(c, rest);
         siglist   ys = propagate(c, slotenv, path, t1, rest);
         siglist   outs(ys.size());
         for (size_t k = 0; k < ys.size(); k++) {
@@ -1073,6 +1112,7 @@ static siglist realPropagate(Tree clk, Tree slotenv, Tree path, Tree box, const 
                 frame.push_back(sigUnbraid(c, phase, x, j, k));
             }
         }
+        BodyRecorder(clk, slotenv, path, box, lsig).add(c, frame);
         siglist ys = propagate(c, slotenv, path, t3, frame);
         siglist braided(m);
         for (int b = 0; b < m; b++) {
@@ -1114,9 +1154,12 @@ static siglist realPropagate(Tree clk, Tree slotenv, Tree path, Tree box, const 
             return listRange(ys, i * q, (i + 1) * q);
         };
 
-        Tree sel = sigIntCast(lsig[0]);
+        BodyRecorder bodies(clk, slotenv, path, box, lsig);
+        Tree         sel = sigIntCast(lsig[0]);
         if (int i; isSigInt(sel, &i)) {
-            return circuit(clk, std::min(std::max(i, 0), n - 1));
+            const int k = std::min(std::max(i, 0), n - 1);
+            bodies.add(clk, xs, k);
+            return circuit(clk, k);
         }
         Tree zero = sigInt(0);
         Tree last = sigInt(n - 1);
@@ -1130,6 +1173,7 @@ static siglist realPropagate(Tree clk, Tree slotenv, Tree path, Tree box, const 
             Tree r   = sigEQ(sel, num);
             Tree c   = clkDerive(clk, r, occurrence);
             clks.push_back(c);
+            bodies.add(c, xs, i);
             results.push_back(circuit(c, i));
         }
         siglist chosen(q);
@@ -1211,11 +1255,14 @@ static siglist realPropagate(Tree clk, Tree slotenv, Tree path, Tree box, const 
             }
         }
         // P computes the frame m at t_m + dp : with dp > 0, its controls are held from t_m on
-        siglist ys;
+        siglist      ys;
+        BodyRecorder bodies(clk, slotenv, path, box, lsig);
         if (layout.dp > 0) {
             SpecHoldScope held({c, time, n, r, d});
+            bodies.add(c, bins);
             ys = propagate(c, slotenv, path, t4, bins);
         } else {
+            bodies.add(c, bins);
             ys = propagate(c, slotenv, path, t4, bins);
         }
         siglist results(outs / w);
@@ -1324,6 +1371,54 @@ siglist propagate(Tree clk, Tree slotenv, Tree path, Tree box, const siglist& ls
     // for (int i = 0; i < lsig.size(); i++) { cerr << " -> signal " << i << " : " << *(lsig[i]) <<
     // endl; } cerr << endl;
     return result;
+}
+
+PropagateScope::PropagateScope() : fClock(clkSamples())
+{
+}
+
+PropagateScope PropagateScope::lifted() const
+{
+    PropagateScope s = *this;
+    s.fClock         = lift(fClock);
+    for (Hold& h : s.fHolds) {
+        h.fClock = lift(h.fClock);
+        h.fTime  = lift(h.fTime);
+    }
+    return s;
+}
+
+/// The propagation takes place in a scope as long as it lives
+struct ScopeGuard {
+    const int                    fUp, fDown;
+    std::vector<SpecHoldContext> fHolds;
+    explicit ScopeGuard(const PropagateScope& scope) : fUp(gRateUp), fDown(gRateDown), fHolds(gSpecHolds)
+    {
+        gRateUp    = scope.fRateUp;
+        gRateDown  = scope.fRateDown;
+        gSpecHolds = scope.fHolds;
+    }
+    ~ScopeGuard()
+    {
+        gRateUp    = fUp;
+        gRateDown  = fDown;
+        gSpecHolds = fHolds;
+    }
+};
+
+siglist propagate(const PropagateScope& scope, Tree slotenv, Tree path, Tree box, const siglist& lsig)
+{
+    ScopeGuard in(scope);
+    return propagate(scope.fClock, slotenv, path, box, lsig);
+}
+
+std::vector<RegionBody> regionBodies(const PropagateScope& scope, Tree slotenv, Tree path, Tree box,
+                                     const siglist& lsig)
+{
+    propagate(scope, slotenv, path, box, lsig);
+    auto it = gRegionBodies.find(
+        PropagateMemoKey{scope.fClock, scope.fRateUp, scope.fRateDown, slotenv, path, box, lsig});
+    return (it != gRegionBodies.end()) ? it->second : std::vector<RegionBody>();
 }
 
 //! build a list of n inputs

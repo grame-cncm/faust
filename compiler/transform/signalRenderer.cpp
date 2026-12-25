@@ -148,7 +148,8 @@ void SignalRenderer<REAL>::compute(int count, FAUSTFLOAT** inputs, FAUSTFLOAT** 
         }
 
         if (fHasRegions) {
-            finishInstant(clkSamples(), fStates[clkSamples()]);
+            Tree base = clkSamples();
+            finishInstant(base, fStates[base]);
         }
 
         // Increment the delay lines and waveforms shared index

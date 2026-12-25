@@ -64,11 +64,11 @@ struct StepRecord {
     siglist     fIns;
     siglist     fOuts;
     Tree        fRecs;
+    Tree        fClock;
     StepKind    fKind;
     std::string fName;
     bool        fIsRec;    // a recursion : fDelayed are the inputs of its feedback diagram
-    siglist     fDelayed;  // ... expressed inside the recursion (fDelayRecs)
-    Tree        fDelayRecs;
+    siglist     fDelayed;  // ... expressed inside the recursion (fRecs, fClock)
 };
 
 static std::vector<StepRecord>  gStepRecords;  // schemas of the file being generated
@@ -184,14 +184,27 @@ int stepAddLink(const std::string& target)
 void stepRecord(schema* s, const StepContext& ctx, const siglist& outs, StepKind kind,
                 const std::string& name)
 {
-    StepRecord r{s, ctx.fIns, outs, ctx.fRecs, kind, name, false, {}, nullptr};
+    StepRecord r{s, ctx.fIns, outs, ctx.fRecs, ctx.fScope.fClock, kind, name, false, {}};
     gStepRecords.push_back(r);
 }
 
-void stepRecordDelays(schema* rec, const siglist& delayed, Tree recs)
+void stepRecordDelays(schema* rec, const StepContext& ctx)
 {
-    StepRecord r{rec, {}, {}, gGlobal->nil, kStepWiring, "", true, delayed, recs};
+    StepRecord r{rec, {}, {}, ctx.fRecs, ctx.fScope.fClock, kStepWiring, "", true, ctx.fIns};
     gStepRecords.push_back(r);
+}
+
+std::map<int, StepContext> stepBodies(Tree region, const StepContext& ctx)
+{
+    std::map<int, StepContext> bodies;
+    for (const RegionBody& b :
+         regionBodies(ctx.fScope, ctx.fSlotEnv, ctx.fPath, region, ctx.fIns)) {
+        StepContext body = ctx;
+        body.fIns        = b.fIns;
+        body.fScope      = b.fScope;
+        bodies[b.fCircuit] = body;
+    }
+    return bodies;
 }
 
 siglist stepOutputs(Tree t, const StepContext& ctx)
@@ -200,7 +213,7 @@ siglist stepOutputs(Tree t, const StepContext& ctx)
     if (isBoxMetadata(t, a, b)) {
         return stepOutputs(a, ctx);
     }
-    return propagate(ctx.fSlotEnv, ctx.fPath, t, ctx.fIns);
+    return propagate(ctx.fScope, ctx.fSlotEnv, ctx.fPath, t, ctx.fIns);
 }
 
 //------------------------- closing open signals ------------------------
@@ -273,6 +286,43 @@ static Tree closeSignal(Tree sig, Tree recs)
     return s;
 }
 
+//------------------------- the clock regions ----------------------------
+
+// The last value of a signal of the clock clk, seen from the clock of the samples ; a number is
+// the same everywhere
+static Tree outsideOf(Tree sig, Tree clk)
+{
+    int    i;
+    double r;
+    if (isSigInt(sig, &i) || isSigReal(sig, &r)) {
+        return sig;
+    }
+    while (clk != clkSamples()) {
+        sig = sigUp(clk, sig);
+        clk = clkParent(clk);
+    }
+    return sig;
+}
+
+// The number of times that the circuit of the clock clk runs at each sample : the growth of a
+// counter of its instants
+static Tree runsOf(Tree clk)
+{
+    PropagateScope scope;
+    scope.fClock  = clk;
+    Tree    wire  = boxWire();
+    Tree    one   = boxInt(1);
+    Tree    add   = boxPrim2(sigAdd);
+    Tree    plus  = boxPar(wire, one);
+    Tree    step  = boxSeq(plus, add);
+    Tree    loop  = boxRec(step, wire);
+    siglist count = propagate(scope, gGlobal->nil, gGlobal->nil, loop, siglist());
+    Tree    now   = outsideOf(count[0], clk);
+    Tree    base  = clkSamples();
+    Tree    past  = sigDelay1(base, now);
+    return sigSub(now, past);
+}
+
 //------------------------- computing the values ------------------------
 
 // As in createSignalDSPFactoryFromString : prefix(x, y) is rendered as prefix(x, mem(y))
@@ -310,7 +360,7 @@ struct StepRenderable : public SignalVisitor {
             isSigFVar(sig, type, name, file) ||
             (isSigFConst(sig, type, name, file) &&
              std::string(tree2str(name)) != "fSamplingFreq") ||
-            isSigSoundfile(sig, x) || isSigSoundfileLength(sig, x, y) ||
+            isSigConvolve(sig) || isSigSoundfile(sig, x) || isSigSoundfileLength(sig, x, y) ||
             isSigSoundfileRate(sig, x, y)) {
             fOK = false;
         } else {
@@ -548,6 +598,7 @@ struct StepFile {
     collector*                fTraits;
     std::vector<Tree>         fSigs;   // closed signals, indexed as in the SVG
     std::vector<std::string>  fDescs;  // their descriptions
+    std::vector<Tree>         fRuns;   // the runs of their clock region, nullptr outside
     std::vector<StepLabel>    fLabels;
     std::vector<const trait*> fWires;  // the visible wires
     std::vector<int>          fTags;   // the signal of each visible wire, or -1
@@ -587,14 +638,21 @@ static void prepareFile(StepFile& f)
     std::vector<int>&         ioOuts   = f.fOuts;
     std::vector<int>&         delays   = f.fDelays;
     std::vector<int>&         controls = f.fControls;
-    std::map<Tree, int>       index;
-    std::map<point, int>      known;
+    std::map<std::pair<Tree, Tree>, int> index;  // by signal and by runs of its region
+    std::map<point, int>                 known;
 
     // 1) the signals of the file, closed, and the points they leave from
 
-    auto intern = [&](Tree sig, Tree recs, const std::string& desc) -> int {
-        Tree closed = closeSignal(sig, recs);
-        auto it     = index.find(closed);
+    auto intern = [&](Tree sig, const StepRecord& r, const std::string& desc) -> int {
+        Tree shown  = outsideOf(sig, r.fClock);
+        Tree closed = closeSignal(shown, r.fRecs);
+        // a signal without a clock, a constant, is the same inside and outside. The exit of a
+        // region and the wire that it comes from, inside, have the same value : only the second
+        // one is computed at the runs of the region
+        const bool inside = r.fClock != clkSamples() && shown != sig;
+        Tree       runs   = inside ? closeSignal(runsOf(r.fClock), r.fRecs) : nullptr;
+        const auto key    = std::make_pair(closed, runs);
+        auto       it     = index.find(key);
         if (it != index.end()) {
             if (descs[it->second].empty()) {
                 descs[it->second] = desc;
@@ -602,9 +660,10 @@ static void prepareFile(StepFile& f)
             return it->second;
         }
         int k         = int(sigs.size());
-        index[closed] = k;
+        index[key]    = k;
         sigs.push_back(closed);
         descs.push_back(desc);
+        f.fRuns.push_back(runs);
         return k;
     };
     auto setPoint = [&](const point& p, int k) {
@@ -621,7 +680,7 @@ static void prepareFile(StepFile& f)
             for (unsigned int i = 0; i < rs->feedbacks() && i < r.fDelayed.size(); i++) {
                 point from, to;
                 rs->feedbackLine(i, from, to);
-                int k = intern(r.fDelayed[i], r.fDelayRecs,
+                int k = intern(r.fDelayed[i], r,
                                "one-sample delay of the recursion: the fed-back value at n-1");
                 setPoint(from, k);
                 delays.push_back(k);
@@ -634,7 +693,7 @@ static void prepareFile(StepFile& f)
         bool lr = s->orientation() == kLeftRight;
         for (unsigned int i = 0; i < s->inputs() && i < r.fIns.size(); i++) {
             std::string desc = (r.fKind == kStepIO) ? "input " + std::to_string(i) : "";
-            int         k    = intern(r.fIns[i], r.fRecs, desc);
+            int         k    = intern(r.fIns[i], r, desc);
             point       p    = s->inputPoint(i);
             setPoint(p, k);
             if (r.fKind == kStepIO) {
@@ -652,7 +711,7 @@ static void prepareFile(StepFile& f)
             } else if (r.fKind == kStepIO) {
                 desc = "output " + std::to_string(i);
             }
-            int   k = intern(r.fOuts[i], r.fRecs, desc);
+            int   k = intern(r.fOuts[i], r, desc);
             point p = s->outputPoint(i);
             setPoint(p, k);
             if (r.fKind == kStepControl) {
@@ -861,6 +920,25 @@ static void emitUses(SVGDev& dev, const std::vector<const StepFile*>& uses)
         indices("out", outs);
         indices("z", delays);
         indices("c", controls);
+        // the runs of the clock regions
+        std::map<Tree, int> regions;
+        std::vector<Tree>   runs;
+        for (Tree r : f.fRuns) {
+            if (r != nullptr && gStepValues[r].fOK && regions.count(r) == 0) {
+                regions[r] = int(runs.size());
+                runs.push_back(r);
+            }
+        }
+        out << ",\"r\":[";
+        for (size_t k = 0; k < runs.size(); k++) {
+            out << (k ? "," : "") << "[";
+            const std::vector<double>& v = gStepValues[runs[k]].fValues;
+            for (size_t j = 0; j < v.size(); j++) {
+                out << (j ? "," : "") << jsNumber(v[j], true);
+            }
+            out << "]";
+        }
+        out << "]";
         out << ",\"s\":[\n";
         for (size_t k = 0; k < slots.size(); k++) {
             int sig = slots[k][u];
@@ -883,6 +961,9 @@ static void emitUses(SVGDev& dev, const std::vector<const StepFile*>& uses)
                     out << (j ? "," : "") << jsNumber(v.fValues[j], v.fIsInt);
                 }
                 out << "]";
+                if (f.fRuns[sig] != nullptr && regions.count(f.fRuns[sig])) {
+                    out << ",\"r\":" << regions[f.fRuns[sig]];
+                }
             }
             out << "}";
         }
@@ -915,6 +996,11 @@ void stepWriteFiles()
     for (const StepFile& f : gStepFiles) {
         for (Tree s : f.fSigs) {
             if (seen.insert(s).second) {
+                all.push_back(s);
+            }
+        }
+        for (Tree s : f.fRuns) {
+            if (s != nullptr && seen.insert(s).second) {
                 all.push_back(s);
             }
         }
@@ -971,6 +1057,8 @@ const char* gStepPlayerCSS = R"CSS(
 .fsv .v.d text { fill: #4a2f8f; }
 .fsv .v.io rect { stroke: #268bd2; stroke-width: 0.45; fill: #eaf4fb; }
 .fsv .v.na text { fill: #8a8a8a; }
+.fsv .v.held rect { stroke: #c9d0d2; stroke-dasharray: 1.2 0.8; }
+.fsv .v.held text { fill: #9a9a9a; font-weight: 400; }
 .fsv .v.hl rect { stroke: #e0007a; stroke-width: 0.7; }
 .fsv .v.chg rect { animation: fsflash 0.7s ease-out; }
 @keyframes fsflash { from { fill: #ffe066; } }
@@ -1002,6 +1090,7 @@ const char* gStepPlayerCSS = R"CSS(
 .fstab .row.cur rect { fill: #fff1c2; }
 .fstab .row.cur text { font-weight: 700; }
 .fstab .nc, .fstab .na { fill: #8a8a8a; }
+.fstab .held { fill: #a5a5a5; }
 .fstab .qm { fill: #b58900; font-weight: 700; cursor: pointer; }
 .fstab .track { fill: #eef1f2; }
 .fstab .thumb { fill: #b9c3c7; cursor: grab; }
@@ -1032,7 +1121,7 @@ var D = JSON.parse(dataEl.textContent, function (k, v) {
 var CTX = D.ctx, U = 0;
 function setUse(u) {
   U = u;
-  D.s = CTX[u].s; D['in'] = CTX[u]['in']; D.out = CTX[u].out; D.z = CTX[u].z; D.c = CTX[u].c;
+  D.s = CTX[u].s; D['in'] = CTX[u]['in']; D.out = CTX[u].out; D.z = CTX[u].z; D.c = CTX[u].c; D.r = CTX[u].r || [];
 }
 var mu = standalone ? /c=(\d+)/.exec(location.hash) : null;
 setUse(Math.max(0, Math.min(CTX.length - 1, mu ? parseInt(mu[1], 10) : (opts.use | 0))));
@@ -1046,7 +1135,17 @@ function el(name, attrs, parent) {
   if (parent) parent.appendChild(e);
   return e;
 }
+// a wire inside a clock region (ondemand, upsampling...) : how many times the region ran at a
+// sample, 1 for the other wires. Its value is the one of the last run
+function runs(k, i) {
+  var s = D.s[k];
+  return (s && s.r !== undefined && D.r[s.r]) ? D.r[s.r][i] : 1;
+}
 function fmt(k, i, full) {
+  var t = num(k, i, full), c = runs(k, i);
+  return (c > 1 && !full) ? t + ' (\u00D7' + c + ')' : t;
+}
+function num(k, i, full) {
   var s = D.s[k];
   if (!s || !s.v) return '\u2014';
   var v = s.v[i];
@@ -1139,6 +1238,12 @@ function showTip(k, e) {
   else {
     w = Math.max(w, line('n = ' + (O + n) + ': ' + shown(k, n, true), 2, y, true)); y += 5.5;
     if (n > 0) { w = Math.max(w, line('n = ' + (O + n - 1) + ': ' + fmt(k, n - 1, true), 2, y)); y += 5.5; }
+    if (s.r !== undefined) {
+      var c = runs(k, n);
+      w = Math.max(w, line(c === 0 ? 'not computed at this sample: the last value' :
+                           c === 1 ? 'computed once at this sample' :
+                           'computed ' + c + ' times at this sample: the last value', 2, y)); y += 5.5;
+    }
   }
   if (typeof showTable !== 'undefined' && showTable) {
     var on = cols.some(function (c) { return c.k === k; });
@@ -1183,6 +1288,7 @@ function update() {
     layout(g, p + shown(k, n, false));
     var s = D.s[k], q = guessing(k);
     g.classList.toggle('na', !s || !s.v);
+    g.classList.toggle('held', !!s && !!s.v && runs(k, n) === 0);
     g.classList.toggle('guess', q);
     g.classList.remove('chg');
     if (!q && n > 0 && prevN !== n && !same(k, n, n - 1)) { void g.getBBox(); g.classList.add('chg'); }
@@ -1372,7 +1478,7 @@ function renderTable() {
     for (i = 0, x = x0 + nw; i < cols.length; x += cols[i].w, i++) {
       var k = cols[i].k, s = D.s[k], q = (r === n && guessing(k));
       var cell = text(row, x + cols[i].w - 2, y + RH - 1.5, shown(k, r, false),
-                      { 'text-anchor': 'end', 'class': q ? 'qm' : (s && s.v) ? '' : 'na' });
+                      { 'text-anchor': 'end', 'class': q ? 'qm' : !(s && s.v) ? 'na' : runs(k, r) === 0 ? 'held' : '' });
       if (q) cell.setAttribute('data-reveal', k);
     }
   }

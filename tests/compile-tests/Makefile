@@ -120,7 +120,7 @@ json-compare:
 SCRIPTS_CORE := circuit-selection clock-code clock-placement clock-propagation affine-root clock-regions column-fir dead-recursion-members defined-integer-operations directed-rounding display-contexts display-tail-sharing division-by-zero \
                 dense-line-taps empty-letrec exe-path family-term-loop family-writable filter-gain gathered-sums late-taps llvm-foreign-functions \
                 hoist-negation infinite-coefficients inline-math-pairs integer-pow mapp-remainders merge-sums multiplicative-algebra ocpp-parallel-modes power-nature \
-                minmax-ieee minmax-zeros phase-decisions primitive-labels real-power-ocpp region-diagrams scale-in-power scoped-options smoother-error-form spectral-diagrams svg-inner-process \
+                minmax-ieee minmax-zeros phase-decisions primitive-labels real-power-ocpp region-diagrams scale-in-power scoped-options smoother-error-form spectral-diagrams step-regions svg-inner-process \
                 soundfile-sample-range svg-root-name tables-read-by-generators \
                 trig-special-angles
 SCRIPTS_ALL  := $(SCRIPTS_CORE) fixed-point-tables integer-pow-backends java-math \

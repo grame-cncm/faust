@@ -172,7 +172,22 @@ struct ScopedStepDrawing {
 
 static Tree stepKey(Tree t, const StepContext& ctx)
 {
-    return cons(t, cons(ctx.fSlotEnv, cons(ctx.fPath, cons(ctx.fRecs, listConvert(ctx.fIns)))));
+    const PropagateScope& scope = ctx.fScope;
+    Tree                  holds = gGlobal->nil;
+    for (const PropagateScope::Hold& h : scope.fHolds) {
+        Tree n     = tree(h.fN);
+        Tree r     = tree(h.fR);
+        Tree d     = tree(h.fD);
+        Tree sizes = cons(n, cons(r, d));
+        Tree times = cons(h.fClock, cons(h.fTime, sizes));
+        holds      = cons(times, holds);
+    }
+    Tree up    = tree(scope.fRateUp);
+    Tree down  = tree(scope.fRateDown);
+    Tree rates = cons(up, down);
+    Tree where = cons(scope.fClock, cons(rates, holds));
+    Tree ins   = listConvert(ctx.fIns);
+    return cons(t, cons(where, cons(ctx.fSlotEnv, cons(ctx.fPath, cons(ctx.fRecs, ins)))));
 }
 
 static Tree stepKeyBox(Tree key)
@@ -183,7 +198,20 @@ static Tree stepKeyBox(Tree key)
 static StepContext stepKeyContext(Tree key)
 {
     StepContext ctx;
-    Tree        l = tl(key);
+    Tree        l     = tl(key);
+    Tree        where = hd(l);
+    Tree        rates = hd(tl(where));
+    ctx.fScope.fClock    = hd(where);
+    ctx.fScope.fRateUp   = tree2int(hd(rates));
+    ctx.fScope.fRateDown = tree2int(tl(rates));
+    for (Tree holds = tl(tl(where)); !isNil(holds); holds = tl(holds)) {
+        Tree h     = hd(holds);
+        Tree sizes = tl(tl(h));
+        ctx.fScope.fHolds.insert(ctx.fScope.fHolds.begin(),
+                                 {hd(h), hd(tl(h)), tree2int(hd(sizes)), tree2int(hd(tl(sizes))),
+                                  tree2int(tl(tl(sizes)))});
+    }
+    l             = tl(l);
     ctx.fSlotEnv  = hd(l);
     l             = tl(l);
     ctx.fPath     = hd(l);
@@ -240,7 +268,8 @@ void drawSchema(Tree bd, const char* projname, const char* dev, Tree stepInput)
         int ins, outs;
         getBoxType(bd, &ins, &outs);
         stepCheckControls(bd);
-        StepContext ctx{gGlobal->nil, gGlobal->nil, gGlobal->nil, stepInputSignals(stepInput, ins)};
+        StepContext ctx{gGlobal->nil, gGlobal->nil, gGlobal->nil, stepInputSignals(stepInput, ins),
+                        PropagateScope()};
         root = stepKey(bd, ctx);
     }
 
@@ -312,22 +341,41 @@ static void scheduleDrawing(Tree t)
 static const int kMaxDrawnWires = 16;
 
 /**
+ * Schedule the drawing of a box in its own file. Returns the link to the file, empty for a box
+ * whose signals are not known in step mode, the circuit of oneof that never runs : it has no file.
+ */
+static string scheduleFile(Tree t, const StepContext* ctx)
+{
+    char   temp[1024];
+    string file = string(legalFileName(t, 1024, temp)) + "." + gGlobal->gDevSuffix;
+    if (ctx) {
+        // step mode : the diagram is computed once per context (its use) and the uses of a box
+        // share its file ; the link names the use. &b= numbers the folded blocks of the file, so
+        // that the player can point them at the targets of the use it shows
+        Tree   key    = stepKey(t, *ctx);
+        string target = file + "#c=" + to_string(stepContextIndex(t, key));
+        string link   = target + "&b=" + to_string(stepAddLink(target));
+        scheduleDrawing(key);
+        return link;
+    }
+    if (gStepDrawing) {
+        return "";
+    }
+    scheduleDrawing(t);
+    return file;
+}
+
+/**
  * Schedule the drawing in its own file of a circuit that is the body of a region. Returns the
  * link to the file, and in 'name' the name of the circuit when it has one.
  */
-static string scheduleBody(Tree t, string& name)
+static string scheduleBody(Tree t, string& name, const StepContext* ctx)
 {
     Tree id;
     if (getDefNameProperty(t, id)) {
         name = tree2str(id);
     }
-    if (gStepDrawing) {
-        return "";  // the signals inside a region are not known here
-    }
-    char   temp[1024];
-    string link = string(legalFileName(t, 1024, temp)) + "." + gGlobal->gDevSuffix;
-    scheduleDrawing(t);
-    return link;
+    return scheduleFile(t, ctx);
 }
 
 /**
@@ -536,30 +584,10 @@ static schema* generateDiagramSchema(Tree t, const StepContext* ctx)
             id = tree(Node(unique("diagram_")));
             setDefNameProperty(t, id);
         }
-        char temp[1024];
         getBoxType(t, &ins, &outs);
-        stringstream l;
-        if (ctx) {
-            // step mode : the folded diagram is computed once per context (its use) and the
-            // uses of a box share its file ; the link names the use
-            // the link names the use ; &b= numbers the folded blocks of the file, so that
-            // the player can point them at the targets of the use it shows
-            Tree         key = stepKey(t, *ctx);
-            stringstream target;
-            target << legalFileName(t, 1024, temp) << "." << gGlobal->gDevSuffix
-                   << "#c=" << stepContextIndex(t, key);
-            l << target.str() << "&b=" << stepAddLink(target.str());
-            scheduleDrawing(key);
-            return stepped(makeBlockSchema(ins, outs, tree2str(id), linkcolor, l.str()), t, ctx,
-                           kStepBlock, tree2str(id));
-        }
-        if (gStepDrawing) {
-            // inside a region the signals are not known : a block without its file
-            return makeBlockSchema(ins, outs, tree2str(id), linkcolor, "");
-        }
-        l << legalFileName(t, 1024, temp) << "." << gGlobal->gDevSuffix;
-        scheduleDrawing(t);
-        return makeBlockSchema(ins, outs, tree2str(id), linkcolor, l.str());
+        const string link = scheduleFile(t, ctx);
+        return stepped(makeBlockSchema(ins, outs, tree2str(id), linkcolor, link), t, ctx, kStepBlock,
+                       tree2str(id));
 
     } else if (named && !isPureRouting(t)) {
         // named case : not a slot, with a name
@@ -572,6 +600,28 @@ static schema* generateDiagramSchema(Tree t, const StepContext* ctx)
         return generateInsideSchema(t, ctx);
     }
 }
+
+/**
+ * The context of the circuit inside a region that has one circuit ; nullptr out of the step
+ * mode. It lives as long as the drawing of the region, which is what it is used for.
+ */
+struct BodyContext {
+    StepContext fContext;
+    bool        fKnown = false;
+
+    BodyContext(Tree region, const StepContext* ctx)
+    {
+        if (ctx) {
+            auto bodies = stepBodies(region, *ctx);
+            auto it     = bodies.find(0);
+            if (it != bodies.end()) {
+                fContext = it->second;
+                fKnown   = true;
+            }
+        }
+    }
+    operator const StepContext*() const { return fKnown ? &fContext : nullptr; }
+};
 
 /**
  * Generate the inside schema of a block diagram
@@ -741,29 +791,29 @@ static schema* generateInsideSchema(Tree t, const StepContext* ctx)
             int in1, out1, in2, out2;
             getBoxType(a, &in1, &out1);
             getBoxType(b, &in2, &out2);
-            Tree    slotenv2 = lift(ctx->fSlotEnv);
+            Tree           slotenv2 = lift(ctx->fSlotEnv);
+            PropagateScope scope2   = ctx->fScope.lifted();
             siglist l0(in2);
             for (int k = 0; k < in2; k++) {
-                Tree clk = clkSamples();
-                Tree y   = sigProj(k, ref(1));
-                l0[k]    = sigDelay1(clk, y);
+                Tree y = sigProj(k, ref(1));
+                l0[k]  = sigDelay1(scope2.fClock, y);
             }
-            siglist l1 = propagate(slotenv2, ctx->fPath, b, l0);
+            siglist l1 = propagate(scope2, slotenv2, ctx->fPath, b, l0);
             siglist la = l1;
             for (Tree x : ctx->fIns) {
                 la.push_back(lift(x));
             }
-            siglist l2   = propagate(slotenv2, ctx->fPath, a, la);
+            siglist l2   = propagate(scope2, slotenv2, ctx->fPath, a, la);
             Tree    g    = rec(listConvert(l2));
             Tree    recs = cons(g, ctx->fRecs);
-            ca           = StepContext{slotenv2, ctx->fPath, recs, la};
-            cb           = StepContext{slotenv2, ctx->fPath, recs, l0};
+            ca           = StepContext{slotenv2, ctx->fPath, recs, la, scope2};
+            cb           = StepContext{slotenv2, ctx->fPath, recs, l0, scope2};
         }
         schema* sa = generateDiagramSchema(a, ctx ? &ca : nullptr);
         schema* sb = generateDiagramSchema(b, ctx ? &cb : nullptr);
         schema* s  = makeRecSchema(sa, sb);
         if (ctx) {
-            stepRecordDelays(s, cb.fIns, cb.fRecs);
+            stepRecordDelays(s, cb);
         }
         return stepped(s, t, ctx, kStepWiring);
     }
@@ -785,30 +835,38 @@ static schema* generateInsideSchema(Tree t, const StepContext* ctx)
                        kStepBlock, "environment{...}");
 
     } else if (isBoxOndemand(t, a)) {
-        return makeClockRegionSchema(generateDiagramSchema(a), "ondemand", "run");
+        // the values of the exits of this region, and of the two next ones, are those shown by the
+        // last blocks of the circuit inside ; the other regions compute their exits, and show them
+        schema* body = generateDiagramSchema(a, BodyContext(t, ctx));
+        return stepped(makeClockRegionSchema(body, "ondemand", "run"), t, ctx, kStepWiring);
 
     } else if (isBoxUpsampling(t, a)) {
-        return makeClockRegionSchema(generateDiagramSchema(a), "upsampling", "\u00d7 rate");
+        schema* body = generateDiagramSchema(a, BodyContext(t, ctx));
+        return stepped(makeClockRegionSchema(body, "upsampling", "\u00d7 rate"), t, ctx, kStepWiring);
 
     } else if (isBoxDownsampling(t, a)) {
-        return makeClockRegionSchema(generateDiagramSchema(a), "downsampling", "\u00f7 rate");
+        schema* body = generateDiagramSchema(a, BodyContext(t, ctx));
+        return stepped(makeClockRegionSchema(body, "downsampling", "\u00f7 rate"), t, ctx, kStepWiring);
 
     } else if (isBoxInterleaved(t, a, b, c)) {
         int n, m;
         if (isBoxInt(a, &n) && isBoxInt(b, &m)) {
             int ins, outs;
             getBoxType(c, &ins, &outs);
-            const int    k     = ins / n;
-            const string title = "interleaved(" + to_string(n) + ", " + to_string(m) + ")";
+            const int          k     = ins / n;
+            const string       title = "interleaved(" + to_string(n) + ", " + to_string(m) + ")";
+            const BodyContext  inner(t, ctx);
+            schema*            frames;
             if (k <= kMaxDrawnWires) {
-                schema* tail = makeSeqSchema(generateDiagramSchema(c), makeCellsSchema(m, k, false));
-                return makeClockRegionSchema(makeSeqSchema(makeCellsSchema(n, k, true), tail),
-                                             title, "");
+                schema* body = generateDiagramSchema(c, inner);
+                schema* tail = makeSeqSchema(body, makeCellsSchema(m, k, false));
+                frames       = makeSeqSchema(makeCellsSchema(n, k, true), tail);
+            } else {
+                string       name = "C";
+                const string link = scheduleBody(c, name, inner);
+                frames            = makeWideFrameSchema(n, m, k, name, linkcolor, link);
             }
-            string       name = "C";
-            const string link = scheduleBody(c, name);
-            return makeClockRegionSchema(makeWideFrameSchema(n, m, k, name, linkcolor, link), title,
-                                         "");
+            return stepped(makeClockRegionSchema(frames, title, ""), t, ctx, kStepBlock, "interleaved");
         } else {
             stringstream error;
             error << "ERROR : file " << __FILE__ << ':' << __LINE__
@@ -824,11 +882,20 @@ static schema* generateInsideSchema(Tree t, const StepContext* ctx)
             const int       n = (p > 0) ? ins / p : outs / q;
             vector<Tree>    slices;
             vector<schema*> parts;
-            if (!boxSlices(c, p, q, slices)) {
-                slices.assign(1, c);  // C is drawn whole
-            }
-            for (Tree slice : slices) {
-                parts.push_back(generateDiagramSchema(slice));
+            if (boxSlices(c, p, q, slices)) {
+                // each circuit has its clock ; one that a constant selector excludes has none, and
+                // no values
+                map<int, StepContext> bodies;
+                if (ctx) {
+                    bodies = stepBodies(t, *ctx);
+                }
+                for (int i = 0; i < n; i++) {
+                    auto it = bodies.find(i);
+                    parts.push_back(
+                        generateDiagramSchema(slices[i], (it != bodies.end()) ? &it->second : nullptr));
+                }
+            } else {
+                parts.push_back(generateDiagramSchema(c));  // C is drawn whole, without values
             }
             schema*            choice = makeChoiceSchema(parts);
             vector<muxSchema*> targets;
@@ -841,7 +908,7 @@ static schema* generateInsideSchema(Tree t, const StepContext* ctx)
                 choice = makeSeqSchema(choice, targets.back());
             }
             const string title = "oneof(" + to_string(p) + ", " + to_string(q) + ")";
-            return makeClockRegionSchema(choice, title, "choice", targets);
+            return stepped(makeClockRegionSchema(choice, title, "choice", targets), t, ctx, kStepBlock, "oneof");
         } else {
             stringstream error;
             error << "ERROR : file " << __FILE__ << ':' << __LINE__ << ", invalid oneof expression : " << boxpp(t)
@@ -857,9 +924,9 @@ static schema* generateInsideSchema(Tree t, const StepContext* ctx)
             const int    w     = n + 2;
             const string title = "spectral(" + to_string(n) + ", " + to_string(r) + ", " + to_string(h) + ")";
             string       name  = "P";
-            const string link  = scheduleBody(e, name);
-            return makeClockRegionSchema(
-                makeSpectrumSchema(ins / w, outs / w, w, r, name, linkcolor, link), title, "");
+            const string link  = scheduleBody(e, name, BodyContext(t, ctx));
+            schema*      inner = makeSpectrumSchema(ins / w, outs / w, w, r, name, linkcolor, link);
+            return stepped(makeClockRegionSchema(inner, title, ""), t, ctx, kStepBlock, "spectral");
         } else {
             stringstream error;
             error << "ERROR : file " << __FILE__ << ':' << __LINE__ << ", invalid spectral expression : " << boxpp(t)
