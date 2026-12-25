@@ -22,7 +22,8 @@ FAUSTLIBS2 ?= ../../libraries/old
 FAUSTINC  ?= ../../architecture/faust
 
 # Lists of DSPs used by the JSON targets (examples + codegen-tests, minus exclusions)
-DSP_EXAMPLES := $(shell find $(SAMPLESROOT)/examples -name "*.dsp" | grep -v "TODO\|old\|faust-stk\|SAM")
+# but the examples that only ocpp compiles : the JSON targets use cpp
+DSP_EXAMPLES := $(shell find $(SAMPLESROOT)/examples -name "*.dsp" | grep -v "TODO\|old\|faust-stk\|SAM" | xargs grep -L "Needs '-lang ocpp'")
 DSP_REGRESSION := $(shell find $(REGRESSION)/codegen-tests -name "*.dsp" | grep -v BUG)
 
 # Capture current Faust version to segregate outputs
@@ -119,7 +120,7 @@ json-compare:
 # script ; the target fails when one script fails.
 SCRIPTS_CORE := circuit-selection clock-code clock-placement clock-propagation affine-root clock-regions column-fir dead-recursion-members defined-integer-operations directed-rounding display-contexts display-tail-sharing division-by-zero \
                 dense-line-taps empty-letrec exe-path family-term-loop family-writable filter-gain gathered-sums late-taps llvm-foreign-functions \
-                hoist-negation infinite-coefficients inline-math-pairs integer-pow mapp-remainders merge-sums multiplicative-algebra ocpp-parallel-modes power-nature \
+                hoist-negation infinite-coefficients inline-math-pairs integer-pow mapp-remainders merge-sums multiplicative-algebra ocpp-examples ocpp-parallel-modes power-nature \
                 minmax-ieee minmax-zeros phase-decisions primitive-labels random-regions real-power-ocpp region-diagrams scale-in-power scoped-options smoother-error-form spectral-diagrams step-regions svg-inner-process \
                 soundfile-sample-range svg-root-name tables-read-by-generators \
                 trig-special-angles

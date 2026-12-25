@@ -12,6 +12,25 @@ faust2caqt filtering/vcfWahLab.dsp
 
 Alternatively, you can use FaustLive, it's all pretty open ;)...
 
+## Clock Regions, Selection, Spectral Processing and Convolution
+
+The folders `ondemand`, `resampling`, `interleaved`, `oneof`, `spectral` and `convolve` contain examples of the primitives of the same names (`upsampling` and `downsampling` are in `resampling`). For now, only the `ocpp` backend compiles them: the option `-lang ocpp` must be given to the `faust2...` scripts, for instance:
+
+```
+faust2jaqt -lang ocpp ondemand/euclideanRhythms.dsp
+```
+
+| Primitive | Examples |
+| :--- | :--- |
+| `ondemand` | `euclideanRhythms`, `loopedMelody`, `sleepingReverb` |
+| `upsampling`, `downsampling` | `oversampledDistortion`, `lowRateSynth` |
+| `interleaved` | `reversedGrains`, `blockQuantizer` |
+| `oneof` | `effectSelector`, `oscillatorSelector` |
+| `spectral` | `spectralFilter`, `spectralDenoiser`, `spectralFreeze`, `spectralVocoder` |
+| `convolve` | `convolutionReverb`, `guitarCabinet` |
+
+The responses of the `convolve` examples are files, computed by `convolve/make-responses.py`.
+
 ## Licence
 
 GRAME LICENSE

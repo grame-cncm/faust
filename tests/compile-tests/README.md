@@ -19,10 +19,20 @@ FAUST=<binary>` runs those that need only faust and a C/C++ compiler
 `family-writable`, `filter-gain`, `hoist-negation`, `llvm-foreign-functions`,
 `mapp-remainders`, `multiplicative-algebra`, `phase-decisions`,
 `infinite-coefficients`, `integer-pow`, `defined-integer-operations`, `power-nature`,
-`random-regions`, `region-diagrams`, `spectral-diagrams`, `step-regions`, `svg-inner-process`, `svg-root-name`, `trig-special-angles`) ;
+`ocpp-examples`, `random-regions`, `region-diagrams`, `spectral-diagrams`, `step-regions`, `svg-inner-process`, `svg-root-name`, `trig-special-angles`) ;
 `make check-scripts-all` runs every one, the others needing Java, Julia,
 Cargo, Node, the Xilinx `ap_fixed.h` header or the static libfaust of the build
 (`SCRIPT_ARGS` passes their paths). One verdict per script ; the target fails when one script fails.
+
+### The examples of the clock regions, of spectral and of convolve
+
+`ocpp-examples.py` compiles and runs the examples that only `-lang ocpp` compiles: those of
+`examples/` whose header says ``Needs '-lang ocpp'``. In float and in double, three seconds of a
+noise, the buttons and the boxes pressed after one second: the samples must be finite, not all
+zero, and below 10. A convolve receives a response of one impulse per file, and the files its label
+names must exist. The other backends must refuse each program with a message. `--plant` checks that
+a silent output, an infinite sample and a missing file are seen. The targets that compile the
+examples by the other backends leave these programs out.
 
 ### Defined integer operations
 

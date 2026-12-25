@@ -24,6 +24,10 @@ ext    ?= cpp
 version := $(shell $(FAUST) --version | grep Version | sed -e 's/^..*Version //')
 
 dspfiles = $(shell find $(SAMPLESROOT)/examples -name "*.dsp" | grep -v "TODO\|old\|faust-stk\|SAM")
+# the examples of ondemand, spectral, convolve... say in their header that only ocpp compiles them
+ifneq ($(lang), ocpp)
+dspfiles := $(shell grep -L "Needs '-lang ocpp'" $(dspfiles))
+endif
 rawregressionfiles = $(shell find $(REGRESSION)/codegen-tests -name "*.dsp" | grep -v BUG)
 regressionfiles = $(shell ./filter $(lang) $(rawregressionfiles))
 
