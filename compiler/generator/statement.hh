@@ -35,6 +35,10 @@
 // values, then "case i" for each of them. When its n cases follow each other in one piece the last one is printed as the
 // default, or as the 'else' of an 'if' when n is 2 : the C++ compiler knows that one of them is
 // executed. In several pieces every case is printed with its number.
+//
+// A selector that does not change in the loop, a control, is marked : "switch n (s) held k", k
+// being the number of the selector. The loop is then printed once for each case, inside the switch,
+// when the statements outside the selection are few (Loop::printoneln).
 
 const char kBlockSeparator = '\x1f';
 

@@ -1587,6 +1587,23 @@ void Klass::printComputeMethodScalarBlock(int n, ostream& fout)
     // the other criteria say (the flat form fed kFrames=64 walks the
     // window pointer below its cache : garbage in float, crash in
     // double).
+    // A circuit chosen by a control is chosen once for the block : what encloses the loops is
+    // printed for each circuit, and copies the states of that circuit only.
+    const bool held = fTopLoop != nullptr && fTopLoop->hasHeldSelection() && !hasCutLoops() && fConeCode.empty() &&
+                      fConeUpdates.empty();
+    using Mentions = std::function<bool(const std::string&)>;
+    const auto copies = [](const std::list<std::string>& lines, const Mentions& mentions) {
+        // X = XState; X[1] = XState[0]; XState = X; XState[0] = X[1];
+        static const std::regex copy(R"((\w+?)(State)?(?:\[\d+\])? = (\w+?)(State)?(?:\[\d+\])?;)");
+        std::list<std::string>  kept;
+        for (const std::string& line : lines) {
+            std::smatch m;
+            if (!std::regex_match(line, m, copy) || m[1] != m[3] || m[2].matched == m[4].matched || mentions(m[1])) {
+                kept.push_back(line);
+            }
+        }
+        return kept;
+    };
     if (!gGlobal->optionApplies(global::ScopedOption::kLoopSplit) && !loopHasCall && !fBlockBound) {
         tab(n + 1, fout);
         fout << subst("virtual void compute (int count, $0** input, $0** output) {", xfloat());
@@ -1596,9 +1613,20 @@ void Klass::printComputeMethodScalarBlock(int n, ostream& fout)
         tab(n + 2, fout);
         // index pinned to 0 : the zone-3 rebases fold to plain pointers
         fout << "const int index = 0; (void)index; // flat: single-loop scalar";
-        printlines(n + 2, fZone3Code, fout);
-        printSettledLoops(n + 2, fout);
-        printlines(n + 2, fZone3Post, fout);
+        if (held) {
+            fTopLoop->printoneln(n + 2, fout,
+                                 [&](int m, const std::function<void(int)>& loop, const Mentions& mentions) {
+                                     std::list<std::string> before = copies(fZone3Code, mentions);
+                                     std::list<std::string> after  = copies(fZone3Post, mentions);
+                                     printlines(m, before, fout);
+                                     loop(m);
+                                     printlines(m, after, fout);
+                                 });
+        } else {
+            printlines(n + 2, fZone3Code, fout);
+            printSettledLoops(n + 2, fout);
+            printlines(n + 2, fZone3Post, fout);
+        }
         printlines(n + 2, fZone4Code, fout);
         tab(n + 1, fout);
         fout << "}";
@@ -1613,15 +1641,26 @@ void Klass::printComputeMethodScalarBlock(int n, ostream& fout)
 
     tab(n + 2, fout);
     fout << "int fullcount = count;";
-    tab(n + 2, fout);
-    fout << "for (int index = 0; index < fullcount; index += " << gGlobal->gVecSize << ") {";
-    tab(n + 3, fout);
-    fout << "int count = faustmini(" << gGlobal->gVecSize << ", fullcount-index);";
-    printlines(n + 3, fZone3Code, fout);
-    printSettledLoops(n + 3, fout);
-    printlines(n + 3, fZone3Post, fout);
-    tab(n + 2, fout);
-    fout << "}";
+    // the loop over the chunks of the block, and what it holds
+    const Loop::Around chunks = [&](int m, const std::function<void(int)>& loops, const Mentions& mentions) {
+        std::list<std::string> before = held ? copies(fZone3Code, mentions) : fZone3Code;
+        std::list<std::string> after  = held ? copies(fZone3Post, mentions) : fZone3Post;
+        tab(m, fout);
+        fout << "for (int index = 0; index < fullcount; index += " << gGlobal->gVecSize << ") {";
+        tab(m + 1, fout);
+        fout << "int count = faustmini(" << gGlobal->gVecSize << ", fullcount-index);";
+        printlines(m + 1, before, fout);
+        loops(m + 1);
+        printlines(m + 1, after, fout);
+        tab(m, fout);
+        fout << "}";
+    };
+    if (held) {
+        fTopLoop->printoneln(n + 2, fout, chunks);
+    } else {
+        chunks(
+            n + 2, [&](int m) { printSettledLoops(m, fout); }, [](const std::string&) { return true; });
+    }
 
     printlines(n + 2, fZone4Code, fout);
     tab(n + 1, fout);

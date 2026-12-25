@@ -1398,9 +1398,9 @@ string ScalarCompiler::zoneBlock(Tree zone, const string& parent)
             c = fChoiceNames.insert({clk, getFreshID("iChoice")}).first;
         }
         const string name = c->second;
+        Tree         sel  = Zones::choiceSelector(clk);
+        const bool   slow = getCertifiedSigType(sel)->variability() < kSamp;
         if (fGuardEmission) {
-            Tree         sel   = Zones::choiceSelector(clk);
-            const bool   slow  = getCertifiedSigType(sel)->variability() < kSamp;
             const string place = slow ? "" : parent;
             if (fGuardsEmitted.insert(place + kBlockSeparator + name).second) {
                 const string value = CS(sel);
@@ -1414,7 +1414,14 @@ string ScalarCompiler::zoneBlock(Tree zone, const string& parent)
                 }
             }
         }
-        return subst("switch $0 ($1)", T(int(Zones::choiceClocks(clk).size())), name);
+        string header = subst("switch $0 ($1)", T(int(Zones::choiceClocks(clk).size())), name);
+        if (slow) {
+            // the selector does not change in the loop : the selections that it decides are marked
+            // with its number
+            const auto h = fHeldSelectors.insert({sel, int(fHeldSelectors.size())}).first;
+            header += subst(" held $0", T(h->second));
+        }
+        return header;
     }
     if (Tree out = Zones::zoneParent(zone); !isNil(out) && Zones::isChoice(Zones::zoneClock(out))) {
         return subst("case $0", T(Zones::choiceCase(Zones::zoneClock(out), clk)));
@@ -6685,6 +6692,7 @@ void ScalarCompiler::compileMultiSignalAux(Tree L)
     fGuardsEmitted.clear();
     fLoopHeaders.clear();
     fChoiceNames.clear();
+    fHeldSelectors.clear();
     fOpenBlocks.clear();
     fBlockStart.clear();
     fBlockPost.clear();

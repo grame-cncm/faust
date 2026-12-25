@@ -101,6 +101,7 @@ class ScalarCompiler : public Compiler {
     std::set<std::string>              fGuardsEmitted;     // the guards that are computed : block and guard
     std::map<Tree, std::string, treeorder> fLoopHeaders;   // the zone of a subdivision -> the header of its loop
     std::map<Tree, std::string, treeorder> fChoiceNames;   // the choice of a selection of circuits -> its selector
+    std::map<Tree, int, treeorder>         fHeldSelectors; // the selectors that do not change in a block -> their numbers
     // the blocks that end the instants of the clocks they hold : the loop of a subdivision and
     // the case of a selection of circuits
     std::vector<std::string>           fOpenBlocks;        // the ones whose statements are being emitted

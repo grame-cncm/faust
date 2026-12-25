@@ -11,6 +11,8 @@ test compiles each program twice, with oneof and with that definition, in single
 precision, runs both and compares their samples : they are the same. It also reads the code :
 
  - a selection is one switch, whose last case is the default ('if ... else' for two circuits) ;
+ - when a control chooses the circuit, the switch is around the loop, and there is one loop for
+   each circuit ;
  - a costly function is computed in the cases that read it, before the switch when they all do ;
  - a circuit that is proved never chosen, or not chosen by a constant selector, is not compiled.
 
@@ -83,6 +85,11 @@ PROGRAMS = [
      "process = f(exp(x), cos(x), atan(x)) with { f(a, b, c) = (int(ramp/3)%3, a, b, c : "
      "one(3, 1, ((+, !), ((_, !, !) : A(0.5)), (!, _, _ : *)))) + c; };"),
     ("a table", "t(v) = rdtable(16, ramp*0.5, int(8+7*v)); process = ramp%3, x : one(1, 1, (t, (A(0.5) : *(0.5) : t), _));"),
+    ("the selector reads the past of the output",
+     "process = (\\(v).((v > 0.2), x : one(1, 1, (A(0.5), -(1))))) ~ _;"),
+    ("a table that is written, a waveform",
+     "process = int(ramp/5)%3, ramp : one(1, 1, (\\(v).(rwtable(16, 0.0, v%16, x, (v*7)%16)), "
+     "(!, (waveform{1, 2, 4, 8, 16} : !, _)), *(0.1)));"),
     ("circuits composed after the parallel composition",
      "process = ramp%3, x : one(1, 1, ((A(0.5), sin, mem) : par(i, 3, *(1+i))));"),
     ("two recursions written as one",
@@ -92,31 +99,44 @@ PROGRAMS = [
 ]
 
 # (name, program, what the loop over the samples must match, what it must not)
-HEAVY = 's = nentry("s", 1, 0, 2, 1); process(x, y) = s, x : oneof(1, 1, '
+HEAVY = "process(s, x) = s, x : oneof(1, 1, "
 CODE = [
     ("one switch, the last circuit is the default", HEAVY + "(sin, cos, tan));",
      [r"switch \(iChoice0\) \{\s*case 0: \{[^}]*sinf[^}]*\} break;\s*case 1: \{[^}]*cosf[^}]*\} break;\s*default: \{[^}]*tanf[^}]*\} break;\s*\}"],
      []),
     ("two circuits are an if and an else", "process(s, x) = s, x : oneof(1, 1, (sin, cos));",
      [r"if \(iChoice0 == 0\) \{[^}]*sinf[^}]*\}\s*else \{[^}]*cosf[^}]*\}"], ["switch"]),
-    ("the states advance in their case", HEAVY + "(+ ~ *(0.5), + ~ *(0.6), _));",
-     [r"case 0: \{[^}]*\[1\] = (\w+)\[0\];[^}]*\}", r"case 1: \{[^}]*\[1\] = (\w+)\[0\];[^}]*\}"], []),
+    ("the states advance in their case", HEAVY + "(@(2), + ~ @(2), _));",
+     [r"case 0: \{[^}]*\[2\] = (\w+)\[1\];[^}]*\}", r"case 1: \{[^}]*\[2\] = (\w+)\[1\];[^}]*\}"], ["post processing"]),
+    ("a state of one sample is a scalar", HEAVY + "(+ ~ *(0.5), + ~ *(0.6), _));",
+     [r"case 0: \{[^}]*\} break;\s*case 1: \{[^}]*\} break;"], [r"\[1\] = "]),
+    ("a control, many statements outside : the switch stays in the loop",
+     's = nentry("s", 1, 0, 1, 1); process(x) = s, x : (oneof(1, 1, (sin, cos)), par(i, 80, (x*(i+2) : (+ : sin) ~ *(0.5)))  :> _);',
+     [r"for \(int i=0.*if \(iChoice0 == 0\)"], []),
     ("an operation read by one circuit is in its case",
-     's = nentry("s", 1, 0, 2, 1); process(x, y) = s, exp(x), y : oneof(2, 1, ((_, !), (!, _), (!, sin)));',
+     'process(s, x, y) = s, exp(x), y : oneof(2, 1, ((_, !), (!, _), (!, sin)));',
      [r"case 0: \{[^}]*expf[^}]*\} break;"], [r"expf.*switch"]),
     ("an operation read by two circuits of three is in both",
-     's = nentry("s", 1, 0, 2, 1); process(x, y) = s, exp(x), y : oneof(2, 1, ((_, ! : *(2)), (_, ! : *(3)), (!, sin)));',
+     'process(s, x, y) = s, exp(x), y : oneof(2, 1, ((_, ! : *(2)), (_, ! : *(3)), (!, sin)));',
      [r"case 0: \{[^}]*expf[^}]*\} break;\s*case 1: \{[^}]*expf[^}]*\} break;"], [r"expf.*switch"]),
     ("an operation read by all the circuits is before the switch",
-     's = nentry("s", 1, 0, 2, 1); process(x) = s, exp(x) : oneof(1, 1, (*(2), *(3), sin));',
+     'process(s, x) = s, exp(x) : oneof(1, 1, (*(2), *(3), sin));',
      [r"expf.*switch"], [r"case.*expf"]),
     ("an operation read outside too is before the switch",
-     's = nentry("s", 1, 0, 2, 1); process(x) = (s, exp(x) : oneof(1, 1, (*(2), (!, 1), sin))) + exp(x);',
+     'process(s, x) = (s, exp(x) : oneof(1, 1, (*(2), (!, 1), sin))) + exp(x);',
      [r"expf.*switch"], [r"case.*expf"]),
     ("a constant selector compiles one circuit, without a switch",
      "process(x) = 1, x : oneof(1, 1, (sin, cos, tan));", [r"cosf"], ["switch", "iChoice", "sinf", "tanf"]),
+    ("a control chooses the circuit once per block, a loop for each",
+     's = nentry("s", 1, 0, 2, 1); process(x) = s, x : oneof(1, 1, (sin, cos, + ~ *(0.5)));',
+     [r"case 0: \{\s*for .*for \(int i=0[^}]*sinf.*\} break;\s*case 1: \{\s*for .*for \(int i=0[^}]*cosf.*\} break;\s*default: \{\s*for "],
+     [r"for [^\n]*\{[^}]*switch"]),
+    ("two selections of one control are chosen together",
+     's = nentry("s", 1, 0, 1, 1); process(x) = s, x : (oneof(1, 1, (sin, cos)) <: s, _ : oneof(1, 1, (exp, + ~ *(0.5))));',
+     [r"\) \{\s*for .*for \(int i=0[^}]*sinf[^}]*expf.*\}\s*else \{\s*for .*for \(int i=0[^}]*cosf"],
+     [r"for \(int i=0[^}]*if "]),
     ("a circuit that is proved never chosen is not compiled",
-     's = nentry("s", 1, 1, 2, 1); process(x) = s, x : oneof(1, 1, (sin, cos, tan));',
+     'process(s, x) = 1+(s>0), x : oneof(1, 1, (sin, cos, tan));',
      [r"if \(iChoice0 == 1\) \{[^}]*cosf[^}]*\}\s*else \{[^}]*tanf[^}]*\}"], ["sinf", "switch"]),
 ]
 
@@ -229,7 +249,7 @@ def main():
                 errors.append(f"not compiled : {r.stderr.strip()[:200]}")
             else:
                 code = r.stdout[r.stdout.index("virtual void compute"):]
-                loop = code[code.index("for (int i=0"):]
+                loop = code[code.index("{"):]
                 errors += [f"not in the code : {p}" for p in present if not re.search(p, loop, re.S)]
                 errors += [f"in the code : {p}" for p in absent if re.search(p, loop, re.S)]
             verdict(name, errors, "the code has the expected form")

@@ -31,6 +31,7 @@
 
 ***********************************************************************/
 
+#include <functional>
 #include <list>
 #include <map>
 #include <set>
@@ -79,6 +80,14 @@ struct Loop {
     void printParLoopln(int n, std::ostream& fout);  ///< print the loop with a #pragma omp loop
 
     void printoneln(int n, std::ostream& fout, const std::list<Statement>* head = nullptr);  ///< print the loop in scalar mode, head statements first
+
+    /// Prints what encloses a loop : receives the indentation, the printing of the loop itself, and
+    /// a predicate, true for an identifier that the loop mentions
+    using Around = std::function<void(int n, const std::function<void(int)>& loop,
+                                      const std::function<bool(const std::string&)>& mentions)>;
+    void printoneln(int n, std::ostream& fout, const Around& around);  ///< the same, each loop printed by 'around'
+    /// true when a selection of circuits has a selector that does not change in the loop
+    bool hasHeldSelection() const;
 
     void absorb(Loop* l);  ///< absorb a loop inside this one
     // new method

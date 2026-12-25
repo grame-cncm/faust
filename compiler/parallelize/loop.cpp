@@ -21,6 +21,8 @@
 
 #include "loop.hh"
 
+#include <algorithm>
+#include <map>
 #include <set>
 #include <vector>
 
@@ -59,10 +61,18 @@ static bool isSwitch(const string& block, int& n, string& selector)
     if (block.compare(0, 7, "switch ") != 0) {
         return false;
     }
-    const size_t open = block.find('(');
+    const size_t open = block.find('('), close = block.find(')');
     n                 = stoi(block.substr(7, open - 7));
-    selector          = block.substr(open + 1, block.size() - open - 2);
+    selector          = block.substr(open + 1, close - open - 1);
     return true;
+}
+
+/// The mark of the header of a selection whose selector does not change in the loop, "held k" (k
+/// numbers the selectors), "" for another block
+static string heldMark(const string& block)
+{
+    const size_t mark = block.find(" held ");
+    return (block.compare(0, 7, "switch ") == 0 && mark != string::npos) ? block.substr(mark) : "";
 }
 
 static void printlines(int n, list<Statement>& lines, ostream& fout)
@@ -396,6 +406,148 @@ void Loop::printParLoopln(int n, ostream& fout)
     }
 }
 
+static void collectIdentifiers(const string& code, set<string>& identifiers)
+{
+    auto isPart = [](unsigned char c) { return isalnum(c) || c == '_'; };
+    for (size_t i = 0; i < code.size();) {
+        size_t j = i;
+        while (j < code.size() && isPart(code[j])) {
+            j++;
+        }
+        if (j > i && !isdigit((unsigned char)code[i])) {
+            identifiers.insert(code.substr(i, j - i));
+        }
+        i = max(j, i + 1);
+    }
+}
+
+/// The parts of the body of a loop
+struct LoopBody {
+    list<Statement> pre, exec, post;
+    size_t          size() const { return pre.size() + exec.size() + post.size(); }
+};
+
+static void printLoop(int n, ostream& fout, const string& size, LoopBody& body, const list<Statement>* head)
+{
+    if (body.size() + (head ? head->size() : 0) > 0) {
+        tab(n, fout);
+        fout << "for (int i=0; i<" << size << "; i++) {";
+        if (body.pre.size() > 0) {
+            tab(n + 1, fout);
+            fout << "// pre processing";
+            printlines(n + 1, body.pre, fout);
+        }
+        if (head) {
+            printlines(n + 1, const_cast<list<Statement>&>(*head), fout);
+        }
+        printlines(n + 1, body.exec, fout);
+        if (body.post.size() > 0) {
+            tab(n + 1, fout);
+            fout << "// post processing";
+            printlines(n + 1, body.post, fout);
+        }
+        tab(n, fout);
+        fout << "}";
+    }
+}
+
+/**
+ * A loop with a selection of circuits whose selector does not change in the loop, a control, is
+ * printed as one loop for each circuit, in the cases of a switch : the test is done once, and each
+ * loop holds in registers the states of one circuit. The statements outside the selection are
+ * printed in each loop : this is done when they are few, 'budget' statements more in all. The
+ * other selections of the same selector follow it. 'around' prints what encloses each loop.
+ */
+static void printUnswitched(int n, ostream& fout, const string& size, LoopBody& body, int budget,
+                            const Loop::Around& around)
+{
+    // the selectors : their cases, and the number of statements in them
+    struct Selection {
+        string           selector;
+        map<int, string> cases;  // by number
+        int              inside = 0;
+    };
+    map<string, Selection> selections;
+    for (const list<Statement>* part : {&body.pre, &body.exec, &body.post}) {
+        for (const Statement& s : *part) {
+            const vector<string> path = blocksOf(s.condition());
+            const string         mark = path.empty() ? "" : heldMark(path[0]);
+            if (!mark.empty()) {
+                Selection& sel = selections[mark];
+                int        count;
+                isSwitch(path[0], count, sel.selector);
+                sel.cases[stoi(path[1].substr(5))] = path[1];
+                sel.inside++;
+            }
+        }
+    }
+    string best;
+    int    more = 0;
+    for (const auto& [mark, sel] : selections) {
+        const int extra = (int(sel.cases.size()) - 1) * (int(body.size()) - sel.inside);
+        if (sel.cases.size() >= 2 && extra <= budget && (best.empty() || sel.inside > selections[best].inside)) {
+            best = mark;
+            more = extra;
+        }
+    }
+    if (best.empty()) {
+        set<string> identifiers;
+        for (const list<Statement>* part : {&body.pre, &body.exec, &body.post}) {
+            for (const Statement& s : *part) {
+                collectIdentifiers(s.condition(), identifiers);
+                collectIdentifiers(s.code(), identifiers);
+            }
+        }
+        around(
+            n, [&](int m) { printLoop(m, fout, size, body, nullptr); },
+            [&](const string& id) { return identifiers.count(id) > 0; });
+        return;
+    }
+    const Selection& sel = selections[best];
+    // the body when the circuit 'c' is chosen
+    auto specialized = [&](const list<Statement>& part, const string& c) {
+        list<Statement> kept;
+        for (const Statement& s : part) {
+            const vector<string> path = blocksOf(s.condition());
+            if (path.empty() || heldMark(path[0]) != best) {
+                kept.push_back(s);
+            } else if (path[1] == c) {
+                string rest;
+                for (size_t k = 2; k < path.size(); k++) {
+                    rest += (k > 2 ? string(1, kBlockSeparator) : "") + path[k];
+                }
+                kept.push_back(Statement(rest, s.code()));
+            }
+        }
+        return kept;
+    };
+    const bool two  = sel.cases.size() == 2;
+    size_t     done = 0;
+    if (!two) {
+        tab(n, fout);
+        fout << "switch (" << sel.selector << ") {";
+        n++;
+    }
+    for (const auto& [number, c] : sel.cases) {
+        const bool last = ++done == sel.cases.size();
+        LoopBody     one{specialized(body.pre, c), specialized(body.exec, c), specialized(body.post, c)};
+        tab(n, fout);
+        if (two) {
+            fout << (last ? "else {" : "if (" + sel.selector + " == " + to_string(number) + ") {");
+        } else {
+            fout << (last ? "default: {" : "case " + to_string(number) + ": {");
+        }
+        printUnswitched(n + 1, fout, size, one, (budget - more) / int(sel.cases.size()), around);
+        tab(n, fout);
+        fout << (two ? "}" : "} break;");
+    }
+    if (!two) {
+        n--;
+        tab(n, fout);
+        fout << "}";
+    }
+}
+
 /**
  * Print a single loop (unless it is empty).
  * @param n number of tabs of indentation
@@ -403,26 +555,24 @@ void Loop::printParLoopln(int n, ostream& fout)
  */
 void Loop::printoneln(int n, ostream& fout, const list<Statement>* head)
 {
-    if (fPreCode.size() + fExecCode.size() + fPostCode.size() + (head ? head->size() : 0) > 0) {
-        tab(n, fout);
-        fout << "for (int i=0; i<" << fSize << "; i++) {";
-        if (fPreCode.size() > 0) {
-            tab(n + 1, fout);
-            fout << "// pre processing";
-            printlines(n + 1, fPreCode, fout);
-        }
-        if (head) {
-            printlines(n + 1, const_cast<list<Statement>&>(*head), fout);
-        }
-        printlines(n + 1, fExecCode, fout);
-        if (fPostCode.size() > 0) {
-            tab(n + 1, fout);
-            fout << "// post processing";
-            printlines(n + 1, fPostCode, fout);
-        }
-        tab(n, fout);
-        fout << "}";
+    if (head) {
+        LoopBody body{fPreCode, fExecCode, fPostCode};
+        printLoop(n, fout, fSize, body, head);
+    } else {
+        printoneln(n, fout, [](int m, const function<void(int)>& loop, const function<bool(const string&)>&) { loop(m); });
     }
+}
+
+void Loop::printoneln(int n, ostream& fout, const Around& around)
+{
+    LoopBody body{fPreCode, fExecCode, fPostCode};
+    printUnswitched(n, fout, fSize, body, max(64, int(body.size()) / 4), around);
+}
+
+bool Loop::hasHeldSelection() const
+{
+    return any_of(fExecCode.begin(), fExecCode.end(),
+                  [](const Statement& s) { return !heldMark(s.condition()).empty(); });
 }
 
 //-------------------------------------------------------
