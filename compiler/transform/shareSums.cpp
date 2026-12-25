@@ -145,7 +145,10 @@ int Planner::atom(Tree base, int delay, Tree clk)
     // the two count on the same clock
     Tree dclk, x, d;
     int  k;
-    if (isSigDelay(base, dclk, x, d) && isSigInt(d, &k) && k >= 0 && (delay == 0 || clk == dclk)) {
+    // (the view of a signal from a clock, x@0 on another clock than the one of x, is where the past
+    // of x at the instants of that clock is kept : it stays under the delay)
+    auto isView = [&]() { return fRegions && k == 0 && delay > 0 && sigClockOf(x) != dclk; };
+    if (isSigDelay(base, dclk, x, d) && isSigInt(d, &k) && k >= 0 && (delay == 0 || clk == dclk) && !isView()) {
         base = x;
         delay += k;
         clk = dclk;

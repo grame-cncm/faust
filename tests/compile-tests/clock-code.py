@@ -433,6 +433,19 @@ def model_smoothed_demand():
     return out
 
 
+def model_view_in_sum():
+    # the past of a filter of the outside, read by a sum of two taps whose gain is factored : the
+    # line belongs to the clock of the region
+    y, p, q, out = 0.0, [], [], []
+    for t in range(N):
+        y = 0.25 * (t + 1) + 0.5 * y
+        if (t + 1) % 2 == 0:
+            p.append(y)
+            q.append((p[-6] if len(p) > 5 else 0.0) - (p[-3] if len(p) > 2 else 0.0))
+        out.append(q[-7] if len(q) > 6 else 0.0)
+    return out
+
+
 def model_tabulated():
     # impulse : upsampling(lowpass(coefTable(9)))(2) : the coefficient of a lowpass of cutoff
     # 1000 Hz, read in a table filled by its generator. A table gives the first instants of
@@ -492,6 +505,8 @@ PROGRAMS = [
      "process = ramp : sin <: (_ + _*_) : upsampling(\\(u).(ramp : \\(n).(n + u*(n%3)) : @(2)))(2);", model_costly_outside),
     ("the demand reads a smoothed control",
      'process = ((nentry("c", 1, 0, 1, 0.01) * 0.5 : + ~ *(0.9)) > 3, ramp) : ondemand(+ ~ *(0.5));', model_smoothed_demand),
+    ("the past of the outside in a sum",
+     "process = (every(2), (0.25*ramp : + ~ *(0.5))) : ondemand(\\(p).((p@(5) - p@(2)) @ 6));", model_view_in_sum),
     ("a region in the body of a frame", "process = ramp : interleaved(1, 1, \\(a0, a1).(ondemand(*(2))(a0 > 6, a1), a1));", model_region_in_frame),
 ]
 
