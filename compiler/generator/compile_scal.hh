@@ -305,6 +305,7 @@ class ScalarCompiler : public Compiler {
     void        addStatePost(const std::string& ccs, const std::string& code);
     void        leaveBlocks(const std::string& path);
     void        enterZone(Tree zone);
+    void        compileNode(Tree s);
     void        closeBlock(const std::string& block);
     std::string iotaName(const std::string& guard);
     std::string iotaOf(Tree line) { return iotaName(getConditionCode(line)); }

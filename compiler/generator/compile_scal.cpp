@@ -1324,6 +1324,19 @@ string ScalarCompiler::getConditionCode(Tree sig)
  */
 void ScalarCompiler::buildZones(Tree L)
 {
+    fGuardNames.clear();
+    fGuardsDeclared.clear();
+    fGuardsEmitted.clear();
+    fLoopHeaders.clear();
+    fChoiceNames.clear();
+    fHeldSelectors.clear();
+    fOpenBlocks.clear();
+    fBlockStart.clear();
+    fBlockPost.clear();
+    fIotasAdvanced.clear();
+    fRegionIotas.clear();
+    fExitNames.clear();
+    fGuardEmission = false;
     fZones.reset();
     fZoneGraph.reset();
     if (!hasClockRegion(L)) {
@@ -1551,6 +1564,39 @@ void ScalarCompiler::enterZone(Tree zone)
             fBlockStart[path] = fClass->execSize();
         }
     }
+}
+
+/**
+ * The code of a node of the schedule : a signal or, in a program with clock regions, a key of the
+ * zones, emitted in the blocks of its zone.
+ */
+void ScalarCompiler::compileNode(Tree s)
+{
+    if (fZones) {
+        enterZone(fZones->zoneOf(s));  // the loops and the cases that s leaves, and enters
+    }
+    Tree up;
+    if (Zones::isExitKey(s, up)) {
+        generateExit(up);  // the variable of an exit is assigned in its region
+        return;
+    }
+    if (Tree op; Zones::isCopyKey(s, op)) {
+        // an operation computed in several circuits of a selection : its code in this one,
+        // the code of another one is out of reach
+        fZones->enterCopy(s);
+        fCompileProperty.clear(op);
+        CS(op);
+        return;
+    }
+    if (int circuit; Zones::isCaseKey(s, up, circuit)) {
+        generateCase(up, circuit);  // an output of a selection is assigned in each case
+        return;
+    }
+    if (Tree eclk, ephase, ex; Zones::isEntryKey(s, eclk, ephase, ex)) {
+        generateEntry(s);  // a sample of a frame is written at each instant of the parent
+        return;
+    }
+    CS(s);
 }
 
 /**
@@ -6687,19 +6733,6 @@ void ScalarCompiler::compileMultiSignalAux(Tree L)
 {
     // contextor recursivness(0);
     L = prepare(L);  // optimize, share and annotate expression
-    fGuardNames.clear();
-    fGuardsDeclared.clear();
-    fGuardsEmitted.clear();
-    fLoopHeaders.clear();
-    fChoiceNames.clear();
-    fHeldSelectors.clear();
-    fOpenBlocks.clear();
-    fBlockStart.clear();
-    fBlockPost.clear();
-    fIotasAdvanced.clear();
-    fRegionIotas.clear();
-    fExitNames.clear();
-    fGuardEmission = false;
     buildZones(L);
     if (fZones && (gGlobal->gSchedulerSwitch || gGlobal->gOpenMPSwitch)) {
         throw faustexception("ERROR : a clock region (ondemand, upsampling, downsampling, interleaved, oneof) is not compiled "
@@ -7167,35 +7200,7 @@ void ScalarCompiler::compileMultiSignalAux(Tree L)
                 }
                 fCutAt = s;
             }
-            if (fZones) {
-                enterZone(fZones->zoneOf(s));  // the loops and the cases that s leaves, and enters
-            }
-            Tree up;
-            if (Zones::isExitKey(s, up)) {
-                generateExit(up);  // the variable of an exit is assigned in its region
-                gGlobal->gSTEP++;
-                continue;
-            }
-            if (Tree op; Zones::isCopyKey(s, op)) {
-                // an operation computed in several circuits of a selection : its code in this one,
-                // the code of another one is out of reach
-                fZones->enterCopy(s);
-                fCompileProperty.clear(op);
-                CS(op);
-                gGlobal->gSTEP++;
-                continue;
-            }
-            if (int circuit; Zones::isCaseKey(s, up, circuit)) {
-                generateCase(up, circuit);  // an output of a selection is assigned in each case
-                gGlobal->gSTEP++;
-                continue;
-            }
-            if (Tree eclk, ephase, ex; Zones::isEntryKey(s, eclk, ephase, ex)) {
-                generateEntry(s);  // a sample of a frame is written at each instant of the parent
-                gGlobal->gSTEP++;
-                continue;
-            }
-            CS(s);
+            compileNode(s);
             gGlobal->gSTEP++;
         }
         if (fZones) {
@@ -7314,14 +7319,23 @@ void ScalarCompiler::compileSingleSignal(Tree sig)
 #ifdef TRACE
     std::cerr << "\nCOMPILE SINGLE SIGNAL SCHEDULE" << std::endl;
 #endif
-    for (auto& s : S.elements()) {
+    std::vector<Tree> order = S.elements();
+    buildZones(cons(sig, gGlobal->nil));
+    if (fZones) {
+        order = fZones->order();  // the generator of a table may have clock regions too
+    }
+    fGuardEmission = true;
+    for (auto& s : order) {
         if (isNil(s)) {
             std::cerr << "NOT SUPPOSED TO HAPPEN: We have a Nil in the schedule !" << std::endl;
             faustassert(false);
         }
         [[maybe_unused]] int lSTEP = gGlobal->gSTEP;  // convenient for debug
-        CS(s);
+        compileNode(s);
         gGlobal->gSTEP++;
+    }
+    if (fZones) {
+        leaveBlocks("");  // every loop, every case is closed
     }
 
     fClass->addExecCode(Statement("", subst("output[i] = $0;", CS(sig))));

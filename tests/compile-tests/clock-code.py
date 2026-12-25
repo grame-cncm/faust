@@ -433,6 +433,17 @@ def model_smoothed_demand():
     return out
 
 
+def model_region_in_table():
+    # the generator of a table has a region : the content is computed on the clock of the samples,
+    # from the instant 0, before the run
+    acc, content = 0, []
+    for t in range(64):
+        if (t + 1) % 3 == 0:
+            acc += t + 1
+        content.append(acc)
+    return [content[t % 64] for t in range(N)]
+
+
 def model_view_in_sum():
     # the past of a filter of the outside, read by a sum of two taps whose gain is factored : the
     # line belongs to the clock of the region
@@ -505,6 +516,8 @@ PROGRAMS = [
      "process = ramp : sin <: (_ + _*_) : upsampling(\\(u).(ramp : \\(n).(n + u*(n%3)) : @(2)))(2);", model_costly_outside),
     ("the demand reads a smoothed control",
      'process = ((nentry("c", 1, 0, 1, 0.01) * 0.5 : + ~ *(0.9)) > 3, ramp) : ondemand(+ ~ *(0.5));', model_smoothed_demand),
+    ("a region in the generator of a table",
+     "process = rdtable(64, ((every(3), ramp) : ondemand(+ ~ _)), (ramp-1) % 64);", model_region_in_table),
     ("the past of the outside in a sum",
      "process = (every(2), (0.25*ramp : + ~ *(0.5))) : ondemand(\\(p).((p@(5) - p@(2)) @ 6));", model_view_in_sum),
     ("a region in the body of a frame", "process = ramp : interleaved(1, 1, \\(a0, a1).(ondemand(*(2))(a0 > 6, a1), a1));", model_region_in_frame),
@@ -531,8 +544,11 @@ def main():
             (cwd / "t.dsp").write_text(PRELUDE + program)
             (cwd / "main.cpp").write_text(HARNESS)
             errors = []
-            r = subprocess.run([str(faust), "-lang", "ocpp", "-double", *([mode] if mode else []), "t.dsp", "-o", "generated.cpp"],
-                               cwd=cwd, capture_output=True, text=True)
+            command = [str(faust), "-lang", "ocpp", "-double", *([mode] if mode else []), "t.dsp", "-o", "generated.cpp"]
+            try:
+                r = subprocess.run(command, cwd=cwd, capture_output=True, text=True, timeout=60)
+            except subprocess.TimeoutExpired:
+                r = subprocess.CompletedProcess(command, 1, "", "faust does not end in 60 s")
             if r.returncode != 0:
                 errors.append(f"not compiled : {r.stderr.strip()[:200]}")
             else:

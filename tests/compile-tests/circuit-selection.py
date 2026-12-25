@@ -90,6 +90,8 @@ PROGRAMS = [
     ("a table that is written, a waveform",
      "process = int(ramp/5)%3, ramp : one(1, 1, (\\(v).(rwtable(16, 0.0, v%16, x, (v*7)%16)), "
      "(!, (waveform{1, 2, 4, 8, 16} : !, _)), *(0.1)));"),
+    ("a selection in the generator of a table",
+     "process = rdtable(64, (int(ramp/3)%3, ramp : one(1, 1, (+ ~ _, *(2), @(2)))), ramp%64);"),
     ("circuits composed after the parallel composition",
      "process = ramp%3, x : one(1, 1, ((A(0.5), sin, mem) : par(i, 3, *(1+i))));"),
     ("two recursions written as one",
@@ -208,7 +210,11 @@ def main():
         def compiled(program, options=(), cwd=None):
             cwd = cwd or fresh()
             (cwd / "t.dsp").write_text(program)
-            return subprocess.run([str(faust), *options, "t.dsp"], cwd=cwd, capture_output=True, text=True)
+            command = [str(faust), *options, "t.dsp"]
+            try:
+                return subprocess.run(command, cwd=cwd, capture_output=True, text=True, timeout=60)
+            except subprocess.TimeoutExpired:
+                return subprocess.CompletedProcess(command, 1, "", "faust does not end in 60 s")
 
         def samples(program, options, errors):
             """the samples of a program, None when it does not compile or run"""
