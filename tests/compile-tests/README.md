@@ -674,7 +674,9 @@ selection, delays inside and outside, circuits written by an iteration, by a
 route, by one recursion.
 
 The test also reads the code: a selection is one `switch` whose last case is the
-default, or an `if` and its `else`; the states of a circuit advance in its case;
+default, or an `if` and its `else`, inside the loop for a signal, and around it,
+with one loop for each circuit, for a control; the states of a circuit advance
+in its case;
 an operation without memory is computed in the cases that read it, or before the
 `switch` when they all do; a circuit that is never chosen is not compiled. It
 checks the refusals (the arities of `C`, a circuit that reads the input of
