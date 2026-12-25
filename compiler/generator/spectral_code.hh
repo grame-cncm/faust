@@ -163,6 +163,8 @@ struct FaustSpectral {
                 const int o  = D - DP - r;
                 int       i  = o > 0 ? o : 0;
                 const int i1 = o + N < G ? o + N : G;
+                // the first sample of the frame comes after this grain
+                if (i >= i1) continue;
                 if (i < i1 && ((i - o) & 1)) {
                     acc[i] += fi[(i - o) >> 1] * wso[(i - o) >> 1];
                     i++;

@@ -303,7 +303,7 @@ def main():
     parser.add_argument("--options", default="-double", help="options of faust for this leg, e.g. '-double' or '' (float)")
     parser.add_argument("--sizes", default="8,32,128,256")
     parser.add_argument("--overlaps", default="1,2,4", help="the values of R")
-    parser.add_argument("--delays", default="0,1,N/4,N", help="the values of d, N/k for a fraction of N, kN for a multiple")
+    parser.add_argument("--delays", default="0,1,7,N/4,45,N", help="the values of d, N/k for a fraction of N, kN for a multiple")
     parser.add_argument("--programs", default=",".join(PROGRAMS))
     parser.add_argument("--plant", choices=["sample", "shift", "late"], help="plant a fault, every check must fail")
     parser.add_argument("--work", type=Path, help="keep the programs in this directory")
