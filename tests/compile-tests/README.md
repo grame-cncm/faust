@@ -19,7 +19,7 @@ FAUST=<binary>` runs those that need only faust and a C/C++ compiler
 `family-writable`, `filter-gain`, `hoist-negation`, `llvm-foreign-functions`,
 `mapp-remainders`, `multiplicative-algebra`, `phase-decisions`,
 `infinite-coefficients`, `integer-pow`, `defined-integer-operations`, `power-nature`,
-`region-diagrams`, `spectral-diagrams`, `step-regions`, `svg-inner-process`, `svg-root-name`, `trig-special-angles`) ;
+`random-regions`, `region-diagrams`, `spectral-diagrams`, `step-regions`, `svg-inner-process`, `svg-root-name`, `trig-special-angles`) ;
 `make check-scripts-all` runs every one, the others needing Java, Julia,
 Cargo, Node, the Xilinx `ap_fixed.h` header or the static libfaust of the build
 (`SCRIPT_ARGS` passes their paths). One verdict per script ; the target fails when one script fails.
@@ -785,6 +785,21 @@ function, constant and variable. With a faust built without the LLVM backend
 
 ```sh
 python3 tests/compile-tests/llvm-foreign-functions.py --faust build/bin/faust
+```
+
+### Random programs of nested clock regions
+
+`random-regions.py` nests `ondemand`, `upsampling`, `downsampling`,
+`interleaved`, `oneof` and `spectral` at random. Each program is written with
+the primitives, and with definitions of the three last ones by `ondemand` and
+delays : both must give the same values, but for the rounding. The code of
+`-vec` and `-cut` and the values shown by `-sst` are compared too, and one
+program out of five runs under the sanitizers. The default is 40 programs ;
+`--count`, `--first` and `--single` run others. It found the samples that
+`spectral(N, R, d, P)` added too early for some odd latencies d.
+
+```sh
+python3 tests/compile-tests/random-regions.py --faust build/bin/faust --count 200 --first 1000
 ```
 
 ### The diagrams of the clock regions
