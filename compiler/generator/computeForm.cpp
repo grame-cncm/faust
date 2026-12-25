@@ -969,7 +969,7 @@ bool fftFirResponse(Tree t, std::vector<double>& h, int& d)
 
 void ComputeForm::freezeFFTFirs(std::unordered_map<Tree, Tree>& memo)
 {
-    if (!gGlobal->optionApplies(global::ScopedOption::kFFTFir) || !isList(fProgram) || hasClockRegion(fProgram)) {
+    if (!gGlobal->optionApplies(global::ScopedOption::kFFTFir) || !isList(fProgram)) {
         return;
     }
     // the candidates, in the order of a walk of the program, outside the bodies of the groups,
@@ -1039,10 +1039,13 @@ void ComputeForm::freezeFFTFirs(std::unordered_map<Tree, Tree>& memo)
     if (fFFTFirs.empty()) {
         return;
     }
-    // the sources in front of the program : they are lowered as the program is
+    // the sources in front of the program : they are lowered as the program is. Each one follows its
+    // FIR, whose leaf keeps the clock : a rewrite of the cadence of a region changes the clock of its
+    // operations
     Tree L = fProgram;
     for (size_t i = sources.size(); i-- > 0;) {
         L = cons(sources[i], L);
+        L = cons(fFFTFirs[i], L);
     }
     std::unordered_map<Tree, Tree> back;
     fProgram = freezeFamilies(L, frozen, back, memo, 2000000);
@@ -1061,10 +1064,13 @@ void ComputeForm::thawFFTFirs(std::unordered_map<Tree, Tree>& memo)
     if (fFFTFirs.empty()) {
         return;
     }
-    // the lowered sources, in front of the program
-    tvec sources;
+    // the leaves and the lowered sources, in front of the program
+    tvec leaves, sources;
     Tree L = fProgram;
     for (size_t i = 0; i < fFFTFirs.size(); i++) {
+        faustassert(isList(L));
+        leaves.push_back(hd(L));
+        L = tl(L);
         faustassert(isList(L));
         sources.push_back(hd(L));
         L = tl(L);
@@ -1076,14 +1082,25 @@ void ComputeForm::thawFFTFirs(std::unordered_map<Tree, Tree>& memo)
         }
         tvec V;
         isSigFIR(fFFTFirs[i], V);
-        V[0]   = sources[i];
-        Tree n = sigFIR(sigClock(fFFTFirs[i]), V);
+        V[0] = sources[i];
+        // the leaf is an input, or the view of an input on the clock of a region, as the rewrites
+        // left it : a sum may read the past of the input without the view, which insertViews restores
+        Tree clk = sigClock(fFFTFirs[i]);
+        Tree x, zero;
+        if (isSigDelay(leaves[i], x, zero)) {
+            clk = sigClock(leaves[i]);
+        }
+        Tree n = sigFIR(clk, V);
         if (n->getType() == nullptr) {
             setSigType(n, getSigType(fFFTFirs[i]));
         }
         Tree key = fftFirKey();
         setProperty(n, key, key);
-        back[fFFTFirLeaves[i]] = n;
+        fFFTFirs[i]     = n;
+        back[leaves[i]] = n;
+        if (isSigDelay(leaves[i], x, zero)) {
+            back[x] = n;
+        }
     }
     fProgram = thawFamilies(L, back, memo);
 }
@@ -1226,6 +1243,13 @@ void ComputeForm::lower(LaneOrder order, bool families, bool columns)
         memo.clear();
         fProgram = insertViews(fProgram, &memo);
         completeTypes(fProgram, memo);
+        for (Tree t : fFFTFirs) {
+            // a FIR rebuilt on the view of its source is still computed by the construction
+            if (auto it = memo.find(t); it != memo.end() && it->second != t && isFFTFir(t)) {
+                Tree key = fftFirKey();
+                setProperty(it->second, key, key);
+            }
+        }
         if (auto it = memo.find(fColumnFirNode); it != memo.end()) {
             fColumnFirNode = it->second;
         }

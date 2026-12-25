@@ -1605,6 +1605,11 @@ Tree freezeFamilies(Tree L, const TreeSet& frozen, std::unordered_map<Tree, Tree
         // an opaque leaf, typed like the node : an input no program has
         Tree leaf = sigInput(base + n++);
         setSigType(leaf, getSigType(t));
+        if (Tree clk = sigClock(t); clk != nullptr && clk != clkSamples()) {
+            Tree zero = sigInt(0);
+            leaf      = sigDelay(clk, leaf, zero);
+            setSigType(leaf, getSigType(t));
+        }
         back[leaf] = t;
         return leaf;
     };

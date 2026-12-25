@@ -310,7 +310,8 @@ string ScalarCompiler::generateConvolveZone(Tree sig, Tree path, int n, int m)
 }
 
 /**
- * Channel c of a convolution : an object of the struct of its length, ticked at every sample.
+ * Channel c of a convolution : an object of the struct of its length, ticked at every instant of its
+ * clock, in the block of the region.
  */
 string ScalarCompiler::generateConvolve(Tree sig)
 {
@@ -381,20 +382,18 @@ size_t ScalarCompiler::convolveDataBytes(int n, int m)
 
 /**
  * -fftfir : whether the FIR sig is computed by the construction, and then its response h and the
- * delay d of its first non-zero coefficient : the computation form chose it (isFFTFir), and it is at
- * the rate of the samples, under no condition, in the class of the program ; otherwise it keeps the
- * direct form.
+ * delay d of its first non-zero coefficient : the computation form chose it (isFFTFir), and it is
+ * under no condition of enable or control, in the class of the program ; otherwise it keeps the
+ * direct form. In a clock region, it counts the instants of the region.
  */
 bool ScalarCompiler::fftFirChosen(Tree sig, std::vector<double>& h, int& d)
 {
     if (!isFFTFir(sig) || fClass != fClass->getTopParentKlass()) {
         return false;
     }
-    if (fZones) {
-        Tree clock   = fZones->signalClock(sig);
-        Tree samples = clkSamples();
-        if (clock != samples) return false;
-    } else if (!getConditionCode(sig).empty()) {
+    // (in a program with clock regions, the condition is the zone of the region : the construction
+    // counts its instants)
+    if (!fZones && !getConditionCode(sig).empty()) {
         return false;
     }
     return fftFirResponse(sig, h, d);

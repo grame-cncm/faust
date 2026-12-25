@@ -69,6 +69,24 @@ every channel, no fade, the choice not written.
 python3 convolve-arch-check.py --plant
 ```
 
+`convolve-regions.py` checks `convolve` in the clock regions and in the recursions. It is a FIR whose
+coefficients are given at run time: in a region, it counts the instants of the region, and in a loop
+the sample of delay of `~` is enough. The definition writes it as a sum of delays, or beyond 40
+coefficients as a loop on the coefficients.
+
+| judge | what it asks |
+| :--- | :--- |
+| witness | the two writings of the definition give the values of `convolve`, and a definition whose coefficients are shifted by one does not |
+| cases | a convolution in each region, in nested ones, in and around a loop, on a constant and on a signal of the outside, an element shared by several regions: the values of the definition, under the address and undefined behaviour sanitizers, for `convolve` and for `-fftfir` |
+| switching | in `ondemand` and in `upsampling`, the response changes from a block to another: bit for bit, the output of the convolution alone on the signal of the region |
+| definition, -cut, one block | the random programs of `tests/compile-tests/random-regions.py`, where some functions are convolutions, against the definition |
+| -fftfir | the sums of delays of the definition, up to 200 coefficients, computed by the construction; the FIRs so computed are counted |
+
+```sh
+python3 convolve-regions.py                              # 40 random programs, in double
+python3 convolve-regions.py --single --first 1000 --count 200
+```
+
 `fftfir-check.py` checks `-fftfir <n>`: a FIR of constant coefficients written by `fi.conv`, of more
 than 128 coefficients (the head), out of the cone of the decisions, computed by the construction of
 `convolve` with one response, a table of the class prepared by the first `classInit`. The programs

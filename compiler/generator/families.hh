@@ -75,7 +75,9 @@ TreeSet familyFrozenSet(Tree L, const std::vector<FamilyPlan>& families);
 /// L with the frozen nodes replaced by opaque leaves typed like them (back : leaf -> node) ;
 /// image : every node rebuilt -> its rebuilt form. The groups are never entered : a group
 /// that holds a frozen node is frozen whole. The leaves are the inputs base, base + 1... : two
-/// freezes alive at once take two bases
+/// freezes alive at once take two bases. The leaf of a node that carries the clock of a region
+/// (sigClock) is the view of its input on that clock, Delay(clock, input, 0) : the rewrites read
+/// the clock of a leaf as they would read the clock of the node
 Tree freezeFamilies(Tree L, const TreeSet& frozen, std::unordered_map<Tree, Tree>& back,
                     std::unordered_map<Tree, Tree>& image, int base = 1000000);
 
