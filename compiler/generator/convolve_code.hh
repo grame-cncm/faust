@@ -91,10 +91,12 @@ struct FaustConvSegment {
     static const int M = L, W = L + 1 + 64;
     // the bytes of the spectra of the P parts in a prepared block : re then im of each part
     static const int BYTES = int((sizeof(T) * 2 * P * W + 63) / 64 * 64);
-    alignas(64) T fre[NF][W];
-    alignas(64) T fim[NF][W];
-    alignas(64) T are[NA][W];
-    alignas(64) T aim[NA][W];
+    // no alignas on the members of the DSP : 'new' ignores it before C++17, as the hosts that
+    // allocate the DSP themselves, and the C++ compiler would still use aligned accesses
+    T fre[NF][W];
+    T fim[NF][W];
+    T are[NA][W];
+    T aim[NA][W];
     const T* tw;
     const T* wc;
     const T* ws;

@@ -29,7 +29,8 @@ Cargo, Node, the Xilinx `ap_fixed.h` header or the static libfaust of the build
 `ocpp-examples.py` compiles and runs the examples that only `-lang ocpp` compiles: those of
 `examples/` whose header says ``Needs '-lang ocpp'``. In float and in double, three seconds of a
 noise, the buttons and the boxes pressed after one second: the samples must be finite, not all
-zero, and below 10. A convolve receives a response of one impulse per file, and the files its label
+zero, and below 10. The code is compiled in C++14, as by the faust2 scripts, and the DSP must not
+need more than the usual alignment, that `new` would not respect. A convolve receives a response of one impulse per file, and the files its label
 names must exist. The other backends must refuse each program with a message. `--plant` checks that
 a silent output, an infinite sample and a missing file are seen. The targets that compile the
 examples by the other backends leave these programs out.

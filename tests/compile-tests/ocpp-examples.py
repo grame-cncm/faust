@@ -3,7 +3,8 @@
 
 The programs are those of examples/ whose header says "Needs '-lang ocpp'". Each one is run three
 seconds on a noise, in float and in double, its buttons and boxes pressed after one second: the
-samples must be finite, not all zero, and below 10. A convolve receives a response of one impulse
+samples must be finite, not all zero, and below 10. The code is compiled in C++14, as by the
+faust2 scripts, and the DSP must not need more than the usual alignment. A convolve receives a response of one impulse
 for each file of its label, and these files must exist. --plant checks that a silent output, an
 infinite sample and a missing file are seen.
 """
@@ -21,6 +22,7 @@ REFUSED_BY = ("cpp", "c")
 
 MAIN = r"""
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <vector>
@@ -28,6 +30,8 @@ MAIN = r"""
 #include "faust/gui/DecoratorUI.h"
 #include "faust/gui/meta.h"
 #include "generated.cpp"
+// what 'new' gives before C++17, and malloc : a stricter alignment would not be respected
+static_assert(alignof(mydsp) <= alignof(std::max_align_t), "the DSP needs more than the usual alignment");
 struct Keys : public GenericUI {
     dsp* fDSP;
     std::vector<FAUSTFLOAT*> fKeys;
@@ -103,7 +107,7 @@ def main():
             return "faust : " + r.stderr.strip()[:300], ""
         (work / "main.cpp").write_text(MAIN.replace("PLANT", plant))
         real = "float" if precision == "-single" else "double"
-        r = subprocess.run([args.cxx, "-std=c++17", "-O1", "-ffp-contract=off", f"-DFAUSTFLOAT={real}", "-I", str(repo / "architecture"),
+        r = subprocess.run([args.cxx, "-std=c++14", "-O1", "-ffp-contract=off", f"-DFAUSTFLOAT={real}", "-I", str(repo / "architecture"),
                             "-I", ".", "main.cpp", "-o", "main"], cwd=work, capture_output=True, text=True, timeout=600)
         if r.returncode != 0:
             return "C++ : " + r.stderr.strip()[:300], ""

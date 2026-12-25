@@ -68,6 +68,12 @@ SOUNDFILEINC=""
 SOUNDFILELIBS=""
 CONVOLVE="0"
 CONVOLVEDEFS=""
+# the libraries that a static libsndfile needs : on Linux it is a shared one, that brings its own, and
+# its package does not install them all
+SNDFILESTATIC="--static"
+if [[ $(uname) == Linux ]]; then
+    SNDFILESTATIC=""
+fi
 SAMPLERATEDEFS=""
 SAMPLERATELIBS=""
 
@@ -109,12 +115,12 @@ do
         SOUNDFILE="1"
         SOUNDFILEDEFS="DEFINES += SOUNDFILE"
         SOUNDFILEINC=$(pkg-config --cflags sndfile | cut -c 3-)
-        SOUNDFILELIBS=`pkg-config --static --libs sndfile`
+        SOUNDFILELIBS=`pkg-config $SNDFILESTATIC --libs sndfile`
     elif [ $p = "-convolve" ]; then
         CONVOLVE="1"
         CONVOLVEDEFS="DEFINES += CONVOLVE"
         SOUNDFILEINC=$(pkg-config --cflags sndfile | cut -c 3-)
-        SOUNDFILELIBS=`pkg-config --static --libs sndfile`
+        SOUNDFILELIBS=`pkg-config $SNDFILESTATIC --libs sndfile`
     elif [ $p = "-resample" ]; then
         SAMPLERATEDEFS="DEFINES += SAMPLERATE"
         SAMPLERATELIBS=`pkg-config --cflags --static --libs samplerate`
@@ -205,7 +211,7 @@ EndOfCode
     fi
 
     # the responses of a convolve are read by the architecture
-    if [ "$CONVOLVEDEFS" = "" ] && grep -q "ui_interface->addConvolve(" "$TMP/${f%.dsp}_tmp.cpp"; then
+    if [ "$CONVOLVEDEFS" = "" ] && grep -q 'ui_interface->addConvolve("' "$TMP/${f%.dsp}_tmp.cpp"; then
         echo "Warning: $p uses 'convolve', it is silent without the option -convolve" >&2
     fi
 

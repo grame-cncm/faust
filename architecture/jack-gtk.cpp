@@ -56,12 +56,8 @@
 #include "faust/gui/httpdUI.h"
 #endif
 
-#if SOUNDFILE
+#if defined(SOUNDFILE) || defined(CONVOLVE)
 #include "faust/gui/SoundUI.h"
-#endif
-
-#ifdef CONVOLVE
-#include "faust/gui/ConvolveUI.h"
 #endif
 
 // Always include this file, otherwise -nvoices only mode does not compile....
@@ -92,6 +88,11 @@
 /*******************BEGIN ARCHITECTURE SECTION (part 2/2)***************/
 
 #include "faust/dsp/poly-dsp.h"
+
+// After the headers it shares with the others : 'faust -i' copies a header at its first inclusion only
+#ifdef CONVOLVE
+#include "faust/gui/ConvolveUI.h"
+#endif
 
 #ifdef POLY2
 #include "faust/dsp/dsp-combiner.h"

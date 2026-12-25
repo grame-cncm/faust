@@ -1851,8 +1851,8 @@ string ScalarCompiler::generateSpecIn(Tree key)
     const string name = getFreshID("fSpecIn");
     fExitNames[key]   = name;
     fClass->addDeclCode(subst("$0 \t$1Ring[$2];", ifloat(), name, T(l.grain)));
-    fClass->addDeclCode(subst("alignas(64) $0 \t$1R[$2];", ifloat(), name, T(size)));
-    fClass->addDeclCode(subst("alignas(64) $0 \t$1I[$2];", ifloat(), name, T(size)));
+    fClass->addDeclCode(subst("$0 \t$1R[$2];", ifloat(), name, T(size)));
+    fClass->addDeclCode(subst("$0 \t$1I[$2];", ifloat(), name, T(size)));
     fClass->addClearCode(subst("for (int j = 0; j < $1; j++) { $0Ring[j] = 0; }", name, T(l.grain)));
     fClass->addClearCode(subst("for (int j = 0; j < $1; j++) { $0R[j] = 0; $0I[j] = 0; }", name, T(size)));
     const string block = zonePath(fZones->zoneOf(key));
@@ -1922,8 +1922,8 @@ void ScalarCompiler::generateSpecExit(Tree out, const string& base)
     const SpectralLayout l      = spectralLayout(n, r, d);
     const int            size   = l.outFrames * spectralStride(n);
     fSpecHelpers[clk].outputs++;
-    fClass->addDeclCode(subst("alignas(64) $0 \t$1R[$2];", ifloat(), base, T(size)));
-    fClass->addDeclCode(subst("alignas(64) $0 \t$1I[$2];", ifloat(), base, T(size)));
+    fClass->addDeclCode(subst("$0 \t$1R[$2];", ifloat(), base, T(size)));
+    fClass->addDeclCode(subst("$0 \t$1I[$2];", ifloat(), base, T(size)));
     fClass->addDeclCode(subst("$0 \t$1Acc[$2];", ifloat(), base, T(l.grain)));
     fClass->addClearCode(subst("for (int j = 0; j < $1; j++) { $0R[j] = 0; $0I[j] = 0; }", base, T(size)));
     fClass->addClearCode(subst("for (int j = 0; j < $1; j++) { $0Acc[j] = 0; }", base, T(l.grain)));

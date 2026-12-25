@@ -22,6 +22,12 @@ SOUNDFILE="0"
 SOUNDFILEDEFS=""
 SOUNDFILELIBS=""
 CONVOLVEDEFS=""
+# the libraries that a static libsndfile needs : on Linux it is a shared one, that brings its own, and
+# its package does not install them all
+SNDFILESTATIC="--static"
+if [[ $(uname) == Linux ]]; then
+    SNDFILESTATIC=""
+fi
 PRESETDIR="auto"
 PRESETDEFS=""
 
@@ -89,10 +95,10 @@ do
     elif [ $p = "-soundfile" ]; then
         SOUNDFILE="1"
         SOUNDFILEDEFS="-DSOUNDFILE"
-        SOUNDFILELIBS=`pkg-config --cflags --static --libs sndfile`
+        SOUNDFILELIBS=`pkg-config --cflags $SNDFILESTATIC --libs sndfile`
     elif [ $p = "-convolve" ]; then
         CONVOLVEDEFS="-DCONVOLVE"
-        SOUNDFILELIBS=`pkg-config --cflags --static --libs sndfile`
+        SOUNDFILELIBS=`pkg-config --cflags $SNDFILESTATIC --libs sndfile`
     elif [ $p = "-resample" ]; then
         SAMPLERATEDEFS="-DSAMPLERATE"
         SAMPLERATELIBS=`pkg-config --cflags --static --libs samplerate`
@@ -154,7 +160,7 @@ EndOfCode
     fi
 
     # the responses of a convolve are read by the architecture
-    if [ "$CONVOLVEDEFS" = "" ] && grep -q "ui_interface->addConvolve(" "${f%.dsp}_tmp.cpp"; then
+    if [ "$CONVOLVEDEFS" = "" ] && grep -q 'ui_interface->addConvolve("' "${f%.dsp}_tmp.cpp"; then
         echo "Warning: $f uses 'convolve', it is silent without the option -convolve" >&2
     fi
 
@@ -171,7 +177,7 @@ EndOfCode
     
     # compile c++ to binary
     (
-        $CXX $CXXFLAGS $FAUSTTOOLSFLAGS "${f%.dsp}.cpp" `pkg-config --cflags --libs jack $OCVLIBS gtk+-2.0` $LLVM_LIBS $SOUNDFILELIBS $SAMPLERATELIBS $PROCARCH $OSCDEFS $HTTPDEFS $HTTPLIBS $OCVDEFS $MIDIDEFS $POLYDEFS $SOUNDFILEDEFS $CONVOLVEDEFS $SAMPLERATEDEFS $PRESETDEFS $ARCHLIB $LFLAGS -o "${f%.dsp}"
+        $CXX $CXXFLAGS $FAUSTTOOLSFLAGS "${f%.dsp}.cpp" `pkg-config --cflags --libs jack $OCVLIBS gtk+-2.0` $LLVM_LIBS $SOUNDFILELIBS $SAMPLERATELIBS $PROCARCH $OSCDEFS $HTTPDEFS $HTTPLIBS $OCVDEFS $MIDIDEFS $POLYDEFS $SOUNDFILEDEFS $CONVOLVEDEFS $SAMPLERATEDEFS $PRESETDEFS $ARCHLIB $LFLAGS -o "${f%.dsp}" || exit 1
         if [[ $(uname) == Darwin ]]; then
             codesign --sign - --deep --force "${f%.dsp}"
         fi

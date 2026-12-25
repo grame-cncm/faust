@@ -155,9 +155,9 @@ string ScalarCompiler::generateConvolveKind(int m)
         hn *= 2;
     }
     code << "\tstatic const int HN = " << hn << ";\n";
-    code << R"(	alignas(64) T hist[2 * HN];
+    code << R"(	T hist[2 * HN];
 	T xg[GR];
-	alignas(64) T ys[GR];
+	T ys[GR];
 	int nums[NR];
 	long now;
 )";
