@@ -985,12 +985,13 @@ struct hwLook
 
 /**
  * The modules of a synthesizer rack: light panels screwed on their rails, black knobs with
- * a white line, sliders with a light in the cap, round buttons, black displays. Flat
+ * a white line, sliders with a light in the cap, round buttons, lit keys, black displays. Flat
  * drawings, where hwLook imitates the materials.
  */
 struct modLook
 {
-    enum { kHP = 15, kRail = 15 };  // the width unit of the modules, the height of a rail
+    // the width unit of the modules, the height of a rail, the space on both sides of a control
+    enum { kHP = 15, kRail = 15, kPad = 7 };
 
     static QColor light()   { return QColor(255, 205, 40); }
     static QColor display() { return QColor(18, 18, 20); }
@@ -1110,28 +1111,44 @@ struct modLook
             p->drawLine(QPointF(c - (major ? 16 : 14), y), QPointF(c - 11, y));
             p->drawLine(QPointF(c + 11, y), QPointF(c + (major ? 16 : 14), y));
         }
+        // the rail, engraved in the panel, and its slot
+        const QRectF rail(c - 6, a - len / 2 - 4, 12, b - a + len + 7);
         p->setPen(Qt::NoPen);
         p->setBrush(QColor(255, 255, 255, 190));
-        p->drawRoundedRect(QRectF(c - 7, a - len / 2 - 3, 14, b - a + len + 7), 5, 5);
-        p->setBrush(QColor(48, 48, 52));
-        p->drawRoundedRect(QRectF(c - 7, a - len / 2 - 4, 14, b - a + len + 7), 5, 5);
-        p->setBrush(QColor(18, 18, 20));
-        p->drawRoundedRect(QRectF(c - 2, a - 3, 4, b - a + 6), 2, 2);
-        // the cap and its light
+        p->drawRoundedRect(rail.translated(down), 5, 5);
+        p->setBrush(QColor(150, 151, 156));
+        p->drawRoundedRect(rail, 5, 5);
+        p->setBrush(QColor(178, 179, 183));
+        p->drawRoundedRect(rail.adjusted(1, 1, -1, -1), 4, 4);
+        p->setBrush(QColor(74, 75, 80));
+        p->drawRoundedRect(QRectF(c - 1.5, a - 3, 3, b - a + 6), 1.5, 1.5);
+        // the cap, its grips and its light
         const QRectF r(c - 11, pos - len / 2, 22, len);
-        p->setBrush(QColor(0, 0, 0, 70));
-        p->drawRoundedRect(r.translated(down * 2.5), 3, 3);
-        p->setBrush(QColor(12, 12, 14));
-        p->drawRoundedRect(r, 3, 3);
-        QLinearGradient g(r.topLeft(), r.bottomLeft());
-        g.setColorAt(0, QColor(92, 93, 98));
-        g.setColorAt(1, QColor(48, 48, 52));
+        p->setBrush(QColor(0, 0, 0, 45));
+        p->drawRoundedRect(r.translated(down * 3).adjusted(-0.7, -0.7, 0.7, 0.7), 4, 4);
+        p->setBrush(QColor(0, 0, 0, 60));
+        p->drawRoundedRect(r.translated(down * 1.7), 3.5, 3.5);
+        p->setBrush(QColor(20, 20, 22));
+        p->drawRoundedRect(r, 3.5, 3.5);
+        // the light falls from above, whatever the direction of the slider
+        const QPointF   edge = down * ((down.y() > 0) ? len / 2 : 11);
+        QLinearGradient g(r.center() - edge, r.center() + edge);
+        g.setColorAt(0, QColor(96, 97, 102));
+        g.setColorAt(0.5, QColor(62, 63, 67));
+        g.setColorAt(1, QColor(44, 44, 48));
         p->setBrush(g);
-        p->drawRoundedRect(r.adjusted(1, 1, -1, -1), 2.2, 2.2);
+        p->drawRoundedRect(r.adjusted(1, 1, -1, -1), 2.7, 2.7);
+        for (int i = 0; i < 2; i++) {
+            const qreal d = 5.5 + 3 * i;
+            p->setPen(QPen(QColor(16, 16, 18, 170), 1));
+            p->drawLine(QPointF(c - 7, pos - d), QPointF(c + 7, pos - d));
+            p->drawLine(QPointF(c - 7, pos + d), QPointF(c + 7, pos + d));
+        }
+        p->setPen(Qt::NoPen);
         p->setBrush(active ? QColor(120, 205, 255) : light());
-        p->drawRoundedRect(QRectF(c - 7.5, pos - 2, 15, 4), 1.5, 1.5);
+        p->drawRoundedRect(QRectF(c - 8, pos - 2, 16, 4), 1.5, 1.5);
         p->setBrush(QColor(255, 255, 255, 130));
-        p->drawRoundedRect(QRectF(c - 6.5, pos - 1.3, 13, 1.3), 0.6, 0.6);
+        p->drawRoundedRect(QRectF(c - 7, pos - 1.3, 14, 1.3), 0.6, 0.6);
     }
 
     // A round button and its light
@@ -1141,13 +1158,13 @@ struct modLook
         ellipse(p, c, r, active ? hwLook::focus() : QColor(120, 122, 127));
         ellipse(p, c, r - 1.3, QColor(26, 26, 29));
         if (on) {
-            QRadialGradient halo(c, r * 1.9);
+            QRadialGradient halo(c, r * 1.28);
             QColor h = color;
-            h.setAlpha(150);
-            halo.setColorAt(0.5, h);
+            h.setAlpha(190);
+            halo.setColorAt(0.75, h);
             h.setAlpha(0);
             halo.setColorAt(1, h);
-            ellipse(p, c, r * 1.9, halo);
+            ellipse(p, c, r * 1.28, halo);
         }
         QRadialGradient g(c - QPointF(0, r * 0.3), r * 1.3);
         g.setColorAt(0, on ? color.lighter(135) : QColor(250, 250, 250));
@@ -1155,28 +1172,40 @@ struct modLook
         ellipse(p, c, r * 0.72, g);
     }
 
-    // A slide switch, up when it is on
-    static void paintSwitch(QPainter* p, const QPointF& c, bool on, bool active)
+    // A square key, that a light behind it fills when it is on
+    static void paintKey(QPainter* p, const QPointF& c, bool on, bool active, const QColor& color)
     {
-        const QRectF r(c.x() - 8, c.y() - 14, 16, 28);
+        const QRectF r(c.x() - 12, c.y() - 12, 24, 24);
         p->setPen(Qt::NoPen);
-        p->setBrush(QColor(0, 0, 0, 60));
-        p->drawRoundedRect(r.translated(0, 1.5), 3.5, 3.5);
-        p->setBrush(active ? hwLook::focus() : QColor(120, 122, 127));
-        p->drawRoundedRect(r, 3.5, 3.5);
-        p->setBrush(QColor(26, 26, 29));
-        p->drawRoundedRect(r.adjusted(1.3, 1.3, -1.3, -1.3), 2.5, 2.5);
-        const QRectF k(r.left() + 3, on ? r.top() + 3 : r.bottom() - 14, 10, 11);
-        QLinearGradient g(k.topLeft(), k.bottomLeft());
-        g.setColorAt(0, QColor(252, 252, 252));
-        g.setColorAt(1, QColor(196, 197, 201));
-        p->setBrush(g);
-        p->drawRoundedRect(k, 1.8, 1.8);
-        p->setPen(QPen(QColor(120, 121, 126), 1));
-        for (int i = -1; i <= 1; i++) {
-            const qreal y = k.center().y() + 2.5 * i;
-            p->drawLine(QPointF(k.left() + 2, y), QPointF(k.right() - 2, y));
+        for (int i = 3; i > 0; i--) {
+            p->setBrush(QColor(0, 0, 0, 26));
+            p->drawRoundedRect(r.adjusted(-i * 0.6, 1, i * 0.6, 1 + i), 5, 5);
         }
+        for (int i = 4; on && i > 0; i--) {
+            QColor halo = color;
+            halo.setAlpha(40);
+            p->setBrush(halo);
+            p->drawRoundedRect(r.adjusted(-i, -i, i, i), 5 + i, 5 + i);
+        }
+        p->setBrush(active ? hwLook::focus() : QColor(120, 122, 127));
+        p->drawRoundedRect(r, 5, 5);
+        p->setBrush(QColor(26, 26, 29));
+        p->drawRoundedRect(r.adjusted(1.2, 1.2, -1.2, -1.2), 4, 4);
+        const QRectF k = r.adjusted(3.2, 3.2, -3.2, -3.2);
+        if (on) {
+            QRadialGradient g(k.center(), 13);
+            g.setColorAt(0, color.lighter(140));
+            g.setColorAt(1, color);
+            p->setBrush(g);
+        } else {
+            QLinearGradient g(k.topLeft(), k.bottomLeft());
+            g.setColorAt(0, QColor(112, 113, 118));
+            g.setColorAt(1, QColor(70, 71, 76));
+            p->setBrush(g);
+        }
+        p->drawRoundedRect(k, 2.6, 2.6);
+        p->setBrush(QColor(255, 255, 255, on ? 90 : 36));
+        p->drawRoundedRect(QRectF(k.left() + 1, k.top() + 1, k.width() - 2, 2), 1, 1);
     }
 };
 
@@ -1222,16 +1251,17 @@ protected:
             const qreal  y  = 9.5, x0 = (width() - tw) / 2.0 - 7, x1 = (width() + tw) / 2.0 + 7;
             p->setPen(QPen(QColor(34, 35, 40, 130), 1));
             p->setBrush(Qt::NoBrush);
-            if (x0 > 4) {
+            const qreal  l = 4.5, r = width() - 4.5;
+            if (x0 > l + 4) {
                 QPainterPath left, right;
                 left.moveTo(x0, y);
-                left.lineTo(3.5, y);
-                left.quadTo(0.5, y, 0.5, y + 3);
-                left.lineTo(0.5, y + 6);
+                left.lineTo(l + 3, y);
+                left.quadTo(l, y, l, y + 3);
+                left.lineTo(l, y + 6);
                 right.moveTo(x1, y);
-                right.lineTo(width() - 3.5, y);
-                right.quadTo(width() - 0.5, y, width() - 0.5, y + 3);
-                right.lineTo(width() - 0.5, y + 6);
+                right.lineTo(r - 3, y);
+                right.quadTo(r, y, r, y + 3);
+                right.lineTo(r, y + 6);
                 p->drawPath(left);
                 p->drawPath(right);
             }
@@ -1240,7 +1270,7 @@ protected:
         } else {
             p->setPen(Qt::NoPen);
             p->setBrush(QColor(34, 35, 40, 20));
-            p->drawRoundedRect(QRectF(rect()), 6, 6);
+            p->drawRoundedRect(QRectF(rect()).adjusted(2, 0, -2, 0), 6, 6);
             p->setPen(hwLook::ink());
             p->drawText(QRect(0, 5, width(), 17), Qt::AlignCenter, fTitle);
         }
@@ -1292,8 +1322,10 @@ public:
     {
         if (unit) {
             setContentsMargins(4, 32, 4, 2);
+        } else if (hwLook::modular()) {
+            setContentsMargins(0, title.isEmpty() ? 9 : 27, 0, 9);
         } else {
-            setContentsMargins(9, title.isEmpty() ? 9 : (hwLook::modular() ? 27 : 22), 9, 9);
+            setContentsMargins(9, title.isEmpty() ? 9 : 22, 9, 9);
         }
     }
 
@@ -1302,13 +1334,13 @@ public:
     void setModule()
     {
         fModule = true;
-        setContentsMargins(12, fTitle.isEmpty() ? 22 : 44, 12, 24);
+        setContentsMargins(5, fTitle.isEmpty() ? 22 : 44, 5, 24);
     }
 
     void setLevel(int level)
     {
         fLevel = level;
-        if (level > 1) setContentsMargins(4, fTitle.isEmpty() ? 0 : 24, 4, 6);
+        if (level > 1) setContentsMargins(0, fTitle.isEmpty() ? 0 : 24, 0, 6);
     }
 
     // The first group, once it is complete: a rack when it contains groups only, else a module
@@ -1331,6 +1363,12 @@ public:
         setContentsMargins(0, fTitle.isEmpty() ? 0 : 30, 0, 0);
         layout()->setSpacing(1);
         foreach (hwGroup* g, groups) g->setModule();
+    }
+
+    // the width that the title asks for
+    int titleWidth() const
+    {
+        return fTitle.isEmpty() ? 0 : hwLook::textWidth(titleFont(), fTitle) + (fModule ? 24 : 40);
     }
 
     // the size of the content, at least the width of the title
@@ -1539,20 +1577,24 @@ public:
  */
 struct hwCell
 {
-    enum { kTitle = 17, kGap = 2 };     // the height of the line of the names, the space below it
+    // the height of the line of the names, the space below it, the space on both sides of a
+    // control: it belongs to the control, so that a group does not add any
+    enum { kTitle = 17, kGap = 2, kPad = modLook::kPad };
 
     virtual ~hwCell() {}
     virtual bool isTitled() const = 0;
     virtual void reserveTitle() = 0;            // an empty name, when another one of the row has a name
     virtual int  cellHeight() const = 0;        // 0 for a control that is not centered
     virtual void setCellHeight(int h) = 0;
+    // the space above the name, for the titles of the groups around, and below the control
+    virtual void setSpace(int above, int below) = 0;
 
     // The name of any control, on the base line of the values
-    static void paintTitle(QPainter* p, int width, const QString& text, Qt::Alignment a = Qt::AlignHCenter)
+    static void paintTitle(QPainter* p, int y, int width, const QString& text, Qt::Alignment a = Qt::AlignHCenter)
     {
         p->setFont(hwLook::font(11, true));
         p->setPen(hwLook::ink());
-        p->drawText(QRect(0, 0, width, kTitle), a | Qt::AlignVCenter | Qt::TextDontClip, text);
+        p->drawText(QRect(0, y, width, kTitle), a | Qt::AlignVCenter | Qt::TextDontClip, text);
     }
 };
 
@@ -1570,7 +1612,7 @@ protected:
     virtual void paintEvent(QPaintEvent*)
     {
         QPainter p(this);
-        hwCell::paintTitle(&p, width(), fText, fAlignment);
+        hwCell::paintTitle(&p, 0, width(), fText, fAlignment);
     }
 
 public:
@@ -1596,8 +1638,9 @@ protected:
 
     bool fTitled;
     int  fCell;
+    int  fTop;
 
-    int top() const { return fTitled ? kTitle + kGap : 0; }
+    int top() const { return fTop + (fTitled ? kTitle + kGap : 0); }
 
     virtual void paintEvent(QPaintEvent*)
     {
@@ -1606,7 +1649,7 @@ protected:
         const bool   on = isDown() || isChecked();
         if (hwLook::modular()) {
             modLook::paintButton(&p, QPointF(width() / 2.0, top() + fCell / 2.0), 14, on, hasFocus(), modLook::light());
-            paintTitle(&p, width(), text());
+            paintTitle(&p, fTop, width(), text());
             return;
         }
         const QRectF r  = QRectF(rect()).adjusted(3, 3, -3, -3);
@@ -1640,7 +1683,7 @@ protected:
 
 public:
 
-    hwButton(const QString& label) : QPushButton(label), fTitled(!label.isEmpty()), fCell(36)
+    hwButton(const QString& label) : QPushButton(label), fTitled(!label.isEmpty()), fCell(36), fTop(0)
     {
         setAttribute(Qt::WA_Hover, true);
         setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
@@ -1648,7 +1691,7 @@ public:
 
     virtual QSize sizeHint() const
     {
-        if (hwLook::modular()) return QSize(qMax(44, hwLook::textWidth(hwLook::font(11, true), text()) + 8), top() + fCell);
+        if (hwLook::modular()) return QSize(qMax(36, hwLook::textWidth(hwLook::font(11, true), text())) + 2 * kPad, top() + fCell);
         return QSize(qMax(64, hwLook::textWidth(hwLook::font(11, true, 0.5), text()) + 30), 36);
     }
 
@@ -1658,11 +1701,12 @@ public:
     virtual void reserveTitle() { fTitled = true; updateGeometry(); }
     virtual int  cellHeight() const { return fCell; }
     virtual void setCellHeight(int h) { fCell = qMax(h, fCell); updateGeometry(); }
+    virtual void setSpace(int above, int) { fTop = above; updateGeometry(); }
 };
 
 /**
- * A toggle switch and its LED. In the modular look its name is above it, as for the other
- * controls, or on its right in a list of switches.
+ * A toggle switch and its LED. In the modular look, a lit key: its name is above it, as for
+ * the other controls, or on its right in a list of switches.
  */
 class hwSwitch : public QCheckBox, public hwCell
 {
@@ -1672,8 +1716,9 @@ protected:
     bool fNameAbove;
     bool fTitled;
     int  fCell;
+    int  fTop;
 
-    int top() const { return fTitled ? kTitle + kGap : 0; }
+    int top() const { return fTop + (fTitled ? kTitle + kGap : 0); }
 
     virtual void paintEvent(QPaintEvent*)
     {
@@ -1683,17 +1728,15 @@ protected:
         const qreal y  = height() / 2.0;
         if (hwLook::modular() && fNameAbove) {
             const QPointF c(width() / 2.0, top() + fCell / 2.0);
-            modLook::paintSwitch(&p, c, on, hasFocus());
-            hwLook::paintLed(&p, c + QPointF(17, 0), 3.2, QColor(255, 60, 40), on ? 1 : 0);
-            paintTitle(&p, width(), text());
+            modLook::paintKey(&p, c, on, hasFocus(), QColor(255, 70, 50));
+            paintTitle(&p, fTop, width(), text());
             return;
         }
         if (hwLook::modular()) {
-            modLook::paintSwitch(&p, QPointF(12, y), on, hasFocus());
-            hwLook::paintLed(&p, QPointF(31, y), 3.2, QColor(255, 60, 40), on ? 1 : 0);
+            modLook::paintKey(&p, QPointF(kPad + 12, y), on, hasFocus(), QColor(255, 70, 50));
             p.setFont(hwLook::font(11, true));
             p.setPen(hwLook::ink());
-            p.drawText(QRectF(42, 0, width() - 42, height()), Qt::AlignLeft | Qt::AlignVCenter, text());
+            p.drawText(QRectF(kPad + 32, 0, width() - kPad - 32, height()), Qt::AlignLeft | Qt::AlignVCenter, text());
             return;
         }
         hwLook::paintLed(&p, QPointF(12, y), 4.2, QColor(255, 60, 40), on ? 1 : 0);
@@ -1738,15 +1781,15 @@ protected:
 
 public:
 
-    hwSwitch(const QString& label) : QCheckBox(label), fNameAbove(false), fTitled(!label.isEmpty()), fCell(32)
+    hwSwitch(const QString& label) : QCheckBox(label), fNameAbove(false), fTitled(!label.isEmpty()), fCell(32), fTop(0)
     {
         setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
     }
 
     virtual QSize sizeHint() const
     {
-        if (fNameAbove) return QSize(qMax(56, hwLook::textWidth(hwLook::font(11, true), text()) + 4), top() + fCell);
-        if (hwLook::modular()) return QSize(46 + hwLook::textWidth(hwLook::font(11, true), text()), 34);
+        if (fNameAbove) return QSize(qMax(32, hwLook::textWidth(hwLook::font(11, true), text())) + 2 * kPad, top() + fCell);
+        if (hwLook::modular()) return QSize(2 * kPad + 34 + hwLook::textWidth(hwLook::font(11, true), text()), 34);
         return QSize(72 + hwLook::textWidth(hwLook::font(11, true), text()), 30);
     }
 
@@ -1763,6 +1806,7 @@ public:
     virtual void reserveTitle() { fTitled = true; updateGeometry(); }
     virtual int  cellHeight() const { return fCell; }
     virtual void setCellHeight(int h) { fCell = qMax(h, fCell); updateGeometry(); }
+    virtual void setSpace(int above, int) { fTop = above; updateGeometry(); }
 };
 
 /**
@@ -2076,6 +2120,7 @@ public:
         hwColumn* rows = new hwColumn(this);
         rows->QTSetMargins(0);
         rows->setSpacing(kGap);
+        setContentsMargins(kPad, 0, kPad, 0);
         if (!title.isEmpty()) {
             fTitle = new hwTitle(title);
             rows->addWidget(fTitle);
@@ -2126,6 +2171,8 @@ public:
 
     virtual bool isTitled() const { return fTitle || fValueLine; }
 
+    virtual void setSpace(int above, int below) { setContentsMargins(kPad, above, kPad, below); }
+
     virtual void reserveTitle()
     {
         if (!isTitled()) static_cast<QVBoxLayout*>(layout())->insertSpacing(0, kTitle + kGap);
@@ -2158,13 +2205,122 @@ public:
 };
 
 /**
+ * A row of the modular look. The width that remains is shared between the controls and not
+ * between the items, so that a group of controls takes the place that they would take
+ * without it: (A,B),C,(D,E) is laid out as A,B,C,D,E. Only a title wider than its group
+ * changes that.
+ */
+class hwRow : public QHBoxLayout
+{
+
+protected:
+
+    static hwRow* rowOf(QWidget* w)
+    {
+        hwGroup* g = dynamic_cast<hwGroup*>(w);
+        return (w && !(g && g->isModule())) ? dynamic_cast<hwRow*>(w->layout()) : 0;
+    }
+
+    // The number of controls side by side
+    static int weight(QWidget* w)
+    {
+        int res = 0;
+        if (QTabWidget* tab = dynamic_cast<QTabWidget*>(w)) {
+            for (int i = 0; i < tab->count(); i++) res = qMax(res, weight(tab->widget(i)));
+        } else if (w && w->layout() && !dynamic_cast<hwControl*>(w)) {
+            const bool row = dynamic_cast<hwRow*>(w->layout());
+            for (int i = 0; i < w->layout()->count(); i++) {
+                QLayoutItem* item = w->layout()->itemAt(i);
+                if (item->isEmpty()) continue;
+                res = row ? res + weight(item->widget()) : qMax(res, weight(item->widget()));
+            }
+        }
+        return qMax(res, 1);
+    }
+
+    // The sizes of an item, read once for each layout: the style sheet makes them slow to get
+    struct Item
+    {
+        double            fHint;        // of a control, or of the title of a group
+        double            fMinimum;
+        int               fWeight;
+        std::vector<Item> fItems;       // of a group
+
+        // The width when each control has the width x, or more when it needs it
+        double widthAt(double x, bool hints) const
+        {
+            if (fItems.empty()) return qMax(hints ? fHint : fMinimum, x * fWeight);
+            return qMax(fHint, totalAt(fItems, x, hints));
+        }
+    };
+
+    static double totalAt(const std::vector<Item>& items, double x, bool hints)
+    {
+        double res = 0;
+        for (size_t i = 0; i < items.size(); i++) res += items[i].widthAt(x, hints);
+        return res;
+    }
+
+    std::vector<Item> readItems() const
+    {
+        std::vector<Item> res;
+        for (int i = 0; i < count(); i++) {
+            QLayoutItem* item = itemAt(i);
+            if (item->isEmpty()) continue;
+            Item r;
+            if (hwRow* row = rowOf(item->widget())) {
+                hwGroup* g = dynamic_cast<hwGroup*>(item->widget());
+                r.fItems   = row->readItems();
+                r.fHint    = g ? g->titleWidth() : 0;
+                r.fMinimum = r.fHint;
+                r.fWeight  = 1;
+            } else {
+                r.fHint    = item->sizeHint().width();
+                r.fMinimum = item->minimumSize().width();
+                r.fWeight  = weight(item->widget());
+            }
+            res.push_back(r);
+        }
+        return res;
+    }
+
+public:
+
+    virtual void setGeometry(const QRect& r)
+    {
+        QLayout::setGeometry(r);
+        const std::vector<Item> items = readItems();
+        const int    gaps  = spacing() * (std::max)(0, int(items.size()) - 1);
+        const double width = r.width() - gaps;
+        // the width of the controls that fills the row: the total increases with it
+        const bool hints = totalAt(items, 0, true) <= width;
+        double lo = 0, hi = r.width();
+        for (int i = 0; i < 40; i++) {
+            const double m = (lo + hi) / 2;
+            if (totalAt(items, m, hints) <= width) lo = m; else hi = m;
+        }
+        double x = r.x();
+        size_t n = 0;
+        for (int i = 0; i < count(); i++) {
+            QLayoutItem* item = itemAt(i);
+            if (item->isEmpty()) continue;
+            const double w = items[n++].widthAt(lo, hints);
+            const int    a = qRound(x), b = qRound(x + w);
+            item->setGeometry(QRect(a, r.y(), b - a, r.height()));
+            x += w + spacing();
+        }
+    }
+};
+
+/**
  * The alignment of the controls of the modular look, once they are all created and the
  * style sheet gives them their size:
  * - in a row, the names are on one line, the controls are centered on another one, and
- *   the values are below them;
+ *   the values are below them, also when some of these controls are in a group;
  * - a column starts from the top, and only the vertical sliders and meters use the height
  *   that remains;
- * - the rows of a column that have the same number of controls form a grid.
+ * - the rows of a column that have the same number of controls form a grid, whatever the
+ *   groups of these controls.
  */
 struct hwAlign
 {
@@ -2240,13 +2396,15 @@ struct hwAlign
 
     static bool hasFixedWidth(QWidget* w) { return w->sizePolicy().horizontalPolicy() == QSizePolicy::Maximum; }
 
-    static void arrange(QWidget* w)
+    // inRow: w is a group of a row, that aligns its controls with the other ones
+    static void arrange(QWidget* w, bool inRow = false)
     {
         if (hwControl* c = dynamic_cast<hwControl*>(w)) {
             static_cast<hwColumn*>(c->layout())->setMaxHeight(c->canGrow() ? int(kMaxHeight) : 0);
             return;
         }
-        foreach (QWidget* c, items(w)) arrange(c);
+        const bool row = dynamic_cast<hwRow*>(w->layout());
+        foreach (QWidget* c, items(w)) arrange(c, row && isRow(c));
         if (dynamic_cast<QTabWidget*>(w)) return;
         foreach (QWidget* c, items(w)) {
             if (isEmpty(c)) c->hide();
@@ -2255,29 +2413,84 @@ struct hwAlign
             arrangeColumn(w, column);
         } else if (QHBoxLayout* row = dynamic_cast<QHBoxLayout*>(w->layout())) {
             arrangeRow(w, row);
+            if (!inRow) alignRow(w);
         }
+    }
+
+    // A row, and not a module: its controls are laid out with the ones around it
+    static bool isRow(QWidget* w)
+    {
+        hwGroup* g = dynamic_cast<hwGroup*>(w);
+        return !(g && g->isModule()) && !dynamic_cast<hwCell*>(w) && dynamic_cast<hwRow*>(w->layout());
     }
 
     static void arrangeRow(QWidget* w, QHBoxLayout* row)
     {
-        QList<hwCell*> cells;
-        bool titled = false;
-        int  height = 0;
         foreach (QWidget* c, items(w)) {
-            hwCell* cell = dynamic_cast<hwCell*>(c);
-            if (!cell) continue;
+            if (!dynamic_cast<hwCell*>(c)) continue;
             if (hwSwitch* s = dynamic_cast<hwSwitch*>(c)) s->setNameAbove();
-            cells << cell;
-            titled = titled || cell->isTitled();
-            height = qMax(height, cell->cellHeight());
             Qt::Alignment a;
             if (hasFixedWidth(c)) a |= Qt::AlignHCenter;
             if (!canGrow(c)) a |= Qt::AlignTop;
             row->setAlignment(c, a);
         }
+    }
+
+    static bool isColumnOfOne(QWidget* w)
+    {
+        hwGroup* g = dynamic_cast<hwGroup*>(w);
+        return g && !g->isModule() && items(w).size() == 1 && dynamic_cast<hwCell*>(items(w)[0]);
+    }
+
+    static void alignRow(QWidget* w)
+    {
+        QList<hwCell*> cells;
+        bool titled = false;
+        int  height = 0;
+        foreach (QWidget* c, controls(w)) {
+            // a control alone in a column is one of the row too
+            if (isColumnOfOne(c)) c = items(c)[0];
+            hwCell* cell = dynamic_cast<hwCell*>(c);
+            if (!cell) continue;
+            cells << cell;
+            titled = titled || cell->isTitled();
+            height = qMax(height, cell->cellHeight());
+        }
         foreach (hwCell* cell, cells) {
             if (titled) cell->reserveTitle();
             if (cells.size() > 1) cell->setCellHeight(height);
+        }
+        int above = 0, below = 0;
+        foreach (QWidget* c, items(w)) {
+            above = qMax(above, spaceAround(c, true));
+            below = qMax(below, spaceAround(c, false));
+        }
+        foreach (QWidget* c, items(w)) setSpace(c, above, below);
+    }
+
+    // The space that the groups of w take above their controls, or below them; -1 for a module
+    // and for a column, that has several lines of controls
+    static int spaceAround(QWidget* w, bool above)
+    {
+        if (dynamic_cast<hwCell*>(w)) return 0;
+        hwGroup* g = dynamic_cast<hwGroup*>(w);
+        const QList<QWidget*> all = items(w);
+        if ((g && g->isModule()) || dynamic_cast<QTabWidget*>(w) || isEmpty(w)) return -1;
+        if (!isRow(w) && all.size() != 1) return -1;
+        int res = -1;
+        foreach (QWidget* c, all) res = qMax(res, spaceAround(c, above));
+        const QMargins m = w->contentsMargins();
+        return (res < 0) ? res : res + (above ? m.top() : m.bottom());
+    }
+
+    static void setSpace(QWidget* w, int above, int below)
+    {
+        if (spaceAround(w, true) < 0) return;
+        if (hwCell* cell = dynamic_cast<hwCell*>(w)) {
+            cell->setSpace(above, canGrow(w) ? below : 0);
+        } else {
+            const QMargins m = w->contentsMargins();
+            foreach (QWidget* c, items(w)) setSpace(c, above - m.top(), below - m.bottom());
         }
     }
 
@@ -2311,26 +2524,42 @@ struct hwAlign
         }
         // the grid: the cells of a column have the same width
         while (!rows.isEmpty()) {
-            QList<QWidget*> same;
-            foreach (QWidget* r, rows) {
-                if (items(r).size() == items(rows[0]).size() && r->contentsMargins() == rows[0]->contentsMargins()) same << r;
+            const int n = controls(rows[0]).size();
+            QList<QList<QWidget*> > same;
+            for (int i = rows.size() - 1; i >= 0; i--) {
+                if (controls(rows[i]).size() == n) same << controls(rows.takeAt(i));
             }
-            foreach (QWidget* r, same) rows.removeAll(r);
-            for (int i = 0; same.size() > 1 && i < items(same[0]).size(); i++) {
+            for (int i = 0; same.size() > 1 && i < n; i++) {
                 int width = 0;
-                foreach (QWidget* r, same) width = qMax(width, items(r)[i]->sizeHint().width());
-                foreach (QWidget* r, same) items(r)[i]->setMinimumWidth(width);
+                for (int r = 0; r < same.size(); r++) width = qMax(width, same[r][i]->sizeHint().width());
+                for (int r = 0; r < same.size(); r++) same[r][i]->setMinimumWidth(width);
             }
         }
     }
 
+    // The controls of a row, inside its groups too
+    static QList<QWidget*> controls(QWidget* w)
+    {
+        QList<QWidget*> res;
+        foreach (QWidget* c, items(w)) {
+            if (isEmpty(c)) continue;
+            if (isRow(c)) {
+                res += controls(c);
+            } else {
+                res << c;
+            }
+        }
+        return res;
+    }
+
     static bool isGridRow(QWidget* w)
     {
-        if (!dynamic_cast<QHBoxLayout*>(w->layout())) return false;
-        foreach (QWidget* c, items(w)) {
+        if (!dynamic_cast<hwRow*>(w->layout())) return false;
+        const QList<QWidget*> all = controls(w);
+        foreach (QWidget* c, all) {
             if (!dynamic_cast<hwCell*>(c) || !hasFixedWidth(c)) return false;
         }
-        return items(w).size() > 1;
+        return all.size() > 1;
     }
 };
 
@@ -3052,14 +3281,17 @@ protected:
         
         if (hwLook::enabled()) {
             layout->QTSetMargins(0);
-            layout->setSpacing(10);
+            layout->setSpacing((hwLook::modular() && dynamic_cast<QHBoxLayout*>(layout)) ? 0 : 10);
             const bool unit = fGroupStack.empty();
             if ((label.size() > 0 && !isTabContext()) || (unit && hwLook::modular())) {
                 box = new hwGroup(label.c_str(), unit);
             } else {
                 box = new QWidget();
                 // the page of a tab
-                if (isTabContext()) box->setContentsMargins(10, 10, 10, 10);
+                if (isTabContext()) {
+                    const int side = hwLook::modular() ? 0 : 10;
+                    box->setContentsMargins(side, 10, side, 10);
+                }
             }
             box->setLayout(layout);
             if (unit) fGeneralLayout->addWidget(box);
@@ -3238,6 +3470,9 @@ protected:
             // some styles, as the one of macOS, shift the native controls in their layout
             w->setAttribute(Qt::WA_LayoutUsesWidgetRect);
             w->ensurePolished();
+            // the layouts forget the sizes read before
+            w->updateGeometry();
+            if (w->layout()) w->layout()->invalidate();
         }
         // several first groups, as the presets and the voices, are placed as in a column
         QList<QWidget*> groups;
@@ -3484,7 +3719,7 @@ public:
     
     virtual void openHorizontalBox(const char* label)
     {
-        openBox(label, new QHBoxLayout());
+        openBox(label, hwLook::modular() ? new hwRow() : new QHBoxLayout());
     }
     
     virtual void openVerticalBox(const char* label)

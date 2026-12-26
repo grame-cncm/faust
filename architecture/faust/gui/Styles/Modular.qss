@@ -133,7 +133,7 @@ margin: 4px 0px;
 
 QSlider::handle:vertical {
 background: transparent;
-height: 16px;
+height: 26px;
 margin: 0px -9px;
 }
 
@@ -145,7 +145,7 @@ margin: 0px 4px;
 
 QSlider::handle:horizontal {
 background: transparent;
-width: 16px;
+width: 26px;
 margin: -9px 0px;
 }
 
