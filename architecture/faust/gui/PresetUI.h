@@ -37,6 +37,11 @@
 #include "faust/gui/FUI.h"
 #include "faust/gui/GUI.h"
 
+// The faust2xx scripts with an option -preset define it before the architecture file
+#ifndef PRESETDIR
+#define PRESETDIR "auto"
+#endif
+
 /*
  Decorates an UI to add preset management:
  - a 'preset' num entry allows to select a given preset

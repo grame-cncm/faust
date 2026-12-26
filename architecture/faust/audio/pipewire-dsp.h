@@ -38,6 +38,7 @@
 #include <spa/param/audio/format-utils.h>
 #include <spa/param/latency-utils.h>
 #include <spa/utils/defs.h>
+#include <spa/utils/result.h>
 #include <spa/debug/pod.h>
 
 #include "faust/midi/pipewire-midi.h"
