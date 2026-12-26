@@ -1,4 +1,4 @@
-% man(1) Version 2.98.3 (22-December-2026) | Faust man page
+% man(1) Version 2.98.4 (26-December-2026) | Faust man page
 
 NAME
 ====
