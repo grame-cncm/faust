@@ -35,7 +35,7 @@ echoHelp()
     echo "Compiles Faust programs to NetJack and QT"
     option
     options -httpd -osc -midi
-    option "-style <style>" "the look of the interface: Hardware (default), Grey, Blue, Salmon or Default"
+    option "-style <style>" "the look of the interface: Hardware (default), Modular, Grey, Blue, Salmon or Default"
     option "-nvoices <num>"
     option "-effect <effect.dsp>"
     option "-effect auto"
@@ -90,7 +90,7 @@ do
         shift
         STYLE=$1
         if ! [ -f "$FAUSTINC/faust/gui/Styles/$STYLE.qrc" ]; then
-            echo "Error: unknown style '$STYLE', it must be Hardware, Grey, Blue, Salmon or Default" >&2
+            echo "Error: unknown style '$STYLE', it must be Hardware, Modular, Grey, Blue, Salmon or Default" >&2
             exit 1
         fi
     elif [ $p = "-osc" ]; then

@@ -792,19 +792,29 @@ public:
 // those of the Qt classes they derive from.
 //
 // The resource linked in the application chooses the look: Styles/Hardware.qrc for
-// this one, another one (Styles/Grey.qrc...) for the widgets drawn by its style sheet.
+// this one, Styles/Modular.qrc for the modules of a synthesizer rack (modLook), another
+// one (Styles/Grey.qrc...) for the widgets drawn by its style sheet.
 //
 
 struct hwLook
 {
     static bool enabled()
     {
-        static const bool res = QFile::exists(":/Hardware.qss");
+        static const bool res = QFile::exists(":/Hardware.qss") || modular();
         return res;
     }
 
-    static QColor ink()   { return QColor(226, 223, 212); }     // the printed labels
-    static QColor faint() { return QColor(226, 223, 212, 120); }
+    static bool modular()
+    {
+        static const bool res = QFile::exists(":/Modular.qss");
+        return res;
+    }
+
+    // the printed labels
+    static QColor ink()   { return modular() ? QColor(34, 35, 40) : QColor(226, 223, 212); }
+    static QColor faint() { return modular() ? QColor(34, 35, 40, 110) : QColor(226, 223, 212, 120); }
+    // the control that has the focus
+    static QColor focus() { return modular() ? QColor(0, 118, 190) : amber(); }
     static QColor amber() { return QColor(255, 176, 40); }
 
     static QFont font(int pixels, bool bold = false, qreal spacing = 0)
@@ -974,8 +984,193 @@ struct hwLook
 };
 
 /**
+ * The modules of a synthesizer rack: light panels screwed on their rails, black knobs with
+ * a white line, sliders with a light in the cap, round buttons, black displays. Flat
+ * drawings, where hwLook imitates the materials.
+ */
+struct modLook
+{
+    enum { kHP = 15, kRail = 15 };  // the width unit of the modules, the height of a rail
+
+    static QColor light()   { return QColor(255, 205, 40); }
+    static QColor display() { return QColor(18, 18, 20); }
+
+    static void ellipse(QPainter* p, const QPointF& c, qreal r, const QBrush& b)
+    {
+        p->setPen(Qt::NoPen);
+        p->setBrush(b);
+        p->drawEllipse(c, r, r);
+    }
+
+    // The soft shadow of a round control
+    static void shadow(QPainter* p, const QPointF& c, qreal r)
+    {
+        const QPointF   d = c + QPointF(0, r * 0.14);
+        QRadialGradient g(d, r * 1.14);
+        g.setColorAt(0.75, QColor(0, 0, 0, 100));
+        g.setColorAt(1.0, QColor(0, 0, 0, 0));
+        ellipse(p, d, r * 1.14, g);
+    }
+
+    // A rail and its threaded holes, one per width unit
+    static void paintRail(QPainter* p, int y, int width)
+    {
+        p->fillRect(QRect(0, y, width, kRail), QColor(172, 174, 178));
+        p->fillRect(QRect(0, y, width, 1), QColor(214, 216, 219));
+        p->fillRect(QRect(0, y + kRail - 1, width, 1), QColor(92, 93, 97));
+        p->setRenderHint(QPainter::Antialiasing, true);
+        for (int x = kHP / 2; x < width; x += kHP) ellipse(p, QPointF(x + 0.5, y + kRail / 2.0), 3.2, QColor(38, 38, 41));
+    }
+
+    static void paintScrew(QPainter* p, const QPointF& c, qreal angle)
+    {
+        ellipse(p, c + QPointF(0, 0.8), 5.6, QColor(0, 0, 0, 70));
+        ellipse(p, c, 5.2, QColor(150, 152, 157));
+        ellipse(p, c, 4.5, QColor(218, 220, 223));
+        p->save();
+        p->translate(c);
+        p->rotate(angle);
+        p->setPen(QPen(QColor(78, 79, 84), 1.7, Qt::SolidLine, Qt::FlatCap));
+        p->drawLine(QPointF(-2.9, 0), QPointF(2.9, 0));
+        p->drawLine(QPointF(0, -2.9), QPointF(0, 2.9));
+        p->restore();
+    }
+
+    // The front panel of a module
+    static void paintPanel(QPainter* p, const QRect& r)
+    {
+        p->setRenderHint(QPainter::Antialiasing, false);
+        QLinearGradient g(r.topLeft(), r.bottomLeft());
+        g.setColorAt(0, QColor(240, 240, 238));
+        g.setColorAt(1, QColor(222, 222, 220));
+        p->fillRect(r, g);
+        p->fillRect(QRect(r.left(), r.top(), r.width(), 1), QColor(255, 255, 255));
+        p->fillRect(QRect(r.left(), r.top(), 1, r.height()), QColor(255, 255, 255));
+        p->fillRect(QRect(r.right(), r.top(), 1, r.height()), QColor(150, 150, 150));
+        p->fillRect(QRect(r.left(), r.bottom(), r.width(), 1), QColor(150, 150, 150));
+        p->setRenderHint(QPainter::Antialiasing, true);
+        const int dx = kHP, dy = 8;
+        paintScrew(p, QPointF(r.left() + dx, r.top() + dy), 20);
+        paintScrew(p, QPointF(r.right() - dx, r.top() + dy), 65);
+        paintScrew(p, QPointF(r.left() + dx, r.bottom() - dy), -10);
+        paintScrew(p, QPointF(r.right() - dx, r.bottom() - dy), 40);
+    }
+
+    // A knob of radius R centered on the origin
+    static void paintKnob(QPainter* p, qreal R, double v, bool active)
+    {
+        const qreal angle = -150 + 300 * v;
+        // the printed travel
+        const qreal a = R * 0.93;
+        p->setPen(QPen(active ? hwLook::focus() : hwLook::faint(), 1.3, Qt::SolidLine, Qt::FlatCap));
+        p->setBrush(Qt::NoBrush);
+        p->drawArc(QRectF(-a, -a, 2 * a, 2 * a), -60 * 16, 300 * 16);
+        const qreal r = R * 0.78;
+        shadow(p, QPointF(0, 0), r);
+        ellipse(p, QPointF(0, 0), r, QColor(16, 16, 18));
+        QLinearGradient side(0, -r, 0, r);
+        side.setColorAt(0, QColor(88, 89, 94));
+        side.setColorAt(0.5, QColor(44, 44, 48));
+        side.setColorAt(1, QColor(28, 28, 31));
+        ellipse(p, QPointF(0, 0), r - 1, side);
+        QLinearGradient face(0, -r * 0.8, 0, r * 0.8);
+        face.setColorAt(0, QColor(42, 42, 46));
+        face.setColorAt(1, QColor(58, 58, 63));
+        ellipse(p, QPointF(0, 0), r * 0.8, face);
+        p->save();
+        p->rotate(angle);
+        p->setPen(QPen(QColor(255, 255, 255), qMax(qreal(2), R * 0.095), Qt::SolidLine, Qt::FlatCap));
+        p->drawLine(QPointF(0, -r + 0.5), QPointF(0, -r * 0.32));
+        p->restore();
+    }
+
+    // A vertical fader: the ends a (maximum) and b of the travel, the place pos of the cap.
+    // The painter is turned for a horizontal one: down is given for the shadow
+    static void paintFader(QPainter* p, qreal c, qreal a, qreal b, qreal pos, qreal len, const QPointF& down, bool active)
+    {
+        for (int i = 0; i <= 10; i++) {
+            const bool  major = (i % 5 == 0);
+            const qreal y = a + (b - a) * i / 10;
+            p->setPen(QPen(major ? hwLook::ink() : hwLook::faint(), 1.2));
+            p->drawLine(QPointF(c - (major ? 18 : 15), y), QPointF(c - 11, y));
+            p->drawLine(QPointF(c + 11, y), QPointF(c + (major ? 18 : 15), y));
+        }
+        p->setPen(Qt::NoPen);
+        p->setBrush(QColor(255, 255, 255, 190));
+        p->drawRoundedRect(QRectF(c - 7, a - len / 2 - 1, 14, b - a + len + 3), 5, 5);
+        p->setBrush(QColor(48, 48, 52));
+        p->drawRoundedRect(QRectF(c - 7, a - len / 2 - 2, 14, b - a + len + 3), 5, 5);
+        p->setBrush(QColor(18, 18, 20));
+        p->drawRoundedRect(QRectF(c - 2, a - 3, 4, b - a + 6), 2, 2);
+        // the cap and its light
+        const QRectF r(c - 11, pos - len / 2, 22, len);
+        p->setBrush(QColor(0, 0, 0, 70));
+        p->drawRoundedRect(r.translated(down * 2.5), 3, 3);
+        p->setBrush(QColor(12, 12, 14));
+        p->drawRoundedRect(r, 3, 3);
+        QLinearGradient g(r.topLeft(), r.bottomLeft());
+        g.setColorAt(0, QColor(92, 93, 98));
+        g.setColorAt(1, QColor(48, 48, 52));
+        p->setBrush(g);
+        p->drawRoundedRect(r.adjusted(1, 1, -1, -1), 2.2, 2.2);
+        p->setBrush(active ? QColor(120, 205, 255) : light());
+        p->drawRoundedRect(QRectF(c - 7.5, pos - 2, 15, 4), 1.5, 1.5);
+        p->setBrush(QColor(255, 255, 255, 130));
+        p->drawRoundedRect(QRectF(c - 6.5, pos - 1.3, 13, 1.3), 0.6, 0.6);
+    }
+
+    // A round button and its light
+    static void paintButton(QPainter* p, const QPointF& c, qreal r, bool on, bool active, const QColor& color)
+    {
+        shadow(p, c, r);
+        ellipse(p, c, r, active ? hwLook::focus() : QColor(120, 122, 127));
+        ellipse(p, c, r - 1.3, QColor(26, 26, 29));
+        if (on) {
+            QRadialGradient halo(c, r * 1.9);
+            QColor h = color;
+            h.setAlpha(150);
+            halo.setColorAt(0.5, h);
+            h.setAlpha(0);
+            halo.setColorAt(1, h);
+            ellipse(p, c, r * 1.9, halo);
+        }
+        QRadialGradient g(c - QPointF(0, r * 0.3), r * 1.3);
+        g.setColorAt(0, on ? color.lighter(135) : QColor(250, 250, 250));
+        g.setColorAt(1, on ? color : QColor(188, 189, 193));
+        ellipse(p, c, r * 0.72, g);
+    }
+
+    // A slide switch, up when it is on
+    static void paintSwitch(QPainter* p, const QPointF& c, bool on, bool active)
+    {
+        const QRectF r(c.x() - 8, c.y() - 14, 16, 28);
+        p->setPen(Qt::NoPen);
+        p->setBrush(QColor(0, 0, 0, 60));
+        p->drawRoundedRect(r.translated(0, 1.5), 3.5, 3.5);
+        p->setBrush(active ? hwLook::focus() : QColor(120, 122, 127));
+        p->drawRoundedRect(r, 3.5, 3.5);
+        p->setBrush(QColor(26, 26, 29));
+        p->drawRoundedRect(r.adjusted(1.3, 1.3, -1.3, -1.3), 2.5, 2.5);
+        const QRectF k(r.left() + 3, on ? r.top() + 3 : r.bottom() - 14, 10, 11);
+        QLinearGradient g(k.topLeft(), k.bottomLeft());
+        g.setColorAt(0, QColor(252, 252, 252));
+        g.setColorAt(1, QColor(196, 197, 201));
+        p->setBrush(g);
+        p->drawRoundedRect(k, 1.8, 1.8);
+        p->setPen(QPen(QColor(120, 121, 126), 1));
+        for (int i = -1; i <= 1; i++) {
+            const qreal y = k.center().y() + 2.5 * i;
+            p->drawLine(QPointF(k.left() + 2, y), QPointF(k.right() - 2, y));
+        }
+    }
+};
+
+/**
  * A group: a printed frame, interrupted by the title. The first group has no frame,
  * its title is the name of the unit.
+ *
+ * In a synthesizer rack a group is the rack itself, one of its modules, or a tinted
+ * area printed on a module.
  */
 class hwGroup : public QWidget
 {
@@ -984,13 +1179,44 @@ protected:
 
     QString fTitle;
     bool    fUnit;
+    bool    fRack;      // it contains modules
+    bool    fModule;
 
-    QFont titleFont() const { return fUnit ? hwLook::font(17, true, 2.5) : hwLook::font(11, true, 1); }
+    QFont titleFont() const
+    {
+        if (fModule) return hwLook::font(14, true, 0.5);
+        if (fRack) return hwLook::font(14, true, 2);
+        if (hwLook::modular()) return hwLook::font(12, true);
+        return fUnit ? hwLook::font(17, true, 2.5) : hwLook::font(11, true, 1);
+    }
+
+    void paintModular(QPainter* p)
+    {
+        p->setFont(titleFont());
+        if (fRack) {
+            p->setPen(QColor(205, 206, 210));
+            p->drawText(QRect(0, 0, width(), 24), Qt::AlignCenter, fTitle);
+        } else if (fModule) {
+            modLook::paintPanel(p, rect());
+            p->setPen(hwLook::ink());
+            p->drawText(QRect(0, 14, width(), 24), Qt::AlignCenter, fTitle);
+        } else {
+            p->setPen(Qt::NoPen);
+            p->setBrush(QColor(34, 35, 40, 20));
+            p->drawRoundedRect(QRectF(rect()), 6, 6);
+            p->setPen(hwLook::ink());
+            p->drawText(QRect(0, 4, width(), 17), Qt::AlignCenter, fTitle);
+        }
+    }
 
     virtual void paintEvent(QPaintEvent*)
     {
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing, true);
+        if (hwLook::modular()) {
+            paintModular(&p);
+            return;
+        }
         const QFont f = titleFont();
         p.setFont(f);
         const int tw = hwLook::textWidth(f, fTitle);
@@ -1025,13 +1251,43 @@ protected:
 
 public:
 
-    hwGroup(const QString& title, bool unit, QWidget* parent = 0) : QWidget(parent), fTitle(title), fUnit(unit)
+    hwGroup(const QString& title, bool unit, QWidget* parent = 0) : QWidget(parent), fTitle(title), fUnit(unit), fRack(false), fModule(false)
     {
         if (unit) {
             setContentsMargins(4, 32, 4, 2);
         } else {
             setContentsMargins(9, title.isEmpty() ? 9 : 22, 9, 9);
         }
+    }
+
+    bool isModule() const { return fModule; }
+
+    void setModule()
+    {
+        fModule = true;
+        setContentsMargins(12, fTitle.isEmpty() ? 22 : 44, 12, 24);
+    }
+
+    // The first group, once it is complete: a rack when it contains groups only, else a module
+    void setRack()
+    {
+        QList<hwGroup*> groups;
+        for (int i = 0; layout() && i < layout()->count(); i++) {
+            hwGroup* g = dynamic_cast<hwGroup*>(layout()->itemAt(i)->widget());
+            if (!g) {
+                setModule();
+                return;
+            }
+            groups << g;
+        }
+        if (groups.isEmpty()) {
+            setModule();
+            return;
+        }
+        fRack = true;
+        setContentsMargins(0, fTitle.isEmpty() ? 0 : 30, 0, 0);
+        layout()->setSpacing(1);
+        foreach (hwGroup* g, groups) g->setModule();
     }
 
     // the size of the content, at least the width of the title
@@ -1042,7 +1298,9 @@ private:
 
     QSize widen(const QSize& size) const
     {
-        return size.expandedTo(QSize(hwLook::textWidth(titleFont(), fTitle) + 40, 0));
+        QSize res = size.expandedTo(QSize(hwLook::textWidth(titleFont(), fTitle) + (fModule ? 24 : 40), 0));
+        if (fModule) res.setWidth((res.width() + modLook::kHP - 1) / modLook::kHP * modLook::kHP);
+        return res;
     }
 };
 
@@ -1066,6 +1324,10 @@ protected:
 
         // the printed scale
         const bool active = hasFocus() || isSliderDown();
+        if (hwLook::modular()) {
+            modLook::paintKnob(&p, R, v, active);
+            return;
+        }
         for (int i = 0; i <= 10; i++) {
             const bool major = (i % 5 == 0);
             p.save();
@@ -1173,6 +1435,10 @@ protected:
             len = handle.width();
         }
         const qreal c = W / 2;
+        if (hwLook::modular()) {
+            modLook::paintFader(&p, c, a, b, pos, len, vert ? QPointF(0, 1) : QPointF(1, 0), hasFocus() || isSliderDown());
+            return;
+        }
 
         // the scale
         for (int i = 0; i <= 10; i++) {
@@ -1237,6 +1503,13 @@ protected:
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing, true);
         const bool   on = isDown() || isChecked();
+        if (hwLook::modular()) {
+            modLook::paintButton(&p, QPointF(width() / 2.0, 19), 14, on, hasFocus(), modLook::light());
+            p.setFont(hwLook::font(11, true));
+            p.setPen(hwLook::ink());
+            p.drawText(QRect(0, height() - 16, width(), 16), Qt::AlignCenter, text());
+            return;
+        }
         const QRectF r  = QRectF(rect()).adjusted(3, 3, -3, -3);
         if (on) {
             p.setPen(Qt::NoPen);
@@ -1276,6 +1549,7 @@ public:
 
     virtual QSize sizeHint() const
     {
+        if (hwLook::modular()) return QSize(qMax(44, hwLook::textWidth(hwLook::font(11, true), text()) + 8), 54);
         return QSize(qMax(64, hwLook::textWidth(hwLook::font(11, true, 0.5), text()) + 30), 36);
     }
 
@@ -1296,6 +1570,14 @@ protected:
         p.setRenderHint(QPainter::Antialiasing, true);
         const bool  on = isChecked();
         const qreal y  = height() / 2.0;
+        if (hwLook::modular()) {
+            modLook::paintSwitch(&p, QPointF(12, y), on, hasFocus());
+            hwLook::paintLed(&p, QPointF(31, y), 3.2, QColor(255, 60, 40), on ? 1 : 0);
+            p.setFont(hwLook::font(11, true));
+            p.setPen(hwLook::ink());
+            p.drawText(QRectF(42, 0, width() - 42, height()), Qt::AlignLeft | Qt::AlignVCenter, text());
+            return;
+        }
         hwLook::paintLed(&p, QPointF(12, y), 4.2, QColor(255, 60, 40), on ? 1 : 0);
 
         // the nut, then the lever, to the left or to the right
@@ -1330,7 +1612,7 @@ protected:
         p.drawPath(bat);
 
         p.setFont(hwLook::font(11, true));
-        p.setPen(hasFocus() ? hwLook::amber() : hwLook::ink());
+        p.setPen(hasFocus() ? hwLook::focus() : hwLook::ink());
         p.drawText(QRectF(68, 0, width() - 68, height()), Qt::AlignLeft | Qt::AlignVCenter, text());
     }
 
@@ -1345,6 +1627,7 @@ public:
 
     virtual QSize sizeHint() const
     {
+        if (hwLook::modular()) return QSize(46 + hwLook::textWidth(hwLook::font(11, true), text()), 34);
         return QSize(72 + hwLook::textWidth(hwLook::font(11, true), text()), 30);
     }
 
@@ -1364,6 +1647,15 @@ protected:
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing, true);
         const qreal  y = height() / 2.0;
+        if (hwLook::modular()) {
+            modLook::ellipse(&p, QPointF(12, y), 7.5, hasFocus() ? hwLook::focus() : QColor(120, 122, 127));
+            modLook::ellipse(&p, QPointF(12, y), 6.4, QColor(26, 26, 29));
+            hwLook::paintLed(&p, QPointF(12, y), 3.6, modLook::light(), isChecked() ? 1 : 0);
+            p.setFont(hwLook::font(11));
+            p.setPen(hwLook::ink());
+            p.drawText(QRectF(26, 0, width() - 26, height()), Qt::AlignLeft | Qt::AlignVCenter, text());
+            return;
+        }
         const QRectF r(2, y - 8, 24, 16);
         hwLook::paintRecess(&p, r, 3.5, QColor(8, 8, 9));
         QLinearGradient g(r.topLeft(), r.bottomLeft());
@@ -1374,7 +1666,7 @@ protected:
         p.drawRoundedRect(r.adjusted(1.5, 1.5, -1.5, -1.5), 2.5, 2.5);
         hwLook::paintLed(&p, r.center(), 2.8, hwLook::amber(), isChecked() ? 1 : 0);
         p.setFont(hwLook::font(11));
-        p.setPen(hasFocus() ? hwLook::amber() : hwLook::ink());
+        p.setPen(hasFocus() ? hwLook::focus() : hwLook::ink());
         p.drawText(QRectF(33, 0, width() - 33, height()), Qt::AlignLeft | Qt::AlignVCenter, text());
     }
 
@@ -2258,9 +2550,35 @@ protected:
     {
         if (hwLook::enabled()) {
             QPainter painter(this);
-            hwLook::paintPanel(&painter, rect());
+            if (hwLook::modular()) {
+                paintRack(&painter);
+            } else {
+                hwLook::paintPanel(&painter, rect());
+            }
         } else {
             QWidget::paintEvent(e);
+        }
+    }
+    
+    // The rack behind the modules: two rails for each row
+    void paintRack(QPainter* p)
+    {
+        p->fillRect(rect(), QColor(31, 31, 34));
+        QList<int> rails;
+        foreach (QWidget* w, findChildren<QWidget*>()) {
+            hwGroup* g = dynamic_cast<hwGroup*>(w);
+            if (!g || !g->isModule()) continue;
+            const int top = g->mapTo(this, QPoint(0, 0)).y();
+            if (!rails.contains(top)) rails << top;
+            const int bottom = top + g->height() - modLook::kRail;
+            if (!rails.contains(bottom)) rails << bottom;
+        }
+        foreach (int y, rails) modLook::paintRail(p, y, width());
+        // tabs without a group around them: one module
+        if (rails.isEmpty()) {
+            modLook::paintRail(p, 10, width());
+            modLook::paintRail(p, height() - 10 - modLook::kRail, width());
+            modLook::paintPanel(p, rect().adjusted(modLook::kHP, 10, -modLook::kHP, -10));
         }
     }
     
@@ -2278,7 +2596,7 @@ protected:
             layout->QTSetMargins(0);
             layout->setSpacing(10);
             const bool unit = fGroupStack.empty();
-            if (label.size() > 0 && !isTabContext()) {
+            if ((label.size() > 0 && !isTabContext()) || (unit && hwLook::modular())) {
                 box = new hwGroup(label.c_str(), unit);
             } else {
                 box = new QWidget();
@@ -2447,6 +2765,7 @@ public:
         fGeneralLayout = new QVBoxLayout;
         // room for the screws of the front panel
         if (hwLook::enabled()) fGeneralLayout->setContentsMargins(26, 14, 26, 22);
+        if (hwLook::modular()) fGeneralLayout->setContentsMargins(modLook::kHP, 10, modLook::kHP, 12);
         setLayout(fGeneralLayout);
         QWidget::show();
         
@@ -2459,6 +2778,7 @@ public:
         fGeneralLayout = new QVBoxLayout;
         // room for the screws of the front panel
         if (hwLook::enabled()) fGeneralLayout->setContentsMargins(26, 14, 26, 22);
+        if (hwLook::modular()) fGeneralLayout->setContentsMargins(modLook::kHP, 10, modLook::kHP, 12);
         setLayout(fGeneralLayout);
         QWidget::show();
         
@@ -2482,7 +2802,7 @@ public:
     {
         QString styleSheet("");
         // the one of the resources of the application
-        const char* names[] = {"Hardware", "Grey", "Blue", "Salmon", "Default"};
+        const char* names[] = {"Hardware", "Modular", "Grey", "Blue", "Salmon", "Default"};
         
         for (int i = 0; i < 5; i++) {
             QFile file(QString(":/%1.qss").arg(names[i]));
@@ -2685,6 +3005,13 @@ public:
             }
             if (switches.size() == 1 && group->layout()) group->layout()->setAlignment(switches[0], Qt::AlignHCenter);
         }
+        if (fGroupStack.empty() && hwLook::modular()) {
+            if (hwGroup* g = dynamic_cast<hwGroup*>(group)) {
+                g->setRack();
+            } else {
+                fGeneralLayout->setContentsMargins(30, 34, 30, 36);
+            }
+        }
         if (fGroupStack.empty()) {
             group->show();
             group->adjustSize();
@@ -2821,6 +3148,7 @@ public:
     {
         QValueDisplay* w = new QValueDisplay();
         setNumDisplayStyle(w);
+        if (hwLook::modular()) w->setObjectName("display");
         w->setRange(min, max);
         new uiValueDisplay(this, zone, w, min);
         insert(0, w);
@@ -2972,7 +3300,15 @@ public:
         if (hwLook::enabled()) {
             // readouts of the same width in most cases, to align the faders of a group
             QLayout* row = fGroupStack.top()->layout();
-            row->itemAt(row->count() - 1)->widget()->setMinimumWidth(82);
+            row->itemAt(row->count() - 1)->widget()->setMinimumWidth(hwLook::modular() ? 62 : 82);
+            if (hwLook::modular()) {
+                // the label above the left end of the slider, not above the printed value
+                QLabel* title = dynamic_cast<QLabel*>(fGroupStack.top()->parentWidget()->layout()->itemAt(0)->widget());
+                if (title) {
+                    title->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+                    title->setIndent(5);
+                }
+            }
             fixControlHeight();
         }
         closeBox();

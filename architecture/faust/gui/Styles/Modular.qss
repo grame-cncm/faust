@@ -1,0 +1,247 @@
+/* The modules of a synthesizer rack : the widgets are painted by QTUI.h (modLook and the
+   hw... classes), which selects this look when this style sheet is in the resources of the
+   application. */
+
+QMainWindow, QDialog, QScrollArea {
+background-color: #1f1f22;
+color: #cdced2;
+}
+
+QScrollArea > QWidget, QScrollArea > QWidget > QWidget {
+background: transparent;
+}
+
+QLabel {
+color: #222328;
+background: transparent;
+}
+
+QToolTip {
+background-color: #121214;
+color: #ffffff;
+border: 1px solid #55565b;
+padding: 3px;
+}
+
+/* the displays */
+
+QDoubleSpinBox, QComboBox {
+background-color: #121214;
+border: 1px solid #3a3a3e;
+border-radius: 4px;
+color: #ffcd28;
+font-size: 11px;
+font-weight: bold;
+selection-background-color: #ffcd28;
+selection-color: #121214;
+}
+
+QDoubleSpinBox {
+padding: 2px 20px 2px 6px;
+min-height: 19px;
+}
+
+QDoubleSpinBox#display {
+padding: 2px 6px;
+min-height: 19px;
+}
+
+/* the value of a knob or of a slider: printed, a display while it is edited */
+
+QDoubleSpinBox#readout {
+background-color: transparent;
+border: 1px solid transparent;
+color: #4c4e56;
+font-weight: normal;
+padding: 0px 3px;
+min-height: 15px;
+}
+
+QDoubleSpinBox#readout:hover {
+border: 1px solid #a5a6aa;
+}
+
+QDoubleSpinBox#readout:focus {
+background-color: #121214;
+border: 1px solid #121214;
+color: #ffcd28;
+}
+
+QDoubleSpinBox::up-button, QDoubleSpinBox::down-button {
+subcontrol-origin: border;
+width: 20px;
+border: none;
+background: transparent;
+}
+
+QDoubleSpinBox::up-button {
+subcontrol-position: top right;
+}
+
+QDoubleSpinBox::down-button {
+subcontrol-position: bottom right;
+}
+
+QDoubleSpinBox::up-arrow, QDoubleSpinBox::down-arrow, QComboBox::down-arrow {
+image: none;
+width: 0px;
+height: 0px;
+}
+
+QDoubleSpinBox#readout::up-button, QDoubleSpinBox#readout::down-button,
+QDoubleSpinBox#display::up-button, QDoubleSpinBox#display::down-button {
+width: 0px;
+}
+
+QComboBox {
+padding: 2px 24px 2px 8px;
+min-height: 21px;
+}
+
+QComboBox::drop-down {
+border: none;
+background: transparent;
+width: 22px;
+}
+
+QComboBox QAbstractItemView {
+background-color: #121214;
+border: 1px solid #55565b;
+color: #e6e6e8;
+selection-background-color: #ffcd28;
+selection-color: #121214;
+}
+
+/* the size of the slot and of the cap of the sliders, for the mouse as for the picture.
+   Qt ignores a size without a background. */
+
+QSlider {
+background: transparent;
+}
+
+QSlider::groove:vertical {
+background: transparent;
+width: 6px;
+margin: 4px 0px;
+}
+
+QSlider::handle:vertical {
+background: transparent;
+height: 16px;
+margin: 0px -9px;
+}
+
+QSlider::groove:horizontal {
+background: transparent;
+height: 6px;
+margin: 0px 4px;
+}
+
+QSlider::handle:horizontal {
+background: transparent;
+width: 16px;
+margin: -9px 0px;
+}
+
+/* the selectors */
+
+QGroupBox {
+border: none;
+margin-top: 18px;
+font-size: 11px;
+font-weight: bold;
+}
+
+QGroupBox::title {
+subcontrol-origin: margin;
+subcontrol-position: top center;
+color: #222328;
+}
+
+/* the tabs */
+
+QTabWidget::pane {
+border: none;
+border-radius: 6px;
+background: rgba(34, 35, 40, 20);
+top: -1px;
+}
+
+QTabWidget > QWidget {
+background: transparent;
+}
+
+QTabWidget::tab-bar {
+left: 8px;
+}
+
+QTabBar::tab {
+background: #c9cacb;
+border-top-left-radius: 5px;
+border-top-right-radius: 5px;
+color: #4c4e56;
+font-size: 11px;
+font-weight: bold;
+min-width: 50px;
+padding: 5px 9px;
+margin: 0px 3px 0px 0px;
+}
+
+QTabBar::tab:hover {
+background: #b9babc;
+}
+
+QTabBar::tab:selected {
+background: #2a2a2e;
+color: #ffffff;
+}
+
+/* the scroll bars of a rack larger than the screen */
+
+QScrollBar:vertical {
+background: #1f1f22;
+width: 12px;
+margin: 0px;
+}
+
+QScrollBar:horizontal {
+background: #1f1f22;
+height: 12px;
+margin: 0px;
+}
+
+QScrollBar::handle {
+background: #67686d;
+border-radius: 4px;
+margin: 2px;
+}
+
+QScrollBar::handle:vertical {
+min-height: 30px;
+}
+
+QScrollBar::handle:horizontal {
+min-width: 30px;
+}
+
+QScrollBar::add-line, QScrollBar::sub-line {
+width: 0px;
+height: 0px;
+}
+
+QScrollBar::add-page, QScrollBar::sub-page, QAbstractScrollArea::corner {
+background: #1f1f22;
+}
+
+/* the window of the QR code and the status bar */
+
+QTextBrowser, QTextEdit, QPlainTextEdit {
+background-color: #121214;
+border: 1px solid #55565b;
+color: #e6e6e8;
+}
+
+QStatusBar {
+background: transparent;
+border: none;
+}
