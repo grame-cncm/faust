@@ -2462,7 +2462,8 @@ struct hwAlign
     // A group without any control, as when they are all driven by the notes of a voice
     static bool isEmpty(QWidget* w)
     {
-        if (!dynamic_cast<hwGroup*>(w)) return false;
+        const bool group = dynamic_cast<hwRow*>(w->layout()) || dynamic_cast<hwColumn*>(w->layout());
+        if (!group || dynamic_cast<hwCell*>(w)) return false;
         foreach (QWidget* c, items(w)) {
             if (!isEmpty(c)) return false;
         }
@@ -2552,7 +2553,8 @@ struct hwAlign
     static bool isColumnOfOne(QWidget* w)
     {
         hwGroup* g = dynamic_cast<hwGroup*>(w);
-        return g && !g->isModule() && items(w).size() == 1 && dynamic_cast<hwCell*>(items(w)[0]);
+        if ((g && g->isModule()) || !dynamic_cast<hwColumn*>(w->layout())) return false;
+        return items(w).size() == 1 && dynamic_cast<hwCell*>(items(w)[0]);
     }
 
     static void alignRow(QWidget* w)
