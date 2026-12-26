@@ -53,8 +53,14 @@ background-color: transparent;
 border: 1px solid transparent;
 color: #4c4e56;
 font-weight: normal;
-padding: 0px 3px;
+padding: 0px 2px 0px 4px;
 min-height: 15px;
+}
+
+/* above the right end of a horizontal slider */
+
+QDoubleSpinBox#readout[line="true"] {
+padding: 0px 0px 0px 3px;
 }
 
 QDoubleSpinBox#readout:hover {
@@ -147,7 +153,7 @@ margin: -9px 0px;
 
 QGroupBox {
 border: none;
-margin-top: 18px;
+margin-top: 0px;
 font-size: 11px;
 font-weight: bold;
 }
