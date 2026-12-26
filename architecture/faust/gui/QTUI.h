@@ -1579,6 +1579,10 @@ struct hwCell
     // the space above the name, for the titles of the groups around, and below the control
     virtual void setSpace(int above, int below) = 0;
 
+    // The width of the box of a control is even: once centered in the box, then with it in a
+    // column, all the controls have the same axis, without any rounding between them
+    static int evenWidth(int w) { return w + (w & 1); }
+
     // The name of any control, on the base line of the values
     static void paintTitle(QPainter* p, int y, int width, const QString& text, Qt::Alignment a = Qt::AlignHCenter)
     {
@@ -1682,7 +1686,7 @@ public:
 
     virtual QSize sizeHint() const
     {
-        if (hwLook::modular()) return QSize(qMax(36, hwLook::textWidth(hwLook::font(11, true), text())) + 2 * kPad, top() + fRow.fUp + fRow.fDown + fBottom);
+        if (hwLook::modular()) return QSize(evenWidth(qMax(36, hwLook::textWidth(hwLook::font(11, true), text())) + 2 * kPad), top() + fRow.fUp + fRow.fDown + fBottom);
         return QSize(qMax(64, hwLook::textWidth(hwLook::font(11, true, 0.5), text()) + 30), 36);
     }
 
@@ -1780,7 +1784,7 @@ public:
 
     virtual QSize sizeHint() const
     {
-        if (fNameAbove) return QSize(qMax(32, hwLook::textWidth(hwLook::font(11, true), text())) + 2 * kPad, top() + fRow.fUp + fRow.fDown + fBottom);
+        if (fNameAbove) return QSize(evenWidth(qMax(32, hwLook::textWidth(hwLook::font(11, true), text())) + 2 * kPad), top() + fRow.fUp + fRow.fDown + fBottom);
         if (hwLook::modular()) return QSize(2 * kPad + 34 + hwLook::textWidth(hwLook::font(11, true), text()), 34);
         return QSize(72 + hwLook::textWidth(hwLook::font(11, true), text()), 30);
     }
@@ -1997,6 +2001,7 @@ protected:
         QPainter     p(this);
         const int    total  = fVertical ? height() : width();
         const double length = total - 2 * kEnd;
+        if (fVertical && hwLook::modular()) p.translate((width() - kBar) / 2, 0);
         hwLook::paintRecess(&p, fVertical ? QRectF(0, 0, kBar, total) : QRectF(0, 0, total, kBar), 3, QColor(9, 9, 10));
 
         // the LEDs: one is lit when the value reaches its middle
@@ -2070,7 +2075,10 @@ public:
     virtual QSize sizeHint() const
     {
         if (!fVertical) return QSize(220, kBar + 18);
-        return QSize(kBar + kMark + fSigns + fNumbers + 1, 170);
+        const int scale = kMark + fSigns + fNumbers + 1;
+        // in the modular look the bar is on the vertical axis of the control, as the slot of a
+        // slider: the same space on both sides of it
+        return QSize(kBar + (hwLook::modular() ? 2 : 1) * scale, 170);
     }
 };
 
@@ -2198,6 +2206,12 @@ public:
     }
 
     QWidget* content() const { return fContent; }
+
+    virtual QSize sizeHint() const
+    {
+        const QSize s = QWidget::sizeHint();
+        return QSize(evenWidth(s.width()), s.height());
+    }
 
     // The name above the left end of a horizontal control
     void setTitleLeft()
