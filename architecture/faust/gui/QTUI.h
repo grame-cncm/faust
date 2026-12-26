@@ -3632,6 +3632,11 @@ protected:
             // some styles, as the one of macOS, shift the native controls in their layout
             w->setAttribute(Qt::WA_LayoutUsesWidgetRect);
             w->ensurePolished();
+            // a menu keeps the size read before the style sheet, as when it is the first page of tabs
+            if (qobject_cast<QComboBox*>(w)) {
+                QEvent change(QEvent::StyleChange);
+                QApplication::sendEvent(w, &change);
+            }
             // the layouts forget the sizes read before
             w->updateGeometry();
             if (w->layout()) w->layout()->invalidate();
