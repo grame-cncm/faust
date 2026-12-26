@@ -1012,6 +1012,14 @@ struct modLook
         ellipse(p, d, r * 1.14, g);
     }
 
+    // The marks printed around the knobs and along the sliders
+    static QPen scalePen(bool major, bool active)
+    {
+        QColor c = active ? hwLook::focus() : hwLook::ink();
+        c.setAlpha(major ? 200 : 115);
+        return QPen(c, major ? 1.3 : 1, Qt::SolidLine, Qt::FlatCap);
+    }
+
     // A rail and its threaded holes, one per width unit
     static void paintRail(QPainter* p, int y, int width)
     {
@@ -1060,13 +1068,20 @@ struct modLook
     static void paintKnob(QPainter* p, qreal R, double v, bool active)
     {
         const qreal angle = -150 + 300 * v;
-        // the printed travel
-        const qreal a = R * 0.93;
-        p->setPen(QPen(active ? hwLook::focus() : hwLook::faint(), 1.3, Qt::SolidLine, Qt::FlatCap));
-        p->setBrush(Qt::NoBrush);
-        p->drawArc(QRectF(-a, -a, 2 * a, 2 * a), -60 * 16, 300 * 16);
-        const qreal r = R * 0.78;
+        const qreal r = R * 0.76;
         shadow(p, QPointF(0, 0), r);
+        // the printed scale: ten divisions, halved around a large knob
+        const int n = (R > 40) ? 20 : 10;
+        for (int i = 0; i <= n; i++) {
+            const bool  major = (i % (n / 2) == 0);
+            const bool  half  = (n == 20) && (i % 2 == 1);
+            const qreal len   = (major ? 4.2 : (half ? 2 : 3)) * std::sqrt(R / 30);
+            p->save();
+            p->rotate(-150 + 300.0 * i / n);
+            p->setPen(scalePen(major, active));
+            p->drawLine(QPointF(0, -r - 2.2), QPointF(0, -r - 2.2 - len));
+            p->restore();
+        }
         ellipse(p, QPointF(0, 0), r, QColor(16, 16, 18));
         QLinearGradient side(0, -r, 0, r);
         side.setColorAt(0, QColor(88, 89, 94));
@@ -1091,9 +1106,9 @@ struct modLook
         for (int i = 0; i <= 10; i++) {
             const bool  major = (i % 5 == 0);
             const qreal y = a + (b - a) * i / 10;
-            p->setPen(QPen(major ? hwLook::ink() : hwLook::faint(), 1.2));
-            p->drawLine(QPointF(c - (major ? 18 : 15), y), QPointF(c - 11, y));
-            p->drawLine(QPointF(c + 11, y), QPointF(c + (major ? 18 : 15), y));
+            p->setPen(scalePen(major, false));
+            p->drawLine(QPointF(c - (major ? 16 : 14), y), QPointF(c - 11, y));
+            p->drawLine(QPointF(c + 11, y), QPointF(c + (major ? 16 : 14), y));
         }
         p->setPen(Qt::NoPen);
         p->setBrush(QColor(255, 255, 255, 190));
@@ -1205,7 +1220,7 @@ protected:
             p->setBrush(QColor(34, 35, 40, 20));
             p->drawRoundedRect(QRectF(rect()), 6, 6);
             p->setPen(hwLook::ink());
-            p->drawText(QRect(0, 4, width(), 17), Qt::AlignCenter, fTitle);
+            p->drawText(QRect(0, 5, width(), 17), Qt::AlignCenter, fTitle);
         }
     }
 
@@ -1256,7 +1271,7 @@ public:
         if (unit) {
             setContentsMargins(4, 32, 4, 2);
         } else {
-            setContentsMargins(9, title.isEmpty() ? 9 : 22, 9, 9);
+            setContentsMargins(9, title.isEmpty() ? 9 : (hwLook::modular() ? 27 : 22), 9, 9);
         }
     }
 
@@ -1504,10 +1519,10 @@ protected:
         p.setRenderHint(QPainter::Antialiasing, true);
         const bool   on = isDown() || isChecked();
         if (hwLook::modular()) {
-            modLook::paintButton(&p, QPointF(width() / 2.0, 19), 14, on, hasFocus(), modLook::light());
+            modLook::paintButton(&p, QPointF(width() / 2.0, height() - 19), 14, on, hasFocus(), modLook::light());
             p.setFont(hwLook::font(11, true));
             p.setPen(hwLook::ink());
-            p.drawText(QRect(0, height() - 16, width(), 16), Qt::AlignCenter, text());
+            p.drawText(QRect(0, 0, width(), 16), Qt::AlignCenter, text());
             return;
         }
         const QRectF r  = QRectF(rect()).adjusted(3, 3, -3, -3);
