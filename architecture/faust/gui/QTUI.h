@@ -1346,26 +1346,11 @@ public:
         if (level > 1) setContentsMargins(0, fTitle.isEmpty() ? 0 : 24, 0, 6);
     }
 
-    // The first group, once it is complete: a rack when it contains groups only, else a module
     void setRack()
     {
-        QList<hwGroup*> groups;
-        for (int i = 0; layout() && i < layout()->count(); i++) {
-            hwGroup* g = dynamic_cast<hwGroup*>(layout()->itemAt(i)->widget());
-            if (!g) {
-                setModule();
-                return;
-            }
-            groups << g;
-        }
-        if (groups.isEmpty()) {
-            setModule();
-            return;
-        }
         fRack = true;
         setContentsMargins(0, fTitle.isEmpty() ? 0 : 30, 0, 0);
         layout()->setSpacing(1);
-        foreach (hwGroup* g, groups) g->setModule();
     }
 
     // the width that the title asks for
@@ -2431,7 +2416,8 @@ public:
  * - a column starts from the top, and only the vertical sliders and meters use the height
  *   that remains;
  * - the rows of a column that have the same number of controls form a grid, whatever the
- *   groups of these controls.
+ *   groups of these controls;
+ * - a column that has one element is a row.
  */
 struct hwAlign
 {
@@ -2468,6 +2454,53 @@ struct hwAlign
             if (!isEmpty(c)) return false;
         }
         return true;
+    }
+
+    // A first group: a rack when it only contains groups with a name, that are its modules, else
+    // a module
+    static void setRack(hwGroup* root)
+    {
+        QList<hwGroup*> modules;
+        foreach (QWidget* c, items(root)) {
+            if (isEmpty(c)) continue;
+            hwGroup* g = dynamic_cast<hwGroup*>(c);
+            if (!g) {
+                root->setModule();
+                return;
+            }
+            modules << g;
+        }
+        if (modules.isEmpty()) {
+            root->setModule();
+            return;
+        }
+        root->setRack();
+        foreach (hwGroup* g, modules) g->setModule();
+    }
+
+    // Hide the empty groups, and make a row of each column that has one element: it is then laid
+    // out with the elements around it, by the rules of the rows
+    static void simplify(QWidget* w)
+    {
+        QList<QWidget*> visible;
+        foreach (QWidget* c, items(w)) {
+            simplify(c);
+            if (isEmpty(c)) {
+                if (!dynamic_cast<QTabWidget*>(w)) c->hide();
+            } else {
+                visible << c;
+            }
+        }
+        hwColumn* column = dynamic_cast<hwColumn*>(w->layout());
+        if (!column || dynamic_cast<hwCell*>(w) || visible.size() != 1 || dynamic_cast<QTabWidget*>(visible[0])) return;
+        const QList<QWidget*> all = items(w);
+        while (QLayoutItem* item = column->takeAt(0)) delete item;
+        delete column;
+        hwRow* row = new hwRow();
+        row->QTSetMargins(0);
+        row->setSpacing(0);
+        w->setLayout(row);
+        foreach (QWidget* c, all) row->addWidget(c);
     }
 
     // The groups inside the group w, of the level given. The page of a tab is a tinted area
@@ -2519,9 +2552,13 @@ struct hwAlign
         }
         const bool row = dynamic_cast<hwRow*>(w->layout());
         foreach (QWidget* c, items(w)) arrange(c, row && isRow(c));
-        if (dynamic_cast<QTabWidget*>(w)) return;
-        foreach (QWidget* c, items(w)) {
-            if (isEmpty(c)) c->hide();
+        if (dynamic_cast<QTabWidget*>(w)) {
+            // a control that is a page by itself has the margins of the other pages
+            foreach (QWidget* c, items(w)) {
+                if (hwSwitch* s = dynamic_cast<hwSwitch*>(c)) s->setNameAbove();
+                if (hwCell* cell = dynamic_cast<hwCell*>(c)) cell->setSpace(10, 10);
+            }
+            return;
         }
         if (hwColumn* column = dynamic_cast<hwColumn*>(w->layout())) {
             arrangeColumn(w, column);
@@ -2550,21 +2587,12 @@ struct hwAlign
         }
     }
 
-    static bool isColumnOfOne(QWidget* w)
-    {
-        hwGroup* g = dynamic_cast<hwGroup*>(w);
-        if ((g && g->isModule()) || !dynamic_cast<hwColumn*>(w->layout())) return false;
-        return items(w).size() == 1 && dynamic_cast<hwCell*>(items(w)[0]);
-    }
-
     static void alignRow(QWidget* w)
     {
         QList<hwCell*> cells;
         bool titled = false;
         int  height = 0;
         foreach (QWidget* c, controls(w)) {
-            // a control alone in a column is one of the row too
-            if (isColumnOfOne(c)) c = items(c)[0];
             hwCell* cell = dynamic_cast<hwCell*>(c);
             if (!cell) continue;
             cells << cell;
@@ -2588,12 +2616,9 @@ struct hwAlign
     static int spaceAround(QWidget* w, bool above)
     {
         if (dynamic_cast<hwCell*>(w)) return 0;
-        hwGroup* g = dynamic_cast<hwGroup*>(w);
-        const QList<QWidget*> all = items(w);
-        if ((g && g->isModule()) || dynamic_cast<QTabWidget*>(w) || isEmpty(w)) return -1;
-        if (!isRow(w) && all.size() != 1) return -1;
+        if (!isRow(w) || isEmpty(w)) return -1;
         int res = -1;
-        foreach (QWidget* c, all) res = qMax(res, spaceAround(c, above));
+        foreach (QWidget* c, items(w)) res = qMax(res, spaceAround(c, above));
         const QMargins m = w->contentsMargins();
         return (res < 0) ? res : res + (above ? m.top() : m.bottom());
     }
@@ -2895,6 +2920,7 @@ public:
                 l = new QHBoxLayout(this);
             }
             l->setSpacing((vertical && hwLook::modular()) ? 1 : 5);
+            if (hwLook::modular()) l->QTSetMargins(0);
             if (hwLook::enabled()) setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Maximum);
             
             QRadioButton*   defaultbutton = NULL;
@@ -3595,6 +3621,9 @@ protected:
         for (int i = 0; i < fGeneralLayout->count(); i++) {
             QWidget* w = fGeneralLayout->itemAt(i)->widget();
             if (!w) continue;
+            hwGroup* g = dynamic_cast<hwGroup*>(w);
+            if (g && !g->isModule()) hwAlign::setRack(g);
+            hwAlign::simplify(w);
             hwAlign::setLevels(w, 1);
             hwAlign::arrange(w);
             groups << w;
@@ -3806,6 +3835,7 @@ public:
             fTimer->start(100);
         }
         
+        if (hwLook::modular() && !fMainWindow) alignControls();
         if (fMainWindow) {
             // the size of the window depends on the style sheet
             if (hwLook::enabled()) qApp->setStyleSheet(styleSheet());
@@ -3862,9 +3892,6 @@ public:
             }
             if (switches.size() == 1 && group->layout()) group->layout()->setAlignment(switches[0], Qt::AlignHCenter);
         }
-        if (fGroupStack.empty() && hwLook::modular()) {
-            if (hwGroup* g = dynamic_cast<hwGroup*>(group)) g->setRack();
-        }
         if (fGroupStack.empty()) {
             group->show();
             group->adjustSize();
@@ -3880,7 +3907,7 @@ public:
     virtual void addButton(const char* label, FAUSTFLOAT* zone)
     {
         if (MetaDataUI::isHidden(zone)) return;
-        QAbstractButton* w = hwLook::enabled() ? new hwButton(label) : new QPushButton(label);
+        QAbstractButton* w = hwLook::enabled() ? new hwButton(shownName(label)) : new QPushButton(label);
 //        w->setAttribute(Qt::WA_MacNoClickThrough); // obsolete at least since Qt 5.11
         uiButton* c = new uiButton(this, zone, w);
         
@@ -3898,7 +3925,7 @@ public:
     virtual void addCheckButton(const char* label, FAUSTFLOAT* zone)
     {
         if (MetaDataUI::isHidden(zone)) return;
-        QCheckBox* w = hwLook::enabled() ? new hwSwitch(label) : new QCheckBox(label);
+        QCheckBox* w = hwLook::enabled() ? new hwSwitch(shownName(label)) : new QCheckBox(label);
         uiCheckButton* c = new uiCheckButton(this, zone, w);
         
         insert(label, w);
@@ -3939,6 +3966,14 @@ public:
         }
         checkForTooltip(zone, w);
         clearMetadata();
+    }
+    
+    // the name painted by a button or a switch: none for the "0x00" that the compiler gives to an
+    // empty label, nor for the page of a tab, whose name is on the tab
+    QString shownName(const char* label)
+    {
+        const bool onTab = hwLook::modular() && isTabContext();
+        return (onTab || startWith(label, "0x")) ? QString() : QString(label);
     }
     
     // the unit after a number. The hardware look centers a number without unit
