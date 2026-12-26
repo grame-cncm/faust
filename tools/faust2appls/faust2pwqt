@@ -32,6 +32,7 @@ echoHelp()
     echo "Compiles Faust programs to Pipewire and QT"
     option
     options -httpd -osc -midi -soundfile -qrcode
+    option "-style <style>" "the look of the interface: Hardware (default), Grey, Blue, Salmon or Default"
     option "-nvoices <num>"
     option "-effect <effect.dsp>"
     option "-effect auto"
@@ -53,6 +54,7 @@ fi
 OSCINC=""
 QTDEFS=""
 OSCLIB=""
+STYLE="Hardware"
 POLY="POLY"
 DEPLOY=""
 NVOICES=-1
@@ -108,6 +110,13 @@ do
     elif [ $p = "-resample" ]; then
         SAMPLERATEDEFS="DEFINES += SAMPLERATE"
         SAMPLERATELIBS=`pkg-config --cflags --static --libs samplerate`
+    elif [ $p = "-style" ]; then
+        shift
+        STYLE=$1
+        if ! [ -f "$FAUSTINC/faust/gui/Styles/$STYLE.qrc" ]; then
+            echo "Error: unknown style '$STYLE', it must be Hardware, Grey, Blue, Salmon or Default" >&2
+            exit 1
+        fi
     elif [ $p = "-osc" ]; then
         OSCDEFS="DEFINES += OSCCTRL"
         OSCLIBS="-lOSCFaust"
@@ -212,7 +221,7 @@ EndOfCode
     # compile c++ to binary
     (
         cd "$TMP"
-        $QMAKE -project "QT += widgets printsupport network" "CONFIG+=warn_off" "$CLANGOPT" "INCLUDEPATH+=$FAUSTINC" "INCLUDEPATH+=$SOUNDFILEINC" "QMAKE_CXXFLAGS=$CXXFLAGS -Wno-unused-parameter $FAUSTTOOLSFLAGS" "QMAKE_LFLAGS=$LFLAGS" "LIBS+=$ARCHLIB $SOUNDFILELIBS $SAMPLERATELIBS $OSCLIBS $HTTPLIBS $HTTPLIBS1" "HEADERS+=$FAUSTINC/faust/gui/QTUI.h" "RESOURCES+= $FAUSTINC/faust/gui/Styles/Grey.qrc" "$OSCDEFS" "$HTTPDEFS" "$QRDEFS" "$POLYDEFS" "$MIDIDEFS" "$SOUNDFILEDEFS" "$SAMPLERATEDEFS" "$PRESETDEFS"
+        $QMAKE -project "QT += widgets printsupport network" "CONFIG+=warn_off" "$CLANGOPT" "INCLUDEPATH+=$FAUSTINC" "INCLUDEPATH+=$SOUNDFILEINC" "QMAKE_CXXFLAGS=$CXXFLAGS -Wno-unused-parameter $FAUSTTOOLSFLAGS" "QMAKE_LFLAGS=$LFLAGS" "LIBS+=$ARCHLIB $SOUNDFILELIBS $SAMPLERATELIBS $OSCLIBS $HTTPLIBS $HTTPLIBS1" "HEADERS+=$FAUSTINC/faust/gui/QTUI.h" "RESOURCES+= $FAUSTINC/faust/gui/Styles/$STYLE.qrc" "$OSCDEFS" "$HTTPDEFS" "$QRDEFS" "$POLYDEFS" "$MIDIDEFS" "$SOUNDFILEDEFS" "$SAMPLERATEDEFS" "$PRESETDEFS"
         $QMAKE $SPEC QMAKE_CFLAGS_ISYSTEM=-I
         make
     ) > /dev/null || exit

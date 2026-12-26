@@ -784,6 +784,821 @@ public:
 
 //===============================END DISPLAYS====================================
 
+//==========================BEGIN HARDWARE LOOK==================================
+//
+// The look of a rack unit: a brushed metal front panel with printed labels, spun
+// aluminium knobs, faders, toggle switches, lit push buttons, amber readouts and
+// LED meters. These widgets only paint: the values, the mouse and the keyboard are
+// those of the Qt classes they derive from.
+//
+// The resource linked in the application chooses the look: Styles/Hardware.qrc for
+// this one, another one (Styles/Grey.qrc...) for the widgets drawn by its style sheet.
+//
+
+struct hwLook
+{
+    static bool enabled()
+    {
+        static const bool res = QFile::exists(":/Hardware.qss");
+        return res;
+    }
+
+    static QColor ink()   { return QColor(226, 223, 212); }     // the printed labels
+    static QColor faint() { return QColor(226, 223, 212, 120); }
+    static QColor amber() { return QColor(255, 176, 40); }
+
+    static QFont font(int pixels, bool bold = false, qreal spacing = 0)
+    {
+        QFont f = QApplication::font();
+        f.setPixelSize(pixels);
+        f.setBold(bold);
+        if (spacing != 0) f.setLetterSpacing(QFont::AbsoluteSpacing, spacing);
+        return f;
+    }
+
+    static int textWidth(const QFont& f, const QString& text)
+    {
+#if QT_VERSION >= 0x050B00
+        return QFontMetrics(f).horizontalAdvance(text);
+#else
+        return QFontMetrics(f).width(text);
+#endif
+    }
+
+    // A tile of horizontally brushed metal: a noise averaged along each row, that wraps around
+    static const QImage& brushedMetal()
+    {
+        static const QImage tile = makeBrushedMetal(512, 256, 48);
+        return tile;
+    }
+
+    static QImage makeBrushedMetal(int w, int h, int blur)
+    {
+        QImage img(w, h, QImage::Format_RGB32);
+        std::vector<double> noise(w);
+        unsigned int seed = 12345;
+        for (int y = 0; y < h; y++) {
+            double sum = 0;
+            for (int x = 0; x < w; x++) {
+                seed = seed * 1103515245u + 12345u;
+                noise[x] = double((seed >> 16) & 0x7fff) / 32767.0 - 0.5;
+            }
+            for (int x = 0; x < blur; x++) sum += noise[x];
+            const double row = noise[0] * 3;
+            for (int x = 0; x < w; x++) {
+                const int v = int(50.5 + row + 34 * sum / blur);
+                img.setPixel(x, y, qRgb(v, v + 1, v + 4));
+                sum += noise[(x + blur) % w] - noise[x];
+            }
+        }
+        return img;
+    }
+
+    // The front panel: the metal, the light that falls from above, the bevel and the screws
+    static void paintPanel(QPainter* p, const QRect& r)
+    {
+        p->fillRect(r, QBrush(brushedMetal()));
+        QLinearGradient light(r.topLeft(), r.bottomLeft());
+        light.setColorAt(0.0, QColor(255, 255, 255, 34));
+        light.setColorAt(0.35, QColor(255, 255, 255, 6));
+        light.setColorAt(1.0, QColor(0, 0, 0, 80));
+        p->fillRect(r, light);
+        p->setPen(QColor(255, 255, 255, 70));
+        p->drawLine(r.left(), r.top(), r.right(), r.top());
+        p->setPen(QColor(255, 255, 255, 30));
+        p->drawLine(r.left(), r.top(), r.left(), r.bottom());
+        p->setPen(QColor(0, 0, 0, 160));
+        p->drawLine(r.left(), r.bottom(), r.right(), r.bottom());
+        p->drawLine(r.right(), r.top(), r.right(), r.bottom());
+        const int d = 13;
+        paintScrew(p, QPointF(r.left() + d, r.top() + d), 25);
+        paintScrew(p, QPointF(r.right() - d, r.top() + d), 70);
+        paintScrew(p, QPointF(r.left() + d, r.bottom() - d), -15);
+        paintScrew(p, QPointF(r.right() - d, r.bottom() - d), 40);
+    }
+
+    static void paintScrew(QPainter* p, const QPointF& c, qreal angle)
+    {
+        const qreal r = 5.5;
+        p->save();
+        p->setRenderHint(QPainter::Antialiasing, true);
+        p->translate(c);
+        p->setPen(Qt::NoPen);
+        p->setBrush(QColor(0, 0, 0, 150));
+        p->drawEllipse(QPointF(0, 0.8), r + 1.2, r + 1.2);
+        QLinearGradient g(0, -r, 0, r);
+        g.setColorAt(0, QColor(205, 207, 210));
+        g.setColorAt(1, QColor(95, 97, 102));
+        p->setBrush(g);
+        p->drawEllipse(QPointF(0, 0), r, r);
+        p->rotate(angle);
+        p->setPen(QPen(QColor(25, 25, 28), 1.5));
+        p->drawLine(QPointF(-r * 0.62, 0), QPointF(r * 0.62, 0));
+        p->drawLine(QPointF(0, -r * 0.62), QPointF(0, r * 0.62));
+        p->restore();
+    }
+
+    // A window or a slot cut in the panel
+    static void paintRecess(QPainter* p, const QRectF& r, qreal radius, const QColor& bottom)
+    {
+        p->save();
+        p->setRenderHint(QPainter::Antialiasing, true);
+        QLinearGradient edge(r.topLeft(), r.bottomLeft());
+        edge.setColorAt(0, QColor(0, 0, 0, 220));
+        edge.setColorAt(1, QColor(255, 255, 255, 75));
+        p->setPen(Qt::NoPen);
+        p->setBrush(edge);
+        p->drawRoundedRect(r, radius, radius);
+        p->setBrush(bottom);
+        p->drawRoundedRect(r.adjusted(1, 1, -1, -1), radius - 0.5, radius - 0.5);
+        p->restore();
+    }
+
+    // A round LED, from off (0) to fully lit (1)
+    static void paintLed(QPainter* p, const QPointF& c, qreal r, const QColor& color, qreal level)
+    {
+        level = qBound(qreal(0), level, qreal(1));
+        p->save();
+        p->setRenderHint(QPainter::Antialiasing, true);
+        p->setPen(Qt::NoPen);
+        if (level > 0) {
+            QRadialGradient halo(c, r * 2.4);
+            QColor h = color;
+            h.setAlphaF(0.55 * level);
+            halo.setColorAt(0.3, h);
+            h.setAlphaF(0);
+            halo.setColorAt(1, h);
+            p->setBrush(halo);
+            p->drawEllipse(c, r * 2.4, r * 2.4);
+        }
+        p->setBrush(QColor(12, 12, 13));
+        p->drawEllipse(c, r + 1.2, r + 1.2);
+        const QColor off = color.darker(430);
+        const QColor on(int(off.red() + level * (color.red() - off.red())),
+                        int(off.green() + level * (color.green() - off.green())),
+                        int(off.blue() + level * (color.blue() - off.blue())));
+        QRadialGradient lens(c, r, c - QPointF(r * 0.3, r * 0.35));
+        lens.setColorAt(0, on.lighter(level > 0.5 ? 170 : 150));
+        lens.setColorAt(0.6, on);
+        lens.setColorAt(1, on.darker(140));
+        p->setBrush(lens);
+        p->drawEllipse(c, r, r);
+        p->setBrush(QColor(255, 255, 255, 110));
+        p->drawEllipse(c - QPointF(r * 0.3, r * 0.4), r * 0.28, r * 0.2);
+        p->restore();
+    }
+
+    // The color of a level in dB
+    static QColor levelColor(double dB)
+    {
+        if (dB <= -10) return QColor(60, 215, 80);
+        if (dB <= -6)  return QColor(165, 225, 45);
+        if (dB <= -3)  return QColor(245, 215, 40);
+        if (dB <= 0)   return QColor(255, 150, 30);
+        return QColor(255, 50, 40);
+    }
+
+    // The arrow of a menu or of a numerical entry
+    static void paintArrow(QPainter* p, const QPointF& c, qreal s, bool up, const QColor& color)
+    {
+        const qreal d = up ? -s : s;
+        QPolygonF t;
+        t << QPointF(c.x() - s, c.y() - d / 2) << QPointF(c.x() + s, c.y() - d / 2) << QPointF(c.x(), c.y() + d / 2);
+        p->save();
+        p->setRenderHint(QPainter::Antialiasing, true);
+        p->setPen(Qt::NoPen);
+        p->setBrush(color);
+        p->drawPolygon(t);
+        p->restore();
+    }
+};
+
+/**
+ * A group: a printed frame, interrupted by the title. The first group has no frame,
+ * its title is the name of the unit.
+ */
+class hwGroup : public QWidget
+{
+
+protected:
+
+    QString fTitle;
+    bool    fUnit;
+
+    QFont titleFont() const { return fUnit ? hwLook::font(17, true, 2.5) : hwLook::font(11, true, 1); }
+
+    virtual void paintEvent(QPaintEvent*)
+    {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing, true);
+        const QFont f = titleFont();
+        p.setFont(f);
+        const int tw = hwLook::textWidth(f, fTitle);
+        if (fUnit) {
+            // engraved: the lower edge of the letters catches the light
+            const QRect r(0, 0, width(), 26);
+            p.setPen(QColor(0, 0, 0, 200));
+            p.drawText(r.translated(0, -1), Qt::AlignCenter, fTitle);
+            p.setPen(hwLook::ink());
+            p.drawText(r, Qt::AlignCenter, fTitle);
+            return;
+        }
+        const qreal   top = fTitle.isEmpty() ? 1.5 : 8.5;
+        const QRectF  r(1.5, top, width() - 3, height() - top - 1.5);
+        const qreal   x0 = (width() - tw) / 2.0;
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(0, 0, 0, 38));
+        p.drawRoundedRect(r, 6, 6);
+        if (!fTitle.isEmpty()) {
+            QPainterPath all, gap;
+            all.addRect(QRectF(rect()));
+            gap.addRect(QRectF(x0 - 7, 0, tw + 14, 17));
+            p.setClipPath(all.subtracted(gap));
+        }
+        p.setPen(QPen(hwLook::faint(), 1));
+        p.setBrush(Qt::NoBrush);
+        p.drawRoundedRect(r, 6, 6);
+        p.setClipping(false);
+        p.setPen(hwLook::ink());
+        p.drawText(QRectF(x0 - 7, 0, tw + 14, 17), Qt::AlignCenter, fTitle);
+    }
+
+public:
+
+    hwGroup(const QString& title, bool unit, QWidget* parent = 0) : QWidget(parent), fTitle(title), fUnit(unit)
+    {
+        if (unit) {
+            setContentsMargins(4, 32, 4, 2);
+        } else {
+            setContentsMargins(9, title.isEmpty() ? 9 : 22, 9, 9);
+        }
+    }
+
+    // the size of the content, at least the width of the title
+    virtual QSize sizeHint() const { return widen(QWidget::sizeHint()); }
+    virtual QSize minimumSizeHint() const { return widen(QWidget::minimumSizeHint()); }
+
+private:
+
+    QSize widen(const QSize& size) const
+    {
+        return size.expandedTo(QSize(hwLook::textWidth(titleFont(), fTitle) + 40, 0));
+    }
+};
+
+/**
+ * A knob: a knurled black skirt with a white index, under a spun aluminium cap.
+ * It turns by 300 degrees, the angle that QDial gives to the mouse.
+ */
+class hwKnob : public QDial
+{
+
+protected:
+
+    virtual void paintEvent(QPaintEvent*)
+    {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing, true);
+        const qreal   side = qMin(width(), height());
+        const qreal   R = side / 2;
+        const double  v = (maximum() > minimum()) ? double(sliderPosition() - minimum()) / (maximum() - minimum()) : 0;
+        p.translate(width() / 2.0, height() / 2.0);
+
+        // the printed scale
+        const bool active = hasFocus() || isSliderDown();
+        for (int i = 0; i <= 10; i++) {
+            const bool major = (i % 5 == 0);
+            p.save();
+            p.rotate(-150 + 30 * i);
+            p.setPen(QPen(active ? hwLook::amber() : (major ? hwLook::ink() : hwLook::faint()), major ? 1.6 : 1.1));
+            p.drawLine(QPointF(0, -R * 0.98), QPointF(0, -R * (major ? 0.82 : 0.86)));
+            p.restore();
+        }
+
+        // the shadow on the panel
+        const qreal skirt = R * 0.74;
+        const qreal cap   = R * 0.52;
+        QRadialGradient shadow(QPointF(0, R * 0.16), skirt * 1.22);
+        shadow.setColorAt(0.70, QColor(0, 0, 0, 170));
+        shadow.setColorAt(1.00, QColor(0, 0, 0, 0));
+        p.setPen(Qt::NoPen);
+        p.setBrush(shadow);
+        p.drawEllipse(QPointF(0, R * 0.16), skirt * 1.22, skirt * 1.22);
+
+        // the skirt and its knurls
+        QLinearGradient body(0, -skirt, 0, skirt);
+        body.setColorAt(0, QColor(86, 87, 91));
+        body.setColorAt(0.4, QColor(38, 38, 41));
+        body.setColorAt(1, QColor(14, 14, 16));
+        p.setBrush(body);
+        p.drawEllipse(QPointF(0, 0), skirt, skirt);
+        p.save();
+        p.rotate(-150 + 300 * v);
+        p.setPen(QPen(QColor(0, 0, 0, 150), qMax(qreal(0.8), R * 0.035)));
+        const int knurls = 36;
+        for (int i = 0; i < knurls; i++) {
+            if (i > 0) p.drawLine(QPointF(0, -skirt), QPointF(0, -skirt * 0.86));
+            p.rotate(360.0 / knurls);
+        }
+        // the index
+        p.setPen(QPen(QColor(250, 249, 244), qMax(qreal(1.8), R * 0.085), Qt::SolidLine, Qt::FlatCap));
+        p.drawLine(QPointF(0, -skirt * 0.98), QPointF(0, -cap));
+        p.restore();
+
+        // the cap: the reflections of spun metal do not turn with the knob
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(0, 0, 0, 130));
+        p.drawEllipse(QPointF(0, R * 0.03), cap * 1.07, cap * 1.07);
+        QConicalGradient spun(QPointF(0, 0), 20);
+        const int shades[9] = {150, 226, 158, 120, 170, 222, 150, 112, 150};
+        for (int i = 0; i < 9; i++) spun.setColorAt(i / 8.0, QColor(shades[i], shades[i] + 1, shades[i] + 4));
+        p.setBrush(spun);
+        p.drawEllipse(QPointF(0, 0), cap, cap);
+        QLinearGradient rim(0, -cap, 0, cap);
+        rim.setColorAt(0, QColor(255, 255, 255, 200));
+        rim.setColorAt(1, QColor(0, 0, 0, 120));
+        p.setPen(QPen(QBrush(rim), 1));
+        p.setBrush(Qt::NoBrush);
+        p.drawEllipse(QPointF(0, 0), cap - 0.5, cap - 0.5);
+        // the notch of the cap
+        p.rotate(-150 + 300 * v);
+        p.setPen(QPen(QColor(24, 24, 27), qMax(qreal(1.6), R * 0.075), Qt::SolidLine, Qt::RoundCap));
+        p.drawLine(QPointF(0, -cap * 0.88), QPointF(0, -cap * 0.42));
+    }
+
+public:
+
+    hwKnob(int side)
+    {
+        setFixedSize(side, side);
+    }
+};
+
+/**
+ * A fader: a slot in the panel, its printed scale and the cap. The style sheet sets
+ * the size of the slot and of the cap, that the mouse uses too.
+ */
+class hwFader : public QSlider
+{
+
+protected:
+
+    QRectF handleRect(int position) const
+    {
+        QStyleOptionSlider opt;
+        initStyleOption(&opt);
+        opt.sliderPosition = position;
+        return QRectF(style()->subControlRect(QStyle::CC_Slider, &opt, QStyle::SC_SliderHandle, this));
+    }
+
+    virtual void paintEvent(QPaintEvent*)
+    {
+        // the places of the cap: now, and at both ends
+        const bool   vert   = (orientation() == Qt::Vertical);
+        const QRectF handle = handleRect(sliderPosition());
+        const QRectF first  = handleRect(minimum());
+        const QRectF last   = handleRect(maximum());
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing, true);
+        // painted as a vertical fader, turned for a horizontal one
+        qreal W = width(), pos = handle.center().y(), a = last.center().y(), b = first.center().y(), len = handle.height();
+        if (!vert) {
+            // the top of the vertical one is the right of the horizontal one
+            W = height();
+            p.translate(width(), 0);
+            p.rotate(90);
+            pos = width() - handle.center().x();
+            a   = width() - last.center().x();
+            b   = width() - first.center().x();
+            len = handle.width();
+        }
+        const qreal c = W / 2;
+
+        // the scale
+        for (int i = 0; i <= 10; i++) {
+            const bool  major = (i % 5 == 0);
+            const qreal y = a + (b - a) * i / 10;
+            const qreal d = major ? 9 : 6;
+            p.setPen(QPen(major ? hwLook::ink() : hwLook::faint(), major ? 1.4 : 1));
+            p.drawLine(QPointF(c - 7 - d, y), QPointF(c - 7, y));
+            p.drawLine(QPointF(c + 7, y), QPointF(c + 7 + d, y));
+        }
+        hwLook::paintRecess(&p, QRectF(c - 3, a - len / 2, 6, b - a + len), 3, QColor(6, 6, 7));
+
+        // the cap and its shadow
+        const qreal  w = 24;
+        const QRectF r(c - w / 2, pos - len / 2 + 1, w, len - 2);
+        p.setPen(Qt::NoPen);
+        for (int i = 4; i > 0; i--) {
+            p.setBrush(QColor(0, 0, 0, 38));
+            p.drawRoundedRect(r.adjusted(-i * 0.7, 2 - i * 0.4, i * 0.7, 2 + i), 4, 4);
+        }
+        QLinearGradient body(r.topLeft(), r.bottomLeft());
+        body.setColorAt(0.00, QColor(150, 152, 156));
+        body.setColorAt(0.10, QColor(98, 99, 103));
+        body.setColorAt(0.46, QColor(34, 34, 37));
+        body.setColorAt(0.54, QColor(52, 52, 56));
+        body.setColorAt(0.90, QColor(104, 105, 110));
+        body.setColorAt(1.00, QColor(30, 30, 33));
+        p.setBrush(body);
+        p.drawRoundedRect(r, 3, 3);
+        p.setPen(QPen(QColor(0, 0, 0, 90), 1));
+        for (int i = 1; i <= 3; i++) {
+            const qreal d = len * (0.12 + 0.09 * i);
+            p.drawLine(QPointF(r.left() + 2, pos - d), QPointF(r.right() - 2, pos - d));
+            p.drawLine(QPointF(r.left() + 2, pos + d), QPointF(r.right() - 2, pos + d));
+        }
+        p.setPen(QPen(hasFocus() || isSliderDown() ? hwLook::amber() : QColor(250, 249, 244), 2));
+        p.drawLine(QPointF(r.left() + 1, pos), QPointF(r.right() - 1, pos));
+    }
+
+public:
+
+    hwFader(Qt::Orientation o) : QSlider(o)
+    {
+        if (o == Qt::Vertical) {
+            setMinimumSize(44, 170);
+        } else {
+            setMinimumSize(170, 38);
+        }
+    }
+};
+
+/**
+ * A push button, lit while it is pressed
+ */
+class hwButton : public QPushButton
+{
+
+protected:
+
+    virtual void paintEvent(QPaintEvent*)
+    {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing, true);
+        const bool   on = isDown() || isChecked();
+        const QRectF r  = QRectF(rect()).adjusted(3, 3, -3, -3);
+        if (on) {
+            p.setPen(Qt::NoPen);
+            for (int i = 3; i > 0; i--) {
+                p.setBrush(QColor(255, 176, 40, 34));
+                p.drawRoundedRect(r.adjusted(-i, -i, i, i), 5 + i, 5 + i);
+            }
+        }
+        hwLook::paintRecess(&p, r, 5, QColor(8, 8, 9));
+        const QRectF    k = r.adjusted(2, 2, -2, -2);
+        QLinearGradient g(k.topLeft(), k.bottomLeft());
+        if (on) {
+            g.setColorAt(0, QColor(255, 200, 90));
+            g.setColorAt(0.5, QColor(255, 178, 45));
+            g.setColorAt(1, QColor(225, 135, 15));
+        } else {
+            const int d = (underMouse() || hasFocus()) ? 14 : 0;
+            g.setColorAt(0, QColor(104 + d, 105 + d, 109 + d));
+            g.setColorAt(0.08, QColor(78 + d, 79 + d, 83 + d));
+            g.setColorAt(1, QColor(48 + d, 48 + d, 52 + d));
+        }
+        p.setPen(Qt::NoPen);
+        p.setBrush(g);
+        p.drawRoundedRect(k, 3.5, 3.5);
+        p.setFont(hwLook::font(11, true, 0.5));
+        p.setPen(on ? QColor(50, 25, 0) : hwLook::ink());
+        p.drawText(k, Qt::AlignCenter, text());
+    }
+
+public:
+
+    hwButton(const QString& label) : QPushButton(label)
+    {
+        setAttribute(Qt::WA_Hover, true);
+        setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
+    }
+
+    virtual QSize sizeHint() const
+    {
+        return QSize(qMax(64, hwLook::textWidth(hwLook::font(11, true, 0.5), text()) + 30), 36);
+    }
+
+    virtual QSize minimumSizeHint() const { return sizeHint(); }
+};
+
+/**
+ * A toggle switch and its LED
+ */
+class hwSwitch : public QCheckBox
+{
+
+protected:
+
+    virtual void paintEvent(QPaintEvent*)
+    {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing, true);
+        const bool  on = isChecked();
+        const qreal y  = height() / 2.0;
+        hwLook::paintLed(&p, QPointF(12, y), 4.2, QColor(255, 60, 40), on ? 1 : 0);
+
+        // the nut, then the lever, to the left or to the right
+        const QPointF c(43, y);
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(0, 0, 0, 120));
+        p.drawEllipse(c + QPointF(0, 1.5), 10.5, 10.5);
+        QPolygonF nut;
+        for (int i = 0; i < 6; i++) nut << c + QPointF(10 * std::cos(i * M_PI / 3), 10 * std::sin(i * M_PI / 3));
+        QLinearGradient metal(c - QPointF(0, 10), c + QPointF(0, 10));
+        metal.setColorAt(0, QColor(205, 207, 211));
+        metal.setColorAt(1, QColor(98, 100, 105));
+        p.setBrush(metal);
+        p.drawPolygon(nut);
+        p.setBrush(QColor(20, 20, 22));
+        p.drawEllipse(c, 5.2, 5.2);
+        const qreal     d = on ? 1 : -1;
+        const QPointF   tip = c + QPointF(d * 14, 0);
+        QLinearGradient lever(c - QPointF(0, 5), c + QPointF(0, 5));
+        lever.setColorAt(0, QColor(250, 250, 252));
+        lever.setColorAt(0.5, QColor(178, 180, 185));
+        lever.setColorAt(1, QColor(88, 90, 95));
+        QPainterPath bat;
+        bat.moveTo(c + QPointF(0, -2.6));
+        bat.lineTo(tip + QPointF(0, -4.6));
+        bat.arcTo(QRectF(tip.x() - 4.6, tip.y() - 4.6, 9.2, 9.2), 90, -180 * d);
+        bat.lineTo(c + QPointF(0, 2.6));
+        bat.closeSubpath();
+        p.setBrush(QColor(0, 0, 0, 110));
+        p.drawPath(bat.translated(0, 2.5));
+        p.setBrush(lever);
+        p.drawPath(bat);
+
+        p.setFont(hwLook::font(11, true));
+        p.setPen(hasFocus() ? hwLook::amber() : hwLook::ink());
+        p.drawText(QRectF(68, 0, width() - 68, height()), Qt::AlignLeft | Qt::AlignVCenter, text());
+    }
+
+    virtual bool hitButton(const QPoint& pos) const { return rect().contains(pos); }
+
+public:
+
+    hwSwitch(const QString& label) : QCheckBox(label)
+    {
+        setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+    }
+
+    virtual QSize sizeHint() const
+    {
+        return QSize(72 + hwLook::textWidth(hwLook::font(11, true), text()), 30);
+    }
+
+    virtual QSize minimumSizeHint() const { return sizeHint(); }
+};
+
+/**
+ * One of the positions of a selector: a small key with its LED
+ */
+class hwRadio : public QRadioButton
+{
+
+protected:
+
+    virtual void paintEvent(QPaintEvent*)
+    {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing, true);
+        const qreal  y = height() / 2.0;
+        const QRectF r(2, y - 8, 24, 16);
+        hwLook::paintRecess(&p, r, 3.5, QColor(8, 8, 9));
+        QLinearGradient g(r.topLeft(), r.bottomLeft());
+        g.setColorAt(0, QColor(98, 99, 103));
+        g.setColorAt(1, QColor(50, 50, 54));
+        p.setPen(Qt::NoPen);
+        p.setBrush(g);
+        p.drawRoundedRect(r.adjusted(1.5, 1.5, -1.5, -1.5), 2.5, 2.5);
+        hwLook::paintLed(&p, r.center(), 2.8, hwLook::amber(), isChecked() ? 1 : 0);
+        p.setFont(hwLook::font(11));
+        p.setPen(hasFocus() ? hwLook::amber() : hwLook::ink());
+        p.drawText(QRectF(33, 0, width() - 33, height()), Qt::AlignLeft | Qt::AlignVCenter, text());
+    }
+
+    virtual bool hitButton(const QPoint& pos) const { return rect().contains(pos); }
+
+public:
+
+    hwRadio(const QString& label, QWidget* parent) : QRadioButton(label, parent) {}
+
+    virtual QSize sizeHint() const
+    {
+        return QSize(40 + hwLook::textWidth(hwLook::font(11), text()), 22);
+    }
+
+    virtual QSize minimumSizeHint() const { return sizeHint(); }
+};
+
+/**
+ * A numerical entry: an amber readout with its two arrows
+ */
+class hwSpinBox : public QDoubleSpinBox
+{
+
+protected:
+
+    virtual void paintEvent(QPaintEvent* e)
+    {
+        QDoubleSpinBox::paintEvent(e);
+        QPainter     p(this);
+        const qreal  x = width() - 10;
+        hwLook::paintArrow(&p, QPointF(x, height() * 0.30), 3.5, true, hwLook::amber());
+        hwLook::paintArrow(&p, QPointF(x, height() * 0.70), 3.5, false, hwLook::amber());
+    }
+};
+
+/**
+ * A column or a row of LEDs behind a dark glass, with its printed scale
+ */
+class hwMeter : public AbstractDisplay
+{
+
+protected:
+
+    bool fVertical;
+    bool fdB;
+
+    enum { kBar = 14, kPitch = 5, kEnd = 6 };   // width of the glass, step of the LEDs, margin at both ends
+
+    // The position of a value, 0..1
+    double position(double v) const
+    {
+        const double lo = fdB ? dB2Scale(fMin) : fMin;
+        const double hi = fdB ? dB2Scale(fMax) : fMax;
+        const double x  = fdB ? dB2Scale(FAUSTFLOAT(v)) : v;
+        return (hi != lo) ? qBound(0.0, (x - lo) / (hi - lo), 1.0) : 0.0;
+    }
+
+    void paintMark(QPainter* p, double v, double length, std::vector<double>& used) const
+    {
+        const double pos = position(v) * length;
+        QString      text = QString::number(v, 'g', 4);
+        if (fdB && v > 0) text.prepend('+');
+        const double size = fVertical ? 10 : hwLook::textWidth(hwLook::font(9), text) + 6;
+        for (size_t i = 0; i + 1 < used.size(); i += 2) {
+            if (std::fabs(used[i] - pos) < (used[i + 1] + size) / 2) return;
+        }
+        used.push_back(pos);
+        used.push_back(size);
+        if (fVertical) {
+            const double y = height() - kEnd - pos;
+            p->drawLine(QPointF(kBar + 2, y), QPointF(kBar + 5, y));
+            p->drawText(QRectF(kBar + 7, y - 7, width() - kBar - 7, 14), Qt::AlignLeft | Qt::AlignVCenter, text);
+        } else {
+            const double x = kEnd + pos;
+            p->drawLine(QPointF(x, kBar + 2), QPointF(x, kBar + 5));
+            // the texts of the ends stay inside
+            const double half = size / 2;
+            const double cx = qBound(half - 3, x, width() - half + 3);
+            p->drawText(QRectF(cx - half, kBar + 5, size, 12), Qt::AlignCenter, text);
+        }
+    }
+
+    virtual void paintEvent(QPaintEvent*)
+    {
+        QPainter     p(this);
+        const int    total  = fVertical ? height() : width();
+        const double length = total - 2 * kEnd;
+        hwLook::paintRecess(&p, fVertical ? QRectF(0, 0, kBar, total) : QRectF(0, 0, total, kBar), 3, QColor(9, 9, 10));
+
+        // the LEDs: one is lit when the value reaches its middle
+        const int    n    = (std::max)(1, int(length / kPitch));
+        const double step = length / n;
+        const double lit  = (fValue > fMin) ? position(fValue) : -1;
+        for (int i = 0; i < n; i++) {
+            const double x = (i + 0.5) / n;
+            QColor       c = hwLook::amber();
+            if (fdB) c = hwLook::levelColor(level(x));
+            const bool   on = (lit >= x);
+            const double a  = kEnd + i * step + 0.5;
+            const QRectF r  = fVertical ? QRectF(3, total - a - step + 1, kBar - 6, step - 1) : QRectF(a, 3, step - 1, kBar - 6);
+            if (on) {
+                QColor halo = c;
+                halo.setAlpha(60);
+                p.fillRect(r.adjusted(-1.5, -1, 1.5, 1), halo);
+                p.fillRect(r, c);
+                p.fillRect(fVertical ? r.adjusted(2, 0, -2, 0) : r.adjusted(0, 2, 0, -2), c.lighter(130));
+            } else {
+                p.fillRect(r, c.darker(520));
+            }
+        }
+
+        // the scale
+        p.setRenderHint(QPainter::Antialiasing, true);
+        p.setFont(hwLook::font(9));
+        p.setPen(hwLook::ink());
+        std::vector<double> used;
+        if (fdB) {
+            if (fMin <= 0 && fMax >= 0) paintMark(&p, 0, length, used);
+            paintMark(&p, fMax, length, used);
+            paintMark(&p, fMin, length, used);
+            for (double v = -10; v > fMin; v -= 10) paintMark(&p, v, length, used);
+            for (double v = -6; v < fMax; v += 3) if (v > fMin) paintMark(&p, v, length, used);
+        } else {
+            paintMark(&p, fMin, length, used);
+            paintMark(&p, fMax, length, used);
+            paintMark(&p, (double(fMin) + fMax) / 2, length, used);
+        }
+    }
+
+    // The level in dB of a position: the inverse of the increasing function position
+    double level(double x) const
+    {
+        double lo = fMin, hi = fMax;
+        for (int i = 0; i < 20; i++) {
+            const double m = (lo + hi) / 2;
+            if (position(m) < x) lo = m; else hi = m;
+        }
+        return (lo + hi) / 2;
+    }
+
+public:
+
+    hwMeter(FAUSTFLOAT lo, FAUSTFLOAT hi, bool vertical, bool dB) : AbstractDisplay(lo, hi), fVertical(vertical), fdB(dB)
+    {
+        if (vertical) {
+            setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
+            setMinimumHeight(100);
+        } else {
+            setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+            setMinimumWidth(100);
+        }
+    }
+
+    virtual QSize sizeHint() const
+    {
+        if (!fVertical) return QSize(220, kBar + 18);
+        const int w = qMax(hwLook::textWidth(hwLook::font(9), QString::number(fMin, 'g', 4)),
+                           hwLook::textWidth(hwLook::font(9), QString::number(fMax, 'g', 4).prepend('+')));
+        return QSize(kBar + 10 + w, 170);
+    }
+};
+
+/**
+ * A round LED, whose light, or color for a level in dB, follows the value
+ */
+class hwLed : public AbstractDisplay
+{
+
+protected:
+
+    bool fdB;
+
+    virtual void paintEvent(QPaintEvent*)
+    {
+        QPainter     p(this);
+        const double v = (fMax != fMin) ? (fValue - fMin) / (fMax - fMin) : 0;
+        QColor       c = hwLook::amber();
+        double       a = v;
+        if (fdB) {
+            c = hwLook::levelColor(fValue);
+            a = (fValue > -10 || fMin >= -10) ? (v > 0 ? 1 : 0) : (fValue - fMin) / (-10 - fMin);
+        }
+        hwLook::paintLed(&p, QPointF(width() / 2.0, height() / 2.0), 5.5, c, a);
+    }
+
+public:
+
+    hwLed(FAUSTFLOAT lo, FAUSTFLOAT hi, bool dB) : AbstractDisplay(lo, hi), fdB(dB)
+    {
+        setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+    }
+
+    virtual QSize sizeHint() const { return QSize(28, 28); }
+};
+
+/**
+ * The scroll area of the window: it asks for the whole panel, within the screen
+ */
+class hwScrollArea : public QScrollArea
+{
+
+public:
+
+    hwScrollArea(QWidget* parent) : QScrollArea(parent) { setFrameShape(QFrame::NoFrame); }
+
+    virtual QSize sizeHint() const
+    {
+        if (!widget()) return QScrollArea::sizeHint();
+#if QT_VERSION >= 0x050000
+        const QSize screen = QGuiApplication::primaryScreen()->availableSize();
+#else
+        const QSize screen = QApplication::desktop()->availableGeometry().size();
+#endif
+        const QSize panel = widget()->sizeHint();
+        const QSize most  = screen * 0.9;
+        // a scroll bar takes its place on the other dimension
+        const int w = panel.width() + (panel.height() > most.height() ? verticalScrollBar()->sizeHint().width() : 0);
+        const int h = panel.height() + (panel.width() > most.width() ? horizontalScrollBar()->sizeHint().height() : 0);
+        return QSize(w, h).boundedTo(most);
+    }
+};
+
+//===========================END HARDWARE LOOK===================================
+
 /******************************************************************************
  *******************************************************************************
  
@@ -981,6 +1796,7 @@ public:
                 l = new QHBoxLayout(this);
             }
             l->setSpacing(5);
+            if (hwLook::enabled()) setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Maximum);
             
             QRadioButton*   defaultbutton = NULL;
             double          mindelta = FLT_MAX;
@@ -990,7 +1806,8 @@ public:
                 if ((v >= lo) && (v <= hi)) {
                     
                     // It is a valid value included in slider's range
-                    QRadioButton*   b = new QRadioButton(QString(names[i].c_str()), this);
+                    QString         name(names[i].c_str());
+                    QRadioButton*   b = hwLook::enabled() ? new hwRadio(name, this) : new QRadioButton(name, this);
                     ZoneSetter*     s = new ZoneSetter(v,z,b);
                     fValues.push_back(v);
                     fButtons.push_back(b);
@@ -1085,6 +1902,15 @@ public:
         }
         connect(this,SIGNAL(activated(int)), this, SLOT(updateZone(int)));
         *fZone = cur;
+    }
+    
+    virtual void paintEvent(QPaintEvent* e)
+    {
+        QComboBox::paintEvent(e);
+        if (hwLook::enabled()) {
+            QPainter p(this);
+            hwLook::paintArrow(&p, QPointF(width() - 12, height() / 2.0), 4.5, false, hwLook::amber());
+        }
     }
     
     virtual void reflectZone()
@@ -1428,6 +2254,16 @@ protected:
         }
     }
     
+    virtual void paintEvent(QPaintEvent* e)
+    {
+        if (hwLook::enabled()) {
+            QPainter painter(this);
+            hwLook::paintPanel(&painter, rect());
+        } else {
+            QWidget::paintEvent(e);
+        }
+    }
+    
     void openBox(const char* fulllabel, QLayout* layout)
     {
         std::map<std::string, std::string> metadata;
@@ -1437,6 +2273,28 @@ protected:
         QWidget* box;
         
         label = startWith(label, "0x") ? "" : label;
+        
+        if (hwLook::enabled()) {
+            layout->QTSetMargins(0);
+            layout->setSpacing(10);
+            const bool unit = fGroupStack.empty();
+            if (label.size() > 0 && !isTabContext()) {
+                box = new hwGroup(label.c_str(), unit);
+            } else {
+                box = new QWidget();
+                // the page of a tab
+                if (isTabContext()) box->setContentsMargins(10, 10, 10, 10);
+            }
+            box->setLayout(layout);
+            if (unit) fGeneralLayout->addWidget(box);
+            if (fGroupTooltip != "") {
+                box->setToolTip(fGroupTooltip.c_str());
+                fGroupTooltip = "";
+            }
+            insert(label.c_str(), box);
+            fGroupStack.push(box);
+            return;
+        }
         
         if (fGroupStack.empty()) {
             if (isTabContext()) {
@@ -1492,6 +2350,68 @@ protected:
         fGroupStack.push(box);
     }
     
+    /**
+     * Open the box of a control, closed by closeBox: its label, and below it the widgets
+     * laid out by the layout
+     */
+    void openControlBox(const char* fulllabel, QBoxLayout* layout)
+    {
+        if (!hwLook::enabled()) {
+            openBox(fulllabel, layout);
+            return;
+        }
+        std::map<std::string, std::string> metadata;
+        std::string label;
+        extractMetadata(fulllabel, label, metadata);
+        const bool vertical = (layout->direction() == QBoxLayout::TopToBottom);
+        
+        QWidget* box = new QWidget();
+        QVBoxLayout* rows = new QVBoxLayout(box);
+        rows->QTSetMargins(0);
+        rows->setSpacing(4);
+        if (label.size() > 0 && !startWith(label, "0x") && !isTabContext()) {
+            QLabel* title = new QLabel(label.c_str());
+            title->setTextFormat(Qt::PlainText);
+            title->setFont(hwLook::font(11, true));
+            title->setAlignment(Qt::AlignHCenter | Qt::AlignVCenter);
+            title->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+            rows->addWidget(title);
+        }
+        QWidget* content = new QWidget();
+        layout->QTSetMargins(0);
+        layout->setSpacing(vertical ? 4 : 8);
+        content->setLayout(layout);
+        rows->addWidget(content);
+        insert(label.c_str(), box);
+        fGroupStack.push(content);
+    }
+    
+    // Center the last widget of the current box, and keep its size
+    void centerLast(QWidget* w)
+    {
+        if (hwLook::enabled() && !fGroupStack.empty() && fGroupStack.top()->layout()) {
+            fGroupStack.top()->layout()->setAlignment(w, Qt::AlignHCenter);
+        }
+    }
+    
+    // The box of the current control keeps its height, and takes the width of its group
+    void fixControlHeight()
+    {
+        if (hwLook::enabled()) fGroupStack.top()->parentWidget()->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
+    }
+    
+    // The box of the current control keeps its width, or its size, and its group centers it
+    void fixControlBox(QSizePolicy::Policy vertical)
+    {
+        if (!hwLook::enabled()) return;
+        QWidget* box = fGroupStack.top()->parentWidget();
+        box->setSizePolicy(QSizePolicy::Maximum, vertical);
+        if (vertical != QSizePolicy::Maximum) box->setMaximumHeight(400);   // a fader does not fill a high tab
+        if (box->parentWidget() && box->parentWidget()->layout()) {
+            box->parentWidget()->layout()->setAlignment(box, Qt::AlignHCenter);
+        }
+    }
+    
     void openTab(const char* label)
     {
         QTabWidget* group;
@@ -1514,11 +2434,19 @@ protected:
         updateAllGuis();
     }
     
+    // Give to the window the size of the panel, known once the style sheet is applied
+    void fitWindow()
+    {
+        if (fMainWindow) fMainWindow->resize(fMainWindow->centralWidget()->sizeHint());
+    }
+    
 public:
     
     QTGUI(QWidget* parent) : QWidget(parent)
     {
         fGeneralLayout = new QVBoxLayout;
+        // room for the screws of the front panel
+        if (hwLook::enabled()) fGeneralLayout->setContentsMargins(26, 14, 26, 22);
         setLayout(fGeneralLayout);
         QWidget::show();
         
@@ -1529,13 +2457,15 @@ public:
     QTGUI():QWidget()
     {
         fGeneralLayout = new QVBoxLayout;
+        // room for the screws of the front panel
+        if (hwLook::enabled()) fGeneralLayout->setContentsMargins(26, 14, 26, 22);
         setLayout(fGeneralLayout);
         QWidget::show();
         
         fTimer = NULL;
         
         fMainWindow = new QMainWindow;
-        QScrollArea *sa = new QScrollArea(fMainWindow);
+        QScrollArea *sa = hwLook::enabled() ? new hwScrollArea(fMainWindow) : new QScrollArea(fMainWindow);
         
         sa->setWidgetResizable(true);
         sa->setWidget(this);
@@ -1551,11 +2481,16 @@ public:
     QString styleSheet()
     {
         QString styleSheet("");
-        QFile file(":/Grey.qss");
+        // the one of the resources of the application
+        const char* names[] = {"Hardware", "Grey", "Blue", "Salmon", "Default"};
         
-        if (file.open(QIODevice::ReadOnly | QIODevice::Text)) {
-            styleSheet = QLatin1String(file.readAll());
-            file.close();
+        for (int i = 0; i < 5; i++) {
+            QFile file(QString(":/%1.qss").arg(names[i]));
+            if (file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+                styleSheet = QLatin1String(file.readAll());
+                file.close();
+                break;
+            }
         }
         
         return styleSheet;
@@ -1696,7 +2631,10 @@ public:
         }
         
         if (fMainWindow) {
+            // the size of the window depends on the style sheet
+            if (hwLook::enabled()) qApp->setStyleSheet(styleSheet());
             fMainWindow->show();
+            if (hwLook::enabled()) QTimer::singleShot(0, this, SLOT(fitWindow()));
         }
         return true;
     }
@@ -1739,6 +2677,14 @@ public:
     {
         QWidget* group = fGroupStack.top();
         fGroupStack.pop();
+        if (hwLook::enabled()) {
+            // one switch is centered, several ones are aligned
+            QList<hwSwitch*> switches;
+            foreach (QObject* child, group->children()) {
+                if (hwSwitch* w = dynamic_cast<hwSwitch*>(child)) switches << w;
+            }
+            if (switches.size() == 1 && group->layout()) group->layout()->setAlignment(switches[0], Qt::AlignHCenter);
+        }
         if (fGroupStack.empty()) {
             group->show();
             group->adjustSize();
@@ -1754,11 +2700,12 @@ public:
     virtual void addButton(const char* label, FAUSTFLOAT* zone)
     {
         if (MetaDataUI::isHidden(zone)) return;
-        QAbstractButton* w = new QPushButton(label);
+        QAbstractButton* w = hwLook::enabled() ? new hwButton(label) : new QPushButton(label);
 //        w->setAttribute(Qt::WA_MacNoClickThrough); // obsolete at least since Qt 5.11
         uiButton* c = new uiButton(this, zone, w);
         
         insert(label, w);
+        centerLast(w);
         QObject::connect(w, SIGNAL(pressed()), c, SLOT(pressed()));
         QObject::connect(w, SIGNAL(released()), c, SLOT(released()));
         checkForTooltip(zone, w);
@@ -1771,7 +2718,7 @@ public:
     virtual void addCheckButton(const char* label, FAUSTFLOAT* zone)
     {
         if (MetaDataUI::isHidden(zone)) return;
-        QCheckBox* w = new QCheckBox(label);
+        QCheckBox* w = hwLook::enabled() ? new hwSwitch(label) : new QCheckBox(label);
         uiCheckButton* c = new uiCheckButton(this, zone, w);
         
         insert(label, w);
@@ -1800,22 +2747,38 @@ public:
             return;
         }
         //insert(label, new QDoubleSpinBox());
-        if (label && label[0]) openVerticalBox(label);
-        QDoubleSpinBox* w = new QDoubleSpinBox();
+        if (label && label[0]) openControlBox(label, new QVBoxLayout());
+        QDoubleSpinBox* w = hwLook::enabled() ? new hwSpinBox() : new QDoubleSpinBox();
         uiNumEntry* c = new uiNumEntry(this, zone, w, init, min, max, step);
         insert(label, w);
-        std::string suffix = " " + fUnit[zone];
-        w->setSuffix(suffix.c_str());
+        w->setSuffix(getSuffix(zone));
         QObject::connect(w, SIGNAL(valueChanged(double)), c, SLOT(setValue(double)));
-        if (label && label[0]) closeBox();
+        if (label && label[0]) {
+            fixControlBox(QSizePolicy::Maximum);
+            closeBox();
+        }
         checkForTooltip(zone, w);
         clearMetadata();
+    }
+    
+    // the unit after a number. The hardware look centers a number without unit
+    QString getSuffix(FAUSTFLOAT* zone)
+    {
+        const std::string unit = fUnit[zone];
+        return (unit.empty() && hwLook::enabled()) ? QString() : QString((" " + unit).c_str());
     }
     
     // the look of the number boxes (addNumDisplay, addValueDisplay)
     static void setNumDisplayStyle(QDoubleSpinBox* w)
     {
         w->setAlignment(Qt::AlignHCenter);
+        if (hwLook::enabled()) {
+            // the readouts, in the style sheet
+            w->setObjectName("readout");
+            w->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
+            w->setButtonSymbols(QAbstractSpinBox::NoButtons);
+            return;
+        }
 #if 1
         // With a border and NoButtons, some styles (Qt 6 on macOS) still reserve the
         // (hidden) button area, leaving the inner line edit about 1 pixel wide so the
@@ -1840,13 +2803,12 @@ public:
     virtual void addNumDisplay(const char* label, FAUSTFLOAT* zone, FAUSTFLOAT init, FAUSTFLOAT min, FAUSTFLOAT max, FAUSTFLOAT step)
     {
         //insert(label, new QDoubleSpinBox());
-        if (label && label[0]) openVerticalBox(label);
+        if (label && label[0]) openControlBox(label, new QVBoxLayout());
         QDoubleSpinBox* w = new QDoubleSpinBox();
         setNumDisplayStyle(w);
         uiNumEntry* c = new uiNumEntry(this, zone, w, init, min, max, step);
         insert(label, w);
-        std::string suffix = " " + fUnit[zone];
-        w->setSuffix(suffix.c_str());
+        w->setSuffix(getSuffix(zone));
         QObject::connect(w, SIGNAL(valueChanged(double)), c, SLOT(setValue(double)));
         if (label && label[0]) closeBox();
         checkForTooltip(zone, w);
@@ -1862,8 +2824,7 @@ public:
         w->setRange(min, max);
         new uiValueDisplay(this, zone, w, min);
         insert(0, w);
-        std::string suffix = " " + fUnit[zone];
-        w->setSuffix(suffix.c_str());
+        w->setSuffix(getSuffix(zone));
         checkForTooltip(zone, w);
         // Metadata is not cleared here, since it will be by the enclosing bargraph
     }
@@ -1874,9 +2835,31 @@ public:
     //
     //////////////////////////////////////////////////////////////////////////////////////////////////////////
     
+    // a knob of the hardware look, its readout below it
+    void addHardwareKnob(const char* label, FAUSTFLOAT* zone, FAUSTFLOAT init, FAUSTFLOAT min, FAUSTFLOAT max, FAUSTFLOAT step)
+    {
+        openControlBox(label, new QVBoxLayout());
+        QDial* w = new hwKnob(int(60 * pow(2, fGuiSize[zone])));
+        uiSlider* c = new uiSlider(this, zone, w, init, min, max, step, getScale(zone));
+        insert(label, w);
+        centerLast(w);
+        w->setFocusPolicy(Qt::StrongFocus);
+        w->setWrapping(DIAL_WRAPPING);
+        QObject::connect(w, SIGNAL(valueChanged(int)), c, SLOT(setValue(int)));
+        addNumDisplay(0, zone, init, min, max, step);
+        fixControlBox(QSizePolicy::Maximum);
+        closeBox();
+        checkForTooltip(zone, w);
+        clearMetadata();
+    }
+    
     virtual void addVerticalKnob(const char* label, FAUSTFLOAT* zone, FAUSTFLOAT init, FAUSTFLOAT min, FAUSTFLOAT max, FAUSTFLOAT step)
     {
         if (MetaDataUI::isHidden(zone)) return;
+        if (hwLook::enabled()) {
+            addHardwareKnob(label, zone, init, min, max, step);
+            return;
+        }
         openVerticalBox(label);
         QDial* w = new QDial(); //qsynthKnob();
         uiSlider* c = new uiSlider(this, zone, w, init, min, max, step, getScale(zone));
@@ -1901,6 +2884,10 @@ public:
     virtual void addHorizontalKnob(const char* label, FAUSTFLOAT* zone, FAUSTFLOAT init, FAUSTFLOAT min, FAUSTFLOAT max, FAUSTFLOAT step)
     {
         if (MetaDataUI::isHidden(zone)) return;
+        if (hwLook::enabled()) {
+            addHardwareKnob(label, zone, init, min, max, step);
+            return;
+        }
         openHorizontalBox(label);
         QDial* w = new QDial(); //new qsynthKnob();
         uiSlider* c = new uiSlider(this, zone, w, init, min, max, step, getScale(zone));
@@ -1934,15 +2921,22 @@ public:
             addMenu(label, zone, init, min, max, step, fMenuDescription[zone].c_str());
             return;
         }
-        openVerticalBox(label);
-        QSlider* w = new QSlider(Qt::Vertical);
-        w->setMinimumHeight(160);
-        w->setMinimumWidth(34);
+        openControlBox(label, new QVBoxLayout());
+        QSlider* w;
+        if (hwLook::enabled()) {
+            w = new hwFader(Qt::Vertical);
+        } else {
+            w = new QSlider(Qt::Vertical);
+            w->setMinimumHeight(160);
+            w->setMinimumWidth(34);
+        }
         //w->setTickPosition(QSlider::TicksBothSides);
         uiSlider* c = new uiSlider(this, zone, w, init, min, max, step, getScale(zone));
         insert(label, w);
+        centerLast(w);
         QObject::connect(w, SIGNAL(valueChanged(int)), c, SLOT(setValue(int)));
         addNumDisplay(0, zone, init, min, max, step);
+        fixControlBox(QSizePolicy::Preferred);
         closeBox();
         checkForTooltip(zone, w);
         clearMetadata();
@@ -1961,15 +2955,26 @@ public:
             addMenu(label, zone, init, min, max, step, fMenuDescription[zone].c_str());
             return;
         }
-        openHorizontalBox(label);
-        QSlider* w = new QSlider(Qt::Horizontal);
-        w->setMinimumHeight(34);
-        w->setMinimumWidth(160);
+        openControlBox(label, new QHBoxLayout());
+        QSlider* w;
+        if (hwLook::enabled()) {
+            w = new hwFader(Qt::Horizontal);
+        } else {
+            w = new QSlider(Qt::Horizontal);
+            w->setMinimumHeight(34);
+            w->setMinimumWidth(160);
+        }
         //w->setTickPosition(QSlider::TicksBothSides);
         uiSlider* c = new uiSlider(this, zone, w, init, min, max, step, getScale(zone));
         insert(label, w);
         QObject::connect(w, SIGNAL(valueChanged(int)), c, SLOT(setValue(int)));
         addNumDisplay(0, zone, init, min, max, step);
+        if (hwLook::enabled()) {
+            // readouts of the same width in most cases, to align the faders of a group
+            QLayout* row = fGroupStack.top()->layout();
+            row->itemAt(row->count() - 1)->widget()->setMinimumWidth(82);
+            fixControlHeight();
+        }
         closeBox();
         checkForTooltip(zone, w);
         clearMetadata();
@@ -1987,6 +2992,7 @@ public:
         if (MetaDataUI::isHidden(zone)) return;
         uiRadioButtons* w = new uiRadioButtons(this, zone, label, init, min, max, step, true, mdescr, 0);
         insert(label, w);
+        centerLast(w);
         checkForTooltip(zone, w);
         clearMetadata();
     }
@@ -1997,6 +3003,7 @@ public:
         if (MetaDataUI::isHidden(zone)) return;
         uiRadioButtons* w = new uiRadioButtons(this, zone, label, init, min, max, step, false, mdescr, 0);
         insert(label, w);
+        centerLast(w);
         checkForTooltip(zone, w);
         clearMetadata();
     }
@@ -2005,11 +3012,14 @@ public:
                          FAUSTFLOAT max, FAUSTFLOAT step, const char* mdescr)
     {
         if (MetaDataUI::isHidden(zone)) return;
-        if (label && label[0]) openVerticalBox(label);
+        if (label && label[0]) openControlBox(label, new QVBoxLayout());
         uiMenu* w = new uiMenu(this, zone, label, init, min, max, step, mdescr, 0);
         insert(label, w);
         checkForTooltip(zone, w);
-        if (label && label[0]) closeBox();
+        if (label && label[0]) {
+            fixControlBox(QSizePolicy::Maximum);
+            closeBox();
+        }
         clearMetadata();
     }
     
@@ -2022,13 +3032,19 @@ public:
     virtual void addHorizontalBargraph(const char* label, FAUSTFLOAT* zone, FAUSTFLOAT min, FAUSTFLOAT max)
     {
         if (MetaDataUI::isHidden(zone)) return;
-        openVerticalBox(label);
+        openControlBox(label, new QVBoxLayout());
         if (isNumerical(zone)) {
             addValueDisplay(zone, min, max);
         } else {
             AbstractDisplay* bargraph;
             bool db = (fUnit[zone] == "dB");
-            if (isLed(zone)) {
+            if (hwLook::enabled()) {
+                if (isLed(zone)) {
+                    bargraph = new hwLed(min, max, db);
+                } else {
+                    bargraph = new hwMeter(min, max, false, db);
+                }
+            } else if (isLed(zone)) {
                 if (db) {
                     bargraph = new dbLED(min, max);
                 } else {
@@ -2044,8 +3060,10 @@ public:
             
             new uiBargraph(this, zone, bargraph, min, max);
             insert(label, bargraph);
+            if (isLed(zone)) centerLast(bargraph);
             checkForTooltip(zone, bargraph);
         }
+        fixControlHeight();
         closeBox();
         clearMetadata();
     }
@@ -2053,13 +3071,19 @@ public:
     virtual void addVerticalBargraph(const char* label, FAUSTFLOAT* zone, FAUSTFLOAT min, FAUSTFLOAT max)
     {
         if (MetaDataUI::isHidden(zone)) return;
-        openVerticalBox(label);
+        openControlBox(label, new QVBoxLayout());
         if (isNumerical(zone)) {
             addValueDisplay(zone, min, max);
         } else {
             AbstractDisplay* bargraph;
             bool db = (fUnit[zone] == "dB");
-            if (isLed(zone)) {
+            if (hwLook::enabled()) {
+                if (isLed(zone)) {
+                    bargraph = new hwLed(min, max, db);
+                } else {
+                    bargraph = new hwMeter(min, max, true, db);
+                }
+            } else if (isLed(zone)) {
                 if (db) {
                     bargraph = new dbLED(min, max);
                 } else {
@@ -2074,9 +3098,11 @@ public:
             }
             new uiBargraph(this, zone, bargraph, min, max);
             insert(label, bargraph);
+            centerLast(bargraph);
             addNumDisplay(0, zone, min, min, max, (max-min)/1000.0);
             checkForTooltip(zone, bargraph);
         }
+        fixControlBox(QSizePolicy::Preferred);
         closeBox();
         clearMetadata();
     }

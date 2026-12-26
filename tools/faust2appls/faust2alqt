@@ -42,6 +42,7 @@ QMAKE=$(which qmake-qt4 || echo qmake)
 OSCINC=""
 QTDEFS=""
 OSCLIB=""
+STYLE="Hardware"
 
 echoHelp()
 {
@@ -51,6 +52,7 @@ echoHelp()
     echo "Compiles Faust programs to ALSA and QT"
     option
     options -httpd -osc -midi -qrcode -soundfile
+    option "-style <style>" "the look of the interface: Hardware (default), Grey, Blue, Salmon or Default"
     option "-nvoices <num>"
     option "-effect <effect.dsp>"
     option "-effect auto"
@@ -90,6 +92,13 @@ do
         SOUNDFILELIBS=`pkg-config --static --libs sndfile`
     elif [ $p = "-midi" ]; then
         MIDIDEFS="DEFINES += MIDICTRL"
+    elif [ $p = "-style" ]; then
+        shift
+        STYLE=$1
+        if ! [ -f "$FAUSTINC/faust/gui/Styles/$STYLE.qrc" ]; then
+            echo "Error: unknown style '$STYLE', it must be Hardware, Grey, Blue, Salmon or Default" >&2
+            exit 1
+        fi
     elif [ $p = "-osc" ]; then
          OSCDEFS="DEFINES += OSCCTRL"
          OSCLIBS="-lOSCFaust"
@@ -157,7 +166,7 @@ EndOfCode
     # compile c++ to binary
     (
         cd "$TMP"
-        $QMAKE -project "QT += widgets printsupport network" "INCLUDEPATH+=$CUR" "INCLUDEPATH+=$FAUSTINC" "INCLUDEPATH+=$SOUNDFILEINC" "QMAKE_CXXFLAGS=$CXXFLAGS -Wno-unused-parameter $FAUSTTOOLSFLAGS" "QMAKE_LFLAGS=$LFLAGS" "LIBS+=$ARCHLIB $SOUNDFILELIBS $OSCLIBS $HTTPLIBS $HTTPLIBS1" "HEADERS+=$FAUSTINC/faust/gui/QTUI.h" "RESOURCES+= $FAUSTINC/faust/gui/Styles/Grey.qrc" "$OSCDEFS" "$HTTPDEFS" "$QRDEFS" "$POLYDEFS" "$MIDIDEFS" "$SOUNDFILEDEFS"
+        $QMAKE -project "QT += widgets printsupport network" "INCLUDEPATH+=$CUR" "INCLUDEPATH+=$FAUSTINC" "INCLUDEPATH+=$SOUNDFILEINC" "QMAKE_CXXFLAGS=$CXXFLAGS -Wno-unused-parameter $FAUSTTOOLSFLAGS" "QMAKE_LFLAGS=$LFLAGS" "LIBS+=$ARCHLIB $SOUNDFILELIBS $OSCLIBS $HTTPLIBS $HTTPLIBS1" "HEADERS+=$FAUSTINC/faust/gui/QTUI.h" "RESOURCES+= $FAUSTINC/faust/gui/Styles/$STYLE.qrc" "$OSCDEFS" "$HTTPDEFS" "$QRDEFS" "$POLYDEFS" "$MIDIDEFS" "$SOUNDFILEDEFS"
         $QMAKE $SPEC QMAKE_CFLAGS_ISYSTEM=-I
         make
     ) > /dev/null || exit
