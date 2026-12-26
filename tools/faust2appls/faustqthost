@@ -48,6 +48,14 @@ qtHost() {
     local arch=$1 presets=$2 deploy=$3 spec=$4
     shift 4
 
+    local file
+    for file in "$arch" "$FAUSTINC/faust/dsp/module-dsp.h"; do
+        if ! [ -f "$file" ]; then
+            echo "Error: $file not found, is Faust installed ?" >&2
+            return 1
+        fi
+    done
+
     mkdir -p "$FAUST_QT_CACHE" || return 1
     local tmp
     tmp=$(mktemp -d "$FAUST_QT_CACHE/tmp.XXXXXX") || return 1
@@ -84,15 +92,13 @@ EndOfCode
     fi
 
     echo "Building the Qt host of these options, once: the next programs will use it" >&2
+    # each step is tested: 'set -e' has no effect on the left of '||'
+    local exe="$QTHOSTNAME"
+    if [[ $(uname) == Darwin ]]; then exe="$QTHOSTNAME.app/Contents/MacOS/$QTHOSTNAME"; fi
     (
-        set -e
-        cd "$dir"
-        qmake -project "$@"
-        qmake $spec
-        make -j4
+        cd "$dir" && qmake -project "$@" && qmake $spec && make -j4 && [ -x "$exe" ] || exit 1
         if [ "$deploy" = "yes" ]; then
-            macdeployqt $QTHOSTNAME.app
-            touch deployed
+            macdeployqt $QTHOSTNAME.app && touch deployed || exit 1
         fi
     ) > "$tmp/build.log" 2>&1 || {
         echo "Error: the Qt host cannot be built" >&2
@@ -171,7 +177,7 @@ qtApp() {
     local model="$host/$QTHOSTNAME.app" exe="$app.app/Contents/MacOS/$name"
     rm -rf "$app.app"
     cp -cR "$model" "$app.app" 2> /dev/null || { rm -rf "$app.app"; cp -R "$model" "$app.app"; } || return 1
-    rm "$app.app/Contents/MacOS/$QTHOSTNAME"
+    rm -f "$app.app/Contents/MacOS/$QTHOSTNAME"
     qtMake "$host" faust-app OUT="$exe" MODULES="$modules" || return 1
 
     # the executable finds its libraries as the one of the host does, once Qt is deployed
