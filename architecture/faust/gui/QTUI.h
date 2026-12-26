@@ -1891,7 +1891,8 @@ protected:
 
 public:
 
-    enum { kBar = 14, kPitch = 5, kEnd = 6 };   // width of the glass, step of the LEDs, margin at both ends
+    // width of the glass, step of the LEDs, margin at both ends, place of the texts of the scale
+    enum { kBar = 14, kPitch = 5, kEnd = 6, kMark = 9 };
 
 protected:
 
@@ -1904,28 +1905,64 @@ protected:
         return (hi != lo) ? qBound(0.0, (x - lo) / (hi - lo), 1.0) : 0.0;
     }
 
+    // The parts of the text of a mark. The sign has the width of a plus in both cases
+    struct Mark
+    {
+        QString fSign, fWhole, fFraction;
+
+        Mark(double v, bool dB)
+        {
+            const QString text = QString::number(std::fabs(v), 'g', 4);
+            const int     point = text.indexOf('.');
+            fSign     = (v < 0) ? QString(QChar(0x2212)) : ((dB && v > 0) ? "+" : "");
+            fWhole    = (point < 0) ? text : text.left(point);
+            fFraction = (point < 0) ? QString() : text.mid(point);
+        }
+    };
+
+    // The columns of a vertical scale: the signs, the units aligned on their right, the decimals
+    int fSigns;
+    int fWholes;
+    int fFractions;
+
+    void addMark(double v)
+    {
+        const Mark  m(v, fdB);
+        const QFont f = hwLook::font(9);
+        if (!m.fSign.isEmpty()) fSigns = hwLook::textWidth(f, "+") + 1;
+        fWholes    = qMax(fWholes, hwLook::textWidth(f, m.fWhole));
+        fFractions = qMax(fFractions, hwLook::textWidth(f, m.fFraction));
+    }
+
     void paintMark(QPainter* p, double v, double length, std::vector<double>& used) const
     {
         const double pos = position(v) * length;
-        QString      text = QString::number(v, 'g', 4);
-        if (fdB && v > 0) text.prepend('+');
-        const double size = fVertical ? 10 : hwLook::textWidth(hwLook::font(9), text) + 6;
+        const Mark   m(v, fdB);
+        const QFont  f = hwLook::font(9);
+        const double digits = hwLook::textWidth(f, m.fWhole + m.fFraction);
+        const double sign = m.fSign.isEmpty() ? 0 : hwLook::textWidth(f, "+") + 1;
+        const double size = fVertical ? 10 : digits + 2 * sign + 6;
         for (size_t i = 0; i + 1 < used.size(); i += 2) {
             if (std::fabs(used[i] - pos) < (used[i + 1] + size) / 2) return;
         }
         used.push_back(pos);
         used.push_back(size);
+        const int align = Qt::AlignVCenter | Qt::TextDontClip;
         if (fVertical) {
             const double y = height() - kEnd - pos;
-            p->drawLine(QPointF(kBar + 2, y), QPointF(kBar + 5, y));
-            p->drawText(QRectF(kBar + 7, y - 7, width() - kBar - 7, 14), Qt::AlignLeft | Qt::AlignVCenter, text);
+            const double x = kBar + kMark;
+            // short and pale, not to be read as a minus
+            p->fillRect(QRectF(kBar, y - 0.5, 3.5, 1), hwLook::faint());
+            p->drawText(QRectF(x, y - 7, fSigns, 14), align | Qt::AlignLeft, m.fSign);
+            p->drawText(QRectF(x + fSigns, y - 7, fWholes, 14), align | Qt::AlignRight, m.fWhole);
+            p->drawText(QRectF(x + fSigns + fWholes, y - 7, fFractions, 14), align | Qt::AlignLeft, m.fFraction);
         } else {
+            // the digits are centered on the mark, the sign is before them. The ends stay inside
             const double x = kEnd + pos;
-            p->drawLine(QPointF(x, kBar + 2), QPointF(x, kBar + 5));
-            // the texts of the ends stay inside
-            const double half = size / 2;
-            const double cx = qBound(half - 3, x, width() - half + 3);
-            p->drawText(QRectF(cx - half, kBar + 5, size, 12), Qt::AlignCenter, text);
+            p->fillRect(QRectF(x - 0.5, kBar, 1, 3.5), hwLook::faint());
+            const double left = qBound(sign, x - digits / 2, width() - digits);
+            p->drawText(QRectF(left - sign, kBar + 5, sign, 12), align | Qt::AlignLeft, m.fSign);
+            p->drawText(QRectF(left, kBar + 5, digits, 12), align | Qt::AlignLeft, m.fWhole + m.fFraction);
         }
     }
 
@@ -1989,8 +2026,12 @@ protected:
 
 public:
 
-    hwMeter(FAUSTFLOAT lo, FAUSTFLOAT hi, bool vertical, bool dB) : AbstractDisplay(lo, hi), fVertical(vertical), fdB(dB)
+    hwMeter(FAUSTFLOAT lo, FAUSTFLOAT hi, bool vertical, bool dB) : AbstractDisplay(lo, hi), fVertical(vertical), fdB(dB), fSigns(0), fWholes(0), fFractions(0)
     {
+        addMark(lo);
+        addMark(hi);
+        if (!dB) addMark((double(lo) + hi) / 2);
+        if (dB && lo < -10) addMark(-10);
         if (vertical) {
             setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
             setMinimumHeight(100);
@@ -2003,9 +2044,7 @@ public:
     virtual QSize sizeHint() const
     {
         if (!fVertical) return QSize(220, kBar + 18);
-        const int w = qMax(hwLook::textWidth(hwLook::font(9), QString::number(fMin, 'g', 4)),
-                           hwLook::textWidth(hwLook::font(9), QString::number(fMax, 'g', 4).prepend('+')));
-        return QSize(kBar + 10 + w, 170);
+        return QSize(kBar + kMark + fSigns + fWholes + fFractions + 1, 170);
     }
 };
 
