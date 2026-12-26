@@ -1,0 +1,39 @@
+#!/bin/bash
+
+#####################################################################
+#                                                                   #
+#      Chooses the version of Qt, for the faust2xxqt scripts        #
+#      (c) Grame, 2026                                              #
+#                                                                   #
+#####################################################################
+
+#-------------------------------------------------------------------------------
+# USAGE :
+# add line << . faustqmake >> to your script, then use
+#
+#   $QMAKE      the qmake to call: the one given by the user in the variable QMAKE,
+#               or else the one of Qt 6, or else the one of Qt 5, or else 'qmake'
+#   $QTCONFIG   an argument for 'qmake -project': the options that this version needs
+#-------------------------------------------------------------------------------
+
+# On Linux the qmake of Qt 6 is named qmake6, and its package can be installed without the one
+# of the headers: this Qt is chosen only if it can compile an application.
+qt6make()
+{
+    local qmake headers
+    qmake=$(command -v qmake6) || return 1
+    headers=$("$qmake" -query QT_INSTALL_HEADERS 2>/dev/null) || return 1
+    [ -d "$headers/QtWidgets" ] || [[ $(uname) == Darwin ]] || return 1
+    echo "$qmake"
+}
+
+if [ -z "$QMAKE" ]; then
+    QMAKE=$(qt6make || command -v qmake-qt5 || command -v qmake-qt4 || echo qmake)
+fi
+
+# Qt 6 needs C++17. The option set by qmake comes after the ones of faustoptflags, that ask for
+# C++14, and the last one is used.
+QTCONFIG=""
+if [[ "$("$QMAKE" -query QT_VERSION 2>/dev/null || true)" == 6.* ]]; then
+    QTCONFIG="CONFIG+=c++17"
+fi

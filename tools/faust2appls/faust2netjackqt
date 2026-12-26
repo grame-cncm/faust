@@ -50,9 +50,9 @@ if [ "$#" -eq 0 ]; then
 fi
 
 #-------------------------------------------------------------------------------
-# Search for qmake or qmake-qt4
+# Choose the version of Qt: sets QMAKE and QTCONFIG
 
-QMAKE=$(which qmake-qt4 || echo qmake)
+. faustqmake
 
 #-------------------------------------------------------------------
 # Analyze command arguments :
@@ -169,7 +169,7 @@ EndOfCode
     # compile c++ to binary
     (
         cd "$TMP"
-           $QMAKE -project "QT += widgets printsupport network" "CONFIG+=warn_off" "$CLANGOPT" "INCLUDEPATH+=$CUR" "INCLUDEPATH+=$FAUSTINC" "QMAKE_CXXFLAGS=$CXXFLAGS -Wno-unused-parameter $FAUSTTOOLSFLAGS" "LIBS+=$ARCHLIB $OSCLIBS $HTTPLIBS $HTTPLIBS1" "HEADERS+=$FAUSTINC/faust/gui/QTUI.h" "RESOURCES+= $FAUSTINC/faust/gui/Styles/$STYLE.qrc"  "$OSCDEFS" "$HTTPDEFS" "$MIDIDEFS" "$POLYDEFS"
+           $QMAKE -project "QT += widgets printsupport network" "$QTCONFIG" "CONFIG+=warn_off" "$CLANGOPT" "INCLUDEPATH+=$CUR" "INCLUDEPATH+=$FAUSTINC" "QMAKE_CXXFLAGS=$CXXFLAGS -Wno-unused-parameter $FAUSTTOOLSFLAGS" "LIBS+=$ARCHLIB $OSCLIBS $HTTPLIBS $HTTPLIBS1" "HEADERS+=$FAUSTINC/faust/gui/QTUI.h" "RESOURCES+= $FAUSTINC/faust/gui/Styles/$STYLE.qrc"  "$OSCDEFS" "$HTTPDEFS" "$MIDIDEFS" "$POLYDEFS"
         $QMAKE $SPEC QMAKE_CFLAGS_ISYSTEM=-I
         make
     ) > /dev/null || exit

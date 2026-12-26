@@ -25,9 +25,9 @@ fi
 ARCHLIB="`pkg-config --cflags --libs jack`"
 
 #-------------------------------------------------------------------------------
-# Search for qmake or qmake-qt4
+# Choose the version of Qt: sets QMAKE and QTCONFIG
 
-QMAKE=$(which qmake-qt5 || which qmake-qt4 || echo qmake)
+. faustqmake
 
 echoHelp()
 {
@@ -245,7 +245,7 @@ EndOfCode
     # compile c++ to binary
     (
         cd "$TMP"
-        $QMAKE -project "QT += widgets printsupport network" "CONFIG+=warn_off" "$CLANGOPT" "INCLUDEPATH+=$FAUSTINC" "INCLUDEPATH+=$SOUNDFILEINC" "QMAKE_CXXFLAGS=$CXXFLAGS -Wno-unused-parameter $FAUSTTOOLSFLAGS" "QMAKE_LFLAGS=$LFLAGS" "LIBS+=$ARCHLIB $SOUNDFILELIBS $SAMPLERATELIBS $OSCLIBS $HTTPLIBS $HTTPLIBS1" "HEADERS+=$FAUSTINC/faust/gui/QTUI.h" "RESOURCES+= $FAUSTINC/faust/gui/Styles/$STYLE.qrc" "$OSCDEFS" "$REMOTEDEFS" "$HTTPDEFS" "$QRDEFS" "$POLYDEFS" "$MIDIDEFS" "$SOUNDFILEDEFS" "$CONVOLVEDEFS" "$SAMPLERATEDEFS" "$PRESETDEFS"
+        $QMAKE -project "QT += widgets printsupport network" "$QTCONFIG" "CONFIG+=warn_off" "$CLANGOPT" "INCLUDEPATH+=$FAUSTINC" "INCLUDEPATH+=$SOUNDFILEINC" "QMAKE_CXXFLAGS=$CXXFLAGS -Wno-unused-parameter $FAUSTTOOLSFLAGS" "QMAKE_LFLAGS=$LFLAGS" "LIBS+=$ARCHLIB $SOUNDFILELIBS $SAMPLERATELIBS $OSCLIBS $HTTPLIBS $HTTPLIBS1" "HEADERS+=$FAUSTINC/faust/gui/QTUI.h" "RESOURCES+= $FAUSTINC/faust/gui/Styles/$STYLE.qrc" "$OSCDEFS" "$REMOTEDEFS" "$HTTPDEFS" "$QRDEFS" "$POLYDEFS" "$MIDIDEFS" "$SOUNDFILEDEFS" "$CONVOLVEDEFS" "$SAMPLERATEDEFS" "$PRESETDEFS"
         $QMAKE $SPEC QMAKE_CFLAGS_ISYSTEM=-I
         make
     ) > /dev/null || exit

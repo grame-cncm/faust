@@ -161,7 +161,7 @@ The most commonly used `faust2` scripts are:
     faust2sig               : SVG signal
     faust2jaqt              : JACK application with Qt UI
 
-Obviously, the corresponding dependencies for each of them must be installed on your system for compilation to be successful. For example, if you use `faust2jaqt`, JACK and Qt libraries must be installed.
+Obviously, the corresponding dependencies for each of them must be installed on your system for compilation to be successful. For example, if you use `faust2jaqt`, JACK and Qt libraries must be installed. On Linux the scripts with a Qt interface use Qt 6 when it is installed (package `qt6-base-dev` on Debian and Ubuntu), and Qt 5 otherwise. The variable `QMAKE` chooses another one, for example `QMAKE=/usr/lib/qt5/bin/qmake faust2jaqt yourCode.dsp`.
 
 ## Documentation and Resources
 
