@@ -27,7 +27,7 @@ echoHelp()
     echo "Compiles several Faust programs to JACK and QT"
     option
     options -httpd -osc
-    option "-style <style>" "the look of the interface: Hardware (default), Modular, Grey, Blue, Salmon or Default"
+    option "-style <style>" "the look of the interface: Modular (default), Hardware, Grey, Blue, Salmon or Default"
     option "Faust options"
     exit
 }
@@ -49,7 +49,7 @@ QTDEFS=""
 
 OSCINC=""
 OSCLIB=""
-STYLE="Hardware"
+STYLE="Modular"
 HTTPDEFS=""
 HTTPLIBS=""
 DEPLOY=""
@@ -68,7 +68,7 @@ do
         shift
         STYLE=$1
         if ! [ -f "$FAUSTINC/faust/gui/Styles/$STYLE.qrc" ]; then
-            echo "Error: unknown style '$STYLE', it must be Hardware, Modular, Grey, Blue, Salmon or Default" >&2
+            echo "Error: unknown style '$STYLE', it must be Modular, Hardware, Grey, Blue, Salmon or Default" >&2
             exit 1
         fi
     elif [ $p = "-osc" ]; then

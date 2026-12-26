@@ -2712,6 +2712,35 @@ protected:
         }
     }
     
+    // The label and the value of a horizontal slider, on one line, above its two ends
+    void moveToTitle(QWidget* readout)
+    {
+        QWidget* content = fGroupStack.top();
+        QVBoxLayout* rows = static_cast<QVBoxLayout*>(content->parentWidget()->layout());
+        QHBoxLayout* line = new QHBoxLayout();
+        line->setSpacing(8);
+        QLabel* title = dynamic_cast<QLabel*>(rows->itemAt(0)->widget());
+        if (title) {
+            rows->removeWidget(title);
+            title->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+            title->setIndent(5);
+#ifdef __APPLE__
+            title->setContentsMargins(0, 2, 0, 0);     // on the base line of the value
+#endif
+            line->addWidget(title);
+        }
+        line->addStretch(1);
+        content->layout()->removeWidget(readout);
+        static_cast<QDoubleSpinBox*>(readout)->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        readout->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+        line->addWidget(readout);
+        rows->insertLayout(0, line);
+        rows->setSpacing(1);
+        // the line stays next to its slider in a high tab
+        rows->insertStretch(0);
+        rows->addStretch();
+    }
+    
     // The box of the current control keeps its height, and takes the width of its group
     void fixControlHeight()
     {
@@ -2802,7 +2831,7 @@ public:
     {
         QString styleSheet("");
         // the one of the resources of the application
-        const char* names[] = {"Hardware", "Modular", "Grey", "Blue", "Salmon", "Default"};
+        const char* names[] = {"Modular", "Hardware", "Grey", "Blue", "Salmon", "Default"};
         
         for (int i = 0; i < 5; i++) {
             QFile file(QString(":/%1.qss").arg(names[i]));
@@ -3300,14 +3329,11 @@ public:
         if (hwLook::enabled()) {
             // readouts of the same width in most cases, to align the faders of a group
             QLayout* row = fGroupStack.top()->layout();
-            row->itemAt(row->count() - 1)->widget()->setMinimumWidth(hwLook::modular() ? 62 : 82);
+            QWidget* readout = row->itemAt(row->count() - 1)->widget();
             if (hwLook::modular()) {
-                // the label above the left end of the slider, not above the printed value
-                QLabel* title = dynamic_cast<QLabel*>(fGroupStack.top()->parentWidget()->layout()->itemAt(0)->widget());
-                if (title) {
-                    title->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
-                    title->setIndent(5);
-                }
+                moveToTitle(readout);
+            } else {
+                readout->setMinimumWidth(82);
             }
             fixControlHeight();
         }

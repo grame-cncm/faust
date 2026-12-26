@@ -27,7 +27,7 @@ DEBUG=false
 
 OSCDEFS=""
 OSCLIB=""
-STYLE="Hardware"
+STYLE="Modular"
 POLY="POLY"
 DEPLOY="yes"
 EFFECT=""
@@ -54,7 +54,7 @@ echoHelp()
     echo "Compiles Faust programs to CoreAudio and QT"
     option
     options -httpd -osc -remote -midi -qrcode -soundfile
-    option "-style <style>" "the look of the interface: Hardware (default), Modular, Grey, Blue, Salmon or Default"
+    option "-style <style>" "the look of the interface: Modular (default), Hardware, Grey, Blue, Salmon or Default"
     option "-opt native' to activate the best compilation options for the native CPU"
     option "-opt generic' to activate the best compilation options for a generic CPU"
     option "-nvoices <num>"
@@ -136,7 +136,7 @@ do
         shift
         STYLE=$1
         if ! [ -f "$FAUSTINC/faust/gui/Styles/$STYLE.qrc" ]; then
-            echo "Error: unknown style '$STYLE', it must be Hardware, Modular, Grey, Blue, Salmon or Default" >&2
+            echo "Error: unknown style '$STYLE', it must be Modular, Hardware, Grey, Blue, Salmon or Default" >&2
             exit 1
         fi
     elif [ $p = "-osc" ]; then

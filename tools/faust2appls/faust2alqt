@@ -42,7 +42,7 @@ QMAKE=$(which qmake-qt4 || echo qmake)
 OSCINC=""
 QTDEFS=""
 OSCLIB=""
-STYLE="Hardware"
+STYLE="Modular"
 
 echoHelp()
 {
@@ -52,7 +52,7 @@ echoHelp()
     echo "Compiles Faust programs to ALSA and QT"
     option
     options -httpd -osc -midi -qrcode -soundfile
-    option "-style <style>" "the look of the interface: Hardware (default), Modular, Grey, Blue, Salmon or Default"
+    option "-style <style>" "the look of the interface: Modular (default), Hardware, Grey, Blue, Salmon or Default"
     option "-nvoices <num>"
     option "-effect <effect.dsp>"
     option "-effect auto"
@@ -96,7 +96,7 @@ do
         shift
         STYLE=$1
         if ! [ -f "$FAUSTINC/faust/gui/Styles/$STYLE.qrc" ]; then
-            echo "Error: unknown style '$STYLE', it must be Hardware, Modular, Grey, Blue, Salmon or Default" >&2
+            echo "Error: unknown style '$STYLE', it must be Modular, Hardware, Grey, Blue, Salmon or Default" >&2
             exit 1
         fi
     elif [ $p = "-osc" ]; then
