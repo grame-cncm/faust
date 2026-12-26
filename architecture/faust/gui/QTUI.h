@@ -2213,6 +2213,17 @@ public:
         return QSize(evenWidth(s.width()), s.height());
     }
 
+    // The control keeps its width, on the axis of its box, even under a longer name: a menu, an
+    // entry or a display would fill the box
+    void keepWidth()
+    {
+        QLayout* l = fContent->layout();
+        for (int i = 0; i < l->count(); i++) {
+            if (l->itemAt(i)->widget() == control()) l->itemAt(i)->setAlignment(l->itemAt(i)->alignment() | Qt::AlignHCenter);
+        }
+        l->invalidate();
+    }
+
     // The name above the left end of a horizontal control
     void setTitleLeft()
     {
@@ -2589,6 +2600,7 @@ struct hwAlign
     {
         if (hwControl* c = dynamic_cast<hwControl*>(w)) {
             static_cast<hwColumn*>(c->layout())->setMaxHeight(c->canGrow() ? int(kMaxHeight) : 0);
+            if (hasFixedWidth(c)) c->keepWidth();
             return;
         }
         const bool row = dynamic_cast<hwRow*>(w->layout());
