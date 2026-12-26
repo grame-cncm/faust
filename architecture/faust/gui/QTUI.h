@@ -1920,6 +1920,34 @@ protected:
         fNumbers = qMax(fNumbers, hwLook::textWidth(hwLook::font(9), number(v)));
     }
 
+    // The strokes of small digits are smoothed, and look paler than a plain line of the same
+    // color: their mean opacity on this screen, 0..1
+    static double textOpacity(double ratio)
+    {
+        static double last = 0, res = 1;
+        if (ratio == last) return res;
+        last = ratio;
+        QImage img(int(80 * ratio), int(16 * ratio), QImage::Format_ARGB32_Premultiplied);
+        img.fill(0);
+        QPainter p(&img);
+        p.scale(ratio, ratio);
+        p.setRenderHint(QPainter::TextAntialiasing, true);
+        p.setFont(hwLook::font(9));
+        p.setPen(Qt::black);
+        p.drawText(QPointF(2, 12), "0123456789");
+        p.end();
+        double sum = 0, squares = 0;
+        for (int y = 0; y < img.height(); y++) {
+            for (int x = 0; x < img.width(); x++) {
+                const double a = qAlpha(img.pixel(x, y)) / 255.0;
+                sum += a;
+                squares += a * a;
+            }
+        }
+        res = (sum > 0) ? squares / sum : 1;
+        return res;
+    }
+
     // A sign whose horizontal line is at the height y, exactly
     static void paintSign(QPainter* p, double x, double y, bool plus, const QColor& color)
     {
@@ -1947,6 +1975,13 @@ protected:
         QColor color = hwLook::ink();
         color.setAlpha(165);
         p->setPen(color);
+#if QT_VERSION >= 0x050600
+        const double ratio = devicePixelRatioF();
+#else
+        const double ratio = 1;
+#endif
+        // the marks and the signs, as dark as the numbers
+        color.setAlpha(qRound(165 * textOpacity(ratio)));
         const double high = QFontMetricsF(hwLook::font(9)).tightBoundingRect("0").height();
         if (fVertical) {
             // the middle of a pixel, for sharp lines
