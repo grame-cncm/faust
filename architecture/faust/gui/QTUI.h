@@ -1184,8 +1184,8 @@ struct modLook
  * A group: a printed frame, interrupted by the title. The first group has no frame,
  * its title is the name of the unit.
  *
- * In a synthesizer rack a group is the rack itself, one of its modules, or a tinted
- * area printed on a module.
+ * In a synthesizer rack a group is the rack itself, one of its modules, a tinted area
+ * printed on a module, or, inside such an area, controls under a printed bracket.
  */
 class hwGroup : public QWidget
 {
@@ -1196,6 +1196,7 @@ protected:
     bool    fUnit;
     bool    fRack;      // it contains modules
     bool    fModule;
+    int     fLevel;     // 1 for a group of a module, 2 for a group of this group...
 
     QFont titleFont() const
     {
@@ -1215,6 +1216,27 @@ protected:
             modLook::paintPanel(p, rect());
             p->setPen(hwLook::ink());
             p->drawText(QRect(0, 14, width(), 24), Qt::AlignCenter, fTitle);
+        } else if (fLevel > 1) {
+            // the bracket: a line on each side of the title, turned down at its end
+            const int    tw = hwLook::textWidth(titleFont(), fTitle);
+            const qreal  y  = 9.5, x0 = (width() - tw) / 2.0 - 7, x1 = (width() + tw) / 2.0 + 7;
+            p->setPen(QPen(QColor(34, 35, 40, 130), 1));
+            p->setBrush(Qt::NoBrush);
+            if (x0 > 4) {
+                QPainterPath left, right;
+                left.moveTo(x0, y);
+                left.lineTo(3.5, y);
+                left.quadTo(0.5, y, 0.5, y + 3);
+                left.lineTo(0.5, y + 6);
+                right.moveTo(x1, y);
+                right.lineTo(width() - 3.5, y);
+                right.quadTo(width() - 0.5, y, width() - 0.5, y + 3);
+                right.lineTo(width() - 0.5, y + 6);
+                p->drawPath(left);
+                p->drawPath(right);
+            }
+            p->setPen(hwLook::ink());
+            p->drawText(QRect(0, 1, width(), 17), Qt::AlignCenter, fTitle);
         } else {
             p->setPen(Qt::NoPen);
             p->setBrush(QColor(34, 35, 40, 20));
@@ -1266,7 +1288,7 @@ protected:
 
 public:
 
-    hwGroup(const QString& title, bool unit, QWidget* parent = 0) : QWidget(parent), fTitle(title), fUnit(unit), fRack(false), fModule(false)
+    hwGroup(const QString& title, bool unit, QWidget* parent = 0) : QWidget(parent), fTitle(title), fUnit(unit), fRack(false), fModule(false), fLevel(0)
     {
         if (unit) {
             setContentsMargins(4, 32, 4, 2);
@@ -1281,6 +1303,12 @@ public:
     {
         fModule = true;
         setContentsMargins(12, fTitle.isEmpty() ? 22 : 44, 12, 24);
+    }
+
+    void setLevel(int level)
+    {
+        fLevel = level;
+        if (level > 1) setContentsMargins(4, fTitle.isEmpty() ? 0 : 24, 4, 6);
     }
 
     // The first group, once it is complete: a rack when it contains groups only, else a module
@@ -2140,6 +2168,8 @@ public:
  */
 struct hwAlign
 {
+    enum { kMaxHeight = 400 };      // of a vertical slider and its name
+
     static QList<QWidget*> items(QWidget* w)
     {
         QList<QWidget*> res;
@@ -2172,12 +2202,48 @@ struct hwAlign
         return true;
     }
 
+    // The groups inside the group w, of the level given. The page of a tab is a tinted area
+    static void setLevels(QWidget* w, int level)
+    {
+        foreach (QWidget* c, items(w)) {
+            hwGroup* g = dynamic_cast<hwGroup*>(c);
+            if (g && !g->isModule()) {
+                g->setLevel(level);
+                setLevels(g, level + 1);
+            } else if (g) {
+                setLevels(g, 1);
+            } else {
+                setLevels(c, dynamic_cast<QTabWidget*>(c) ? qMax(level, 1) + 1 : level);
+            }
+        }
+    }
+
+    // The height that a widget can use
+    static int maxHeight(QWidget* w)
+    {
+        if (!canGrow(w)) return w->sizeHint().height();
+        if (dynamic_cast<hwControl*>(w)) return kMaxHeight;
+        if (dynamic_cast<QTabWidget*>(w)) return QWIDGETSIZE_MAX;
+        const bool column = dynamic_cast<hwColumn*>(w->layout());
+        int res = 0, n = 0;
+        foreach (QWidget* c, items(w)) {
+            if (isEmpty(c)) continue;
+            const int h = maxHeight(c);
+            if (h == QWIDGETSIZE_MAX) return h;
+            res = column ? res + h : qMax(res, h);
+            n++;
+        }
+        if (column && n > 1) res += (n - 1) * w->layout()->spacing();
+        const QMargins m = w->contentsMargins();
+        return res + m.top() + m.bottom();
+    }
+
     static bool hasFixedWidth(QWidget* w) { return w->sizePolicy().horizontalPolicy() == QSizePolicy::Maximum; }
 
     static void arrange(QWidget* w)
     {
         if (hwControl* c = dynamic_cast<hwControl*>(w)) {
-            static_cast<hwColumn*>(c->layout())->setMaxHeight(c->canGrow() ? 400 : 0);
+            static_cast<hwColumn*>(c->layout())->setMaxHeight(c->canGrow() ? int(kMaxHeight) : 0);
             return;
         }
         foreach (QWidget* c, items(w)) arrange(c);
@@ -2218,7 +2284,12 @@ struct hwAlign
     static void arrangeColumn(QWidget* w, hwColumn* column)
     {
         const bool grows = canGrow(w);
-        if (!grows) column->setMaxHeight(0);
+        if (!grows) {
+            column->setMaxHeight(0);
+        } else if (maxHeight(w) < QWIDGETSIZE_MAX) {
+            const QMargins m = w->contentsMargins();
+            column->setMaxHeight(maxHeight(w) - m.top() - m.bottom());
+        }
         QList<QWidget*> rows;
         QList<hwSwitch*> switches;
         bool centered = false;
@@ -2230,6 +2301,7 @@ struct hwAlign
             }
             if (dynamic_cast<hwCell*>(c)) continue;
             if (grows && !canGrow(c)) c->setSizePolicy(c->sizePolicy().horizontalPolicy(), QSizePolicy::Maximum);
+            if (canGrow(c)) c->setMaximumHeight(maxHeight(c));
             if (isGridRow(c)) rows << c;
         }
         // one switch among controls on the axis of the column
@@ -3173,6 +3245,7 @@ protected:
         for (int i = 0; i < fGeneralLayout->count(); i++) {
             QWidget* w = fGeneralLayout->itemAt(i)->widget();
             if (!w) continue;
+            hwAlign::setLevels(w, 1);
             hwAlign::arrange(w);
             groups << w;
             grows = grows || hwAlign::canGrow(w);
