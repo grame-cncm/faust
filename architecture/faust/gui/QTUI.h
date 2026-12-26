@@ -1891,8 +1891,9 @@ protected:
 
 public:
 
-    // width of the glass, step of the LEDs, margin at both ends, place of the texts of the scale
-    enum { kBar = 14, kPitch = 5, kEnd = 6, kMark = 9 };
+    // width of the glass, step of the LEDs, margin at both ends, place of the texts of the
+    // scale, width of a sign
+    enum { kBar = 14, kPitch = 5, kEnd = 6, kMark = 7, kSign = 5 };
 
 protected:
 
@@ -1905,64 +1906,63 @@ protected:
         return (hi != lo) ? qBound(0.0, (x - lo) / (hi - lo), 1.0) : 0.0;
     }
 
-    // The parts of the text of a mark. The sign has the width of a plus in both cases
-    struct Mark
-    {
-        QString fSign, fWhole, fFraction;
-
-        Mark(double v, bool dB)
-        {
-            const QString text = QString::number(std::fabs(v), 'g', 4);
-            const int     point = text.indexOf('.');
-            fSign     = (v < 0) ? QString(QChar(0x2212)) : ((dB && v > 0) ? "+" : "");
-            fWhole    = (point < 0) ? text : text.left(point);
-            fFraction = (point < 0) ? QString() : text.mid(point);
-        }
-    };
-
-    // The columns of a vertical scale: the signs, the units aligned on their right, the decimals
+    // The width of the column of the signs, 0 without any, and the one of the numbers
     int fSigns;
-    int fWholes;
-    int fFractions;
+    int fNumbers;
+
+    static QString number(double v) { return QString::number(std::fabs(v), 'g', 4); }
+
+    bool hasSign(double v) const { return v < 0 || (fdB && v > 0); }
 
     void addMark(double v)
     {
-        const Mark  m(v, fdB);
-        const QFont f = hwLook::font(9);
-        if (!m.fSign.isEmpty()) fSigns = hwLook::textWidth(f, "+") + 1;
-        fWholes    = qMax(fWholes, hwLook::textWidth(f, m.fWhole));
-        fFractions = qMax(fFractions, hwLook::textWidth(f, m.fFraction));
+        if (hasSign(v)) fSigns = kSign + 2;
+        fNumbers = qMax(fNumbers, hwLook::textWidth(hwLook::font(9), number(v)));
     }
 
+    // A sign whose horizontal line is at the height y, exactly
+    static void paintSign(QPainter* p, double x, double y, bool plus, const QColor& color)
+    {
+        p->fillRect(QRectF(x, y - 0.5, kSign, 1), color);
+        if (plus) {
+            p->fillRect(QRectF(x + kSign / 2.0 - 0.5, y - kSign / 2.0, 1, (kSign - 1) / 2.0), color);
+            p->fillRect(QRectF(x + kSign / 2.0 - 0.5, y + 0.5, 1, (kSign - 1) / 2.0), color);
+        }
+    }
+
+    // A mark, its sign and its number, of the same color. Along a vertical meter: a column of
+    // marks, a column of signs in line with them, a column of numbers aligned on their left
     void paintMark(QPainter* p, double v, double length, std::vector<double>& used) const
     {
-        const double pos = position(v) * length;
-        const Mark   m(v, fdB);
-        const QFont  f = hwLook::font(9);
-        const double digits = hwLook::textWidth(f, m.fWhole + m.fFraction);
-        const double sign = m.fSign.isEmpty() ? 0 : hwLook::textWidth(f, "+") + 1;
-        const double size = fVertical ? 10 : digits + 2 * sign + 6;
+        const double  pos    = position(v) * length;
+        const QString text   = number(v);
+        const double  digits = hwLook::textWidth(hwLook::font(9), text);
+        const double  sign   = hasSign(v) ? kSign + 2 : 0;
+        const double  size   = fVertical ? 10 : digits + 2 * sign + 6;
         for (size_t i = 0; i + 1 < used.size(); i += 2) {
             if (std::fabs(used[i] - pos) < (used[i + 1] + size) / 2) return;
         }
         used.push_back(pos);
         used.push_back(size);
-        const int align = Qt::AlignVCenter | Qt::TextDontClip;
+        QColor color = hwLook::ink();
+        color.setAlpha(165);
+        p->setPen(color);
+        const double high = QFontMetricsF(hwLook::font(9)).tightBoundingRect("0").height();
         if (fVertical) {
-            const double y = height() - kEnd - pos;
+            // the middle of a pixel, for sharp lines
+            const double y = std::floor(height() - kEnd - pos) + 0.5;
             const double x = kBar + kMark;
-            // short and pale, not to be read as a minus
-            p->fillRect(QRectF(kBar, y - 0.5, 3.5, 1), hwLook::faint());
-            p->drawText(QRectF(x, y - 7, fSigns, 14), align | Qt::AlignLeft, m.fSign);
-            p->drawText(QRectF(x + fSigns, y - 7, fWholes, 14), align | Qt::AlignRight, m.fWhole);
-            p->drawText(QRectF(x + fSigns + fWholes, y - 7, fFractions, 14), align | Qt::AlignLeft, m.fFraction);
+            p->fillRect(QRectF(kBar, y - 0.5, 3, 1), color);
+            if (sign > 0) paintSign(p, x, y, v > 0, color);
+            p->drawText(QPointF(x + fSigns, y + high / 2), text);
         } else {
-            // the digits are centered on the mark, the sign is before them. The ends stay inside
-            const double x = kEnd + pos;
-            p->fillRect(QRectF(x - 0.5, kBar, 1, 3.5), hwLook::faint());
+            // the number is centered on its mark, the sign is before it. The ends stay inside
+            const double x    = std::floor(kEnd + pos) + 0.5;
             const double left = qBound(sign, x - digits / 2, width() - digits);
-            p->drawText(QRectF(left - sign, kBar + 5, sign, 12), align | Qt::AlignLeft, m.fSign);
-            p->drawText(QRectF(left, kBar + 5, digits, 12), align | Qt::AlignLeft, m.fWhole + m.fFraction);
+            const double y    = kBar + 11.5;
+            p->fillRect(QRectF(x - 0.5, kBar, 1, 3), color);
+            if (sign > 0) paintSign(p, std::floor(left - sign), y, v > 0, color);
+            p->drawText(QPointF(left, y + high / 2), text);
         }
     }
 
@@ -2026,7 +2026,7 @@ protected:
 
 public:
 
-    hwMeter(FAUSTFLOAT lo, FAUSTFLOAT hi, bool vertical, bool dB) : AbstractDisplay(lo, hi), fVertical(vertical), fdB(dB), fSigns(0), fWholes(0), fFractions(0)
+    hwMeter(FAUSTFLOAT lo, FAUSTFLOAT hi, bool vertical, bool dB) : AbstractDisplay(lo, hi), fVertical(vertical), fdB(dB), fSigns(0), fNumbers(0)
     {
         addMark(lo);
         addMark(hi);
@@ -2044,7 +2044,7 @@ public:
     virtual QSize sizeHint() const
     {
         if (!fVertical) return QSize(220, kBar + 18);
-        return QSize(kBar + kMark + fSigns + fWholes + fFractions + 1, 170);
+        return QSize(kBar + kMark + fSigns + fNumbers + 1, 170);
     }
 };
 
