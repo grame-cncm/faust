@@ -1551,7 +1551,7 @@ public:
 
 /**
  * A control placed in a row of the modular look: its name on the line of the names, and
- * below it the control itself, centered in a cell as high as the highest one of the row.
+ * below it the control itself, on the axis of the row.
  */
 struct hwCell
 {
@@ -1562,8 +1562,18 @@ struct hwCell
     virtual ~hwCell() {}
     virtual bool isTitled() const = 0;
     virtual void reserveTitle() = 0;            // an empty name, when another one of the row has a name
-    virtual int  cellHeight() const = 0;        // 0 for a control that is not centered
-    virtual void setCellHeight(int h) = 0;
+    // the heights of the control above and below its axis, 0 and 0 for one that is not on the
+    // axis of the row
+    struct Body
+    {
+        int fUp;
+        int fDown;
+        Body(int up, int down) : fUp(up), fDown(down) {}
+        Body expandedTo(const Body& b) const { return Body(qMax(fUp, b.fUp), qMax(fDown, b.fDown)); }
+    };
+    virtual Body body() const = 0;
+    // the heights of the row, at least the ones of the control
+    virtual void setRow(const Body& row) = 0;
     // the space above the name, for the titles of the groups around, and below the control
     virtual void setSpace(int above, int below) = 0;
 
@@ -1615,8 +1625,9 @@ class hwButton : public QPushButton, public hwCell
 protected:
 
     bool fTitled;
-    int  fCell;
+    Body fRow;
     int  fTop;
+    int  fBottom;
 
     int top() const { return fTop + (fTitled ? kTitle + kGap : 0); }
 
@@ -1626,7 +1637,7 @@ protected:
         p.setRenderHint(QPainter::Antialiasing, true);
         const bool   on = isDown() || isChecked();
         if (hwLook::modular()) {
-            modLook::paintButton(&p, QPointF(width() / 2.0, top() + fCell / 2.0), 14, on, hasFocus(), modLook::light());
+            modLook::paintButton(&p, QPointF(width() / 2.0, top() + fRow.fUp), 14, on, hasFocus(), modLook::light());
             paintTitle(&p, fTop, width(), text());
             return;
         }
@@ -1661,7 +1672,7 @@ protected:
 
 public:
 
-    hwButton(const QString& label) : QPushButton(label), fTitled(!label.isEmpty()), fCell(36), fTop(0)
+    hwButton(const QString& label) : QPushButton(label), fTitled(!label.isEmpty()), fRow(18, 18), fTop(0), fBottom(0)
     {
         setAttribute(Qt::WA_Hover, true);
         setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
@@ -1669,7 +1680,7 @@ public:
 
     virtual QSize sizeHint() const
     {
-        if (hwLook::modular()) return QSize(qMax(36, hwLook::textWidth(hwLook::font(11, true), text())) + 2 * kPad, top() + fCell);
+        if (hwLook::modular()) return QSize(qMax(36, hwLook::textWidth(hwLook::font(11, true), text())) + 2 * kPad, top() + fRow.fUp + fRow.fDown + fBottom);
         return QSize(qMax(64, hwLook::textWidth(hwLook::font(11, true, 0.5), text()) + 30), 36);
     }
 
@@ -1677,9 +1688,9 @@ public:
 
     virtual bool isTitled() const { return fTitled; }
     virtual void reserveTitle() { fTitled = true; updateGeometry(); }
-    virtual int  cellHeight() const { return fCell; }
-    virtual void setCellHeight(int h) { fCell = qMax(h, fCell); updateGeometry(); }
-    virtual void setSpace(int above, int) { fTop = above; updateGeometry(); }
+    virtual Body body() const { return fRow; }
+    virtual void setRow(const Body& row) { fRow = fRow.expandedTo(row); updateGeometry(); }
+    virtual void setSpace(int above, int below) { fTop = above; fBottom = below; updateGeometry(); }
 };
 
 /**
@@ -1693,8 +1704,9 @@ protected:
 
     bool fNameAbove;
     bool fTitled;
-    int  fCell;
+    Body fRow;
     int  fTop;
+    int  fBottom;
 
     int top() const { return fTop + (fTitled ? kTitle + kGap : 0); }
 
@@ -1705,7 +1717,7 @@ protected:
         const bool  on = isChecked();
         const qreal y  = height() / 2.0;
         if (hwLook::modular() && fNameAbove) {
-            const QPointF c(width() / 2.0, top() + fCell / 2.0);
+            const QPointF c(width() / 2.0, top() + fRow.fUp);
             modLook::paintKey(&p, c, on, hasFocus(), QColor(255, 70, 50));
             paintTitle(&p, fTop, width(), text());
             return;
@@ -1759,14 +1771,14 @@ protected:
 
 public:
 
-    hwSwitch(const QString& label) : QCheckBox(label), fNameAbove(false), fTitled(!label.isEmpty()), fCell(32), fTop(0)
+    hwSwitch(const QString& label) : QCheckBox(label), fNameAbove(false), fTitled(!label.isEmpty()), fRow(16, 16), fTop(0), fBottom(0)
     {
         setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
     }
 
     virtual QSize sizeHint() const
     {
-        if (fNameAbove) return QSize(qMax(32, hwLook::textWidth(hwLook::font(11, true), text())) + 2 * kPad, top() + fCell);
+        if (fNameAbove) return QSize(qMax(32, hwLook::textWidth(hwLook::font(11, true), text())) + 2 * kPad, top() + fRow.fUp + fRow.fDown + fBottom);
         if (hwLook::modular()) return QSize(2 * kPad + 34 + hwLook::textWidth(hwLook::font(11, true), text()), 34);
         return QSize(72 + hwLook::textWidth(hwLook::font(11, true), text()), 30);
     }
@@ -1782,9 +1794,9 @@ public:
 
     virtual bool isTitled() const { return fTitled; }
     virtual void reserveTitle() { fTitled = true; updateGeometry(); }
-    virtual int  cellHeight() const { return fCell; }
-    virtual void setCellHeight(int h) { fCell = qMax(h, fCell); updateGeometry(); }
-    virtual void setSpace(int above, int) { fTop = above; updateGeometry(); }
+    virtual Body body() const { return fRow; }
+    virtual void setRow(const Body& row) { fRow = fRow.expandedTo(row); updateGeometry(); }
+    virtual void setSpace(int above, int below) { fTop = above; fBottom = below; updateGeometry(); }
 };
 
 /**
@@ -2230,22 +2242,23 @@ public:
         if (!isTitled()) static_cast<QVBoxLayout*>(layout())->insertSpacing(0, kTitle + kGap);
     }
 
-    virtual int cellHeight() const
+    virtual Body body() const
     {
         // the positions of a vertical selector start under its name
         const bool selector = dynamic_cast<QGroupBox*>(control()) && dynamic_cast<QVBoxLayout*>(control()->layout());
-        if (!control() || canGrow() || selector) return 0;
-        return control()->sizeHint().expandedTo(control()->minimumSize()).boundedTo(control()->maximumSize()).height();
+        if (!control() || canGrow() || selector) return Body(0, 0);
+        const int h = control()->sizeHint().expandedTo(control()->minimumSize()).boundedTo(control()->maximumSize()).height();
+        // the axis of a meter is the one of its bar, not of its scale
+        const int up = dynamic_cast<hwMeter*>(control()) ? hwMeter::kBar / 2 : h / 2;
+        return Body(up, h - up);
     }
 
-    virtual void setCellHeight(int h)
+    virtual void setRow(const Body& row)
     {
-        const int size = cellHeight();
-        if (size == 0) return;
-        // the axis of a meter is the one of its bar, not of its scale
-        const int axis   = dynamic_cast<hwMeter*>(control()) ? hwMeter::kBar / 2 : size / 2;
-        const int before = qMax(0, h / 2 - axis);
-        const int after  = qMax(0, h - before - size);
+        const Body b = body();
+        if (b.fUp + b.fDown == 0) return;
+        const int before = qMax(0, row.fUp - b.fUp);
+        const int after  = qMax(0, row.fDown - b.fDown);
         QBoxLayout* l = static_cast<QBoxLayout*>(fContent->layout());
         if (l->direction() == QBoxLayout::TopToBottom) {
             l->insertSpacing(1, after);
@@ -2280,16 +2293,32 @@ public:
 
     void setLevel(int level) { fLevel = level; }
 
-    // the size of the pages, at least the width of the bar and of the space on both sides of it
-    virtual QSize sizeHint() const { return widen(QTabWidget::sizeHint()); }
-    virtual QSize minimumSizeHint() const { return widen(QTabWidget::minimumSizeHint()); }
+    // the bar and the highest page, without the space that some styles add around the pages
+    virtual QSize sizeHint() const
+    {
+        QSize pages(0, 0);
+        for (int i = 0; i < count(); i++) pages = pages.expandedTo(widget(i)->sizeHint());
+        return addBar(pages);
+    }
+
+    virtual QSize minimumSizeHint() const
+    {
+        QSize pages(0, 0);
+        for (int i = 0; i < count(); i++) pages = pages.expandedTo(widget(i)->minimumSizeHint());
+        return addBar(pages);
+    }
 
 private:
 
     // kBar is the place of the tab bar in the style sheet
     enum { kBar = 8 };
 
-    QSize widen(const QSize& size) const { return size.expandedTo(QSize(tabBar()->sizeHint().width() + 2 * kBar, 0)); }
+    // at least the width of the bar and of the space on both sides of it
+    QSize addBar(const QSize& pages) const
+    {
+        const QSize bar = tabBar()->sizeHint();
+        return QSize(qMax(pages.width(), bar.width() + 2 * kBar), pages.height() + bar.height());
+    }
 };
 
 /**
@@ -2583,17 +2612,17 @@ struct hwAlign
     {
         QList<hwCell*> cells;
         bool titled = false;
-        int  height = 0;
+        hwCell::Body row(0, 0);
         foreach (QWidget* c, controls(w)) {
             hwCell* cell = dynamic_cast<hwCell*>(c);
             if (!cell) continue;
             cells << cell;
             titled = titled || cell->isTitled();
-            height = qMax(height, cell->cellHeight());
+            row = row.expandedTo(cell->body());
         }
         foreach (hwCell* cell, cells) {
             if (titled) cell->reserveTitle();
-            if (cells.size() > 1) cell->setCellHeight(height);
+            cell->setRow(row);
         }
         int above = 0, below = 0;
         foreach (QWidget* c, items(w)) {
