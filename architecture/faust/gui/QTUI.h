@@ -1543,6 +1543,8 @@ public:
     {
         if (o == Qt::Vertical) {
             setMinimumSize(44, 170);
+            // it shares the height of a column with the meters, that are not expanding
+            if (hwLook::modular()) setSizePolicy(sizePolicy().horizontalPolicy(), QSizePolicy::Preferred);
         } else {
             setMinimumSize(170, 38);
         }
@@ -2289,7 +2291,11 @@ protected:
 
 public:
 
-    hwTabs(QWidget* parent = 0) : QTabWidget(parent), fLevel(1) {}
+    hwTabs(QWidget* parent = 0) : QTabWidget(parent), fLevel(1)
+    {
+        // they share the height of a column with the other parts, that are not expanding
+        setSizePolicy(sizePolicy().horizontalPolicy(), QSizePolicy::Preferred);
+    }
 
     void setLevel(int level) { fLevel = level; }
 
@@ -2658,12 +2664,6 @@ struct hwAlign
     static void arrangeColumn(QWidget* w, hwColumn* column)
     {
         const bool grows = canGrow(w);
-        if (!grows) {
-            column->setMaxHeight(0);
-        } else if (maxHeight(w) < QWIDGETSIZE_MAX) {
-            const QMargins m = w->contentsMargins();
-            column->setMaxHeight(maxHeight(w) - m.top() - m.bottom());
-        }
         QList<QWidget*> rows;
         QList<hwSwitch*> switches;
         bool centered = false;
@@ -2673,15 +2673,23 @@ struct hwAlign
             } else if (dynamic_cast<hwCell*>(c)) {
                 centered = centered || hasFixedWidth(c);
             }
+            // what a part cannot use is for the other ones
+            if (canGrow(c)) c->setMaximumHeight(maxHeight(c));
             if (dynamic_cast<hwCell*>(c)) continue;
             if (grows && !canGrow(c)) c->setSizePolicy(c->sizePolicy().horizontalPolicy(), QSizePolicy::Maximum);
-            if (canGrow(c)) c->setMaximumHeight(maxHeight(c));
             if (isGridRow(c)) rows << c;
         }
         // one switch among controls on the axis of the column
         if (switches.size() == 1 && centered) {
             switches[0]->setNameAbove();
             column->setAlignment(switches[0], Qt::AlignHCenter);
+        }
+        // once the place of the name of a switch is known
+        if (!grows) {
+            column->setMaxHeight(0);
+        } else if (maxHeight(w) < QWIDGETSIZE_MAX) {
+            const QMargins m = w->contentsMargins();
+            column->setMaxHeight(maxHeight(w) - m.top() - m.bottom());
         }
         // the grid: the cells of a column have the same width
         while (!rows.isEmpty()) {
