@@ -2279,6 +2279,17 @@ public:
     hwTabs(QWidget* parent = 0) : QTabWidget(parent), fLevel(1) {}
 
     void setLevel(int level) { fLevel = level; }
+
+    // the size of the pages, at least the width of the bar and of the space on both sides of it
+    virtual QSize sizeHint() const { return widen(QTabWidget::sizeHint()); }
+    virtual QSize minimumSizeHint() const { return widen(QTabWidget::minimumSizeHint()); }
+
+private:
+
+    // kBar is the place of the tab bar in the style sheet
+    enum { kBar = 8 };
+
+    QSize widen(const QSize& size) const { return size.expandedTo(QSize(tabBar()->sizeHint().width() + 2 * kBar, 0)); }
 };
 
 /**

@@ -180,6 +180,13 @@ QTabWidget::tab-bar {
 left: 8px;
 }
 
+/* the font of the bar, with which Qt measures the names of the tabs */
+
+QTabBar {
+font-size: 11px;
+font-weight: bold;
+}
+
 QTabBar::tab {
 background: rgba(0, 0, 0, 13%);
 border-top-left-radius: 5px;
