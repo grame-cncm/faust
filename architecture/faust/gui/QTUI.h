@@ -985,7 +985,7 @@ struct hwLook
 
 /**
  * The modules of a synthesizer rack: light panels screwed on their rails, black knobs with
- * a white line, sliders with a light in the cap, round buttons, lit keys, black displays. Flat
+ * a white line, sliders with the same line on their cap, round buttons, lit keys, black displays. Flat
  * drawings, where hwLook imitates the materials.
  */
 struct modLook
@@ -1107,22 +1107,26 @@ struct modLook
         for (int i = 0; i <= 10; i++) {
             const bool  major = (i % 5 == 0);
             const qreal y = a + (b - a) * i / 10;
-            p->setPen(scalePen(major, false));
+            p->setPen(scalePen(major, active));
             p->drawLine(QPointF(c - (major ? 16 : 14), y), QPointF(c - 11, y));
             p->drawLine(QPointF(c + 11, y), QPointF(c + (major ? 16 : 14), y));
         }
-        // the rail, engraved in the panel, and its slot
+        // the rail: a shallow cut in the panel, whose upper edge casts a small shadow
         const QRectF rail(c - 6, a - len / 2 - 4, 12, b - a + len + 7);
+        QPainterPath cut, below;
+        cut.addRoundedRect(rail, 5, 5);
+        below.addRoundedRect(rail.translated(down), 5, 5);
         p->setPen(Qt::NoPen);
-        p->setBrush(QColor(255, 255, 255, 190));
-        p->drawRoundedRect(rail.translated(down), 5, 5);
-        p->setBrush(QColor(150, 151, 156));
-        p->drawRoundedRect(rail, 5, 5);
-        p->setBrush(QColor(178, 179, 183));
-        p->drawRoundedRect(rail.adjusted(1, 1, -1, -1), 4, 4);
+        p->fillPath(below.subtracted(cut), QColor(255, 255, 255, 230));
+        p->fillPath(cut, QColor(0, 0, 0, 13));
+        for (int i = 1; i <= 3; i++) {
+            QPainterPath lit;
+            lit.addRoundedRect(rail.adjusted(0.35 * i, 0.35 * i, -0.35 * i, -0.35 * i).translated(down * (0.65 * i)), 5, 5);
+            p->fillPath(cut.subtracted(lit), QColor(0, 0, 0, 26));
+        }
         p->setBrush(QColor(74, 75, 80));
         p->drawRoundedRect(QRectF(c - 1.5, a - 3, 3, b - a + 6), 1.5, 1.5);
-        // the cap, its grips and its light
+        // the cap, its grips and its white line
         const QRectF r(c - 11, pos - len / 2, 22, len);
         p->setBrush(QColor(0, 0, 0, 45));
         p->drawRoundedRect(r.translated(down * 3).adjusted(-0.7, -0.7, 0.7, 0.7), 4, 4);
@@ -1145,10 +1149,7 @@ struct modLook
             p->drawLine(QPointF(c - 7, pos + d), QPointF(c + 7, pos + d));
         }
         p->setPen(Qt::NoPen);
-        p->setBrush(active ? QColor(120, 205, 255) : light());
-        p->drawRoundedRect(QRectF(c - 8, pos - 2, 16, 4), 1.5, 1.5);
-        p->setBrush(QColor(255, 255, 255, 130));
-        p->drawRoundedRect(QRectF(c - 7, pos - 1.3, 14, 1.3), 0.6, 0.6);
+        p->fillRect(QRectF(c - 8, pos - 1.4, 16, 2.8), QColor(255, 255, 255));
     }
 
     // A round button and its light
