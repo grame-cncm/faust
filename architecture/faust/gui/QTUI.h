@@ -996,10 +996,24 @@ struct modLook
     static QColor light()   { return QColor(255, 205, 40); }
     static QColor display() { return QColor(18, 18, 20); }
 
-    // The colors of the panels depend on their level only: a module, or a group printed on it.
+    // The colors of the panels depend on their level only: 0 for a module, 1 for a group printed
+    // on it, 2 for a group of this group... Each level is 5% darker than the one around it.
     // They are plain and opaque, the same everywhere
-    static QColor panel()   { return QColor(233, 233, 231); }
-    static QColor area()    { return QColor(217, 217, 216); }
+    static QColor area(int level)
+    {
+        const double k = std::pow(0.95, level);
+        return QColor(qRound(233 * k), qRound(233 * k), qRound(231 * k));
+    }
+
+    // The area of a group, a little narrower than the one around it. It stays in the space on
+    // both sides of the controls, that no group enlarges
+    static void paintArea(QPainter* p, const QRectF& r, int level)
+    {
+        const int d = qMin(2 * level, kPad - 1);
+        p->setPen(Qt::NoPen);
+        p->setBrush(area(level));
+        p->drawRoundedRect(r.adjusted(d, 0, -d, 0), 6, 6);
+    }
 
     static void ellipse(QPainter* p, const QPointF& c, qreal r, const QBrush& b)
     {
@@ -1054,7 +1068,7 @@ struct modLook
     static void paintPanel(QPainter* p, const QRect& r)
     {
         p->setRenderHint(QPainter::Antialiasing, false);
-        p->fillRect(r, panel());
+        p->fillRect(r, area(0));
         p->fillRect(QRect(r.left(), r.top(), r.width(), 1), QColor(255, 255, 255));
         p->fillRect(QRect(r.left(), r.top(), 1, r.height()), QColor(255, 255, 255));
         p->fillRect(QRect(r.right(), r.top(), 1, r.height()), QColor(150, 150, 150));
@@ -1216,8 +1230,8 @@ struct modLook
  * A group: a printed frame, interrupted by the title. The first group has no frame,
  * its title is the name of the unit.
  *
- * In a synthesizer rack a group is the rack itself, one of its modules, a tinted area
- * printed on a module, or, inside such an area, controls under a printed bracket.
+ * In a synthesizer rack a group is the rack itself, one of its modules, or a tinted area
+ * printed on a module or on the area of another group, darker at each level.
  */
 class hwGroup : public QWidget
 {
@@ -1248,34 +1262,10 @@ protected:
             modLook::paintPanel(p, rect());
             p->setPen(hwLook::ink());
             p->drawText(QRect(0, 14, width(), 24), Qt::AlignCenter, fTitle);
-        } else if (fLevel > 1) {
-            // the bracket: a line on each side of the title, turned down at its end
-            const int    tw = hwLook::textWidth(titleFont(), fTitle);
-            const qreal  y  = 9.5, x0 = (width() - tw) / 2.0 - 7, x1 = (width() + tw) / 2.0 + 7;
-            p->setPen(QPen(QColor(34, 35, 40, 130), 1));
-            p->setBrush(Qt::NoBrush);
-            const qreal  l = 4.5, r = width() - 4.5;
-            if (x0 > l + 4) {
-                QPainterPath left, right;
-                left.moveTo(x0, y);
-                left.lineTo(l + 3, y);
-                left.quadTo(l, y, l, y + 3);
-                left.lineTo(l, y + 6);
-                right.moveTo(x1, y);
-                right.lineTo(r - 3, y);
-                right.quadTo(r, y, r, y + 3);
-                right.lineTo(r, y + 6);
-                p->drawPath(left);
-                p->drawPath(right);
-            }
-            p->setPen(hwLook::ink());
-            p->drawText(QRect(0, 1, width(), 17), Qt::AlignCenter, fTitle);
         } else {
-            p->setPen(Qt::NoPen);
-            p->setBrush(modLook::area());
-            p->drawRoundedRect(QRectF(rect()).adjusted(2, 0, -2, 0), 6, 6);
+            modLook::paintArea(p, rect(), fLevel);
             p->setPen(hwLook::ink());
-            p->drawText(QRect(0, 5, width(), 17), Qt::AlignCenter, fTitle);
+            p->drawText(QRect(0, fLevel > 1 ? 3 : 5, width(), 17), Qt::AlignCenter, fTitle);
         }
     }
 
@@ -1321,7 +1311,7 @@ protected:
 
 public:
 
-    hwGroup(const QString& title, bool unit, QWidget* parent = 0) : QWidget(parent), fTitle(title), fUnit(unit), fRack(false), fModule(false), fLevel(0)
+    hwGroup(const QString& title, bool unit, QWidget* parent = 0) : QWidget(parent), fTitle(title), fUnit(unit), fRack(false), fModule(false), fLevel(1)
     {
         if (unit) {
             setContentsMargins(4, 32, 4, 2);
@@ -2267,37 +2257,28 @@ public:
 };
 
 /**
- * The tabs of the modular look. Their page is a tinted area printed on the module, or, inside
- * such an area, a printed outline.
+ * The tabs of the modular look. Their page is a tinted area, as the one of a group.
  */
 class hwTabs : public QTabWidget
 {
 
 protected:
 
-    bool fOutline;
+    int fLevel;
 
     virtual void paintEvent(QPaintEvent*)
     {
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing, true);
         const int y = tabBar()->geometry().bottom();
-        QRectF    r(2, y, width() - 4, height() - y);
-        if (fOutline) {
-            r.adjust(0.5, 0.5, -0.5, -0.5);
-            p.setPen(QPen(QColor(34, 35, 40, 130), 1));
-        } else {
-            p.setPen(Qt::NoPen);
-            p.setBrush(modLook::area());
-        }
-        p.drawRoundedRect(r, 6, 6);
+        modLook::paintArea(&p, QRectF(0, y, width(), height() - y), fLevel);
     }
 
 public:
 
-    hwTabs(QWidget* parent = 0) : QTabWidget(parent), fOutline(false) {}
+    hwTabs(QWidget* parent = 0) : QTabWidget(parent), fLevel(1) {}
 
-    void setOutline(bool outline) { fOutline = outline; }
+    void setLevel(int level) { fLevel = level; }
 };
 
 /**
@@ -2515,7 +2496,7 @@ struct hwAlign
                 setLevels(g, 1);
             } else {
                 hwTabs* tabs = dynamic_cast<hwTabs*>(c);
-                if (tabs) tabs->setOutline(level > 1);
+                if (tabs) tabs->setLevel(qMax(level, 1));
                 setLevels(c, tabs ? qMax(level, 1) + 1 : level);
             }
         }

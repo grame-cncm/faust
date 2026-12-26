@@ -181,7 +181,7 @@ left: 8px;
 }
 
 QTabBar::tab {
-background: #c9cacb;
+background: rgba(0, 0, 0, 13%);
 border-top-left-radius: 5px;
 border-top-right-radius: 5px;
 color: #4c4e56;
@@ -193,7 +193,7 @@ margin: 0px 3px 0px 0px;
 }
 
 QTabBar::tab:hover {
-background: #b9babc;
+background: rgba(0, 0, 0, 20%);
 }
 
 QTabBar::tab:selected {
