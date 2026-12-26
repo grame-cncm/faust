@@ -63,6 +63,11 @@ check json 0 '"schema_version": 1' --double --format json -n 8 $DSP/gain.dsp
 check determinism 0 "# check determinism out0: identical" --double --quiet -n 256 --check determinism $DSP/filt.dsp
 check block_sizes 0 "# check block=7 out1: identical" --double --quiet -n 256 --check block $DSP/filt.dsp
 check reset 0 "# check reset out0: identical" --double --quiet -n 256 --check reset $DSP/filt.dsp
+# an rwtable is filled in instanceConstants, not in instanceClear: the last point must
+# not read what the one before it wrote
+check reset_table 0 "# check reset out0: identical" --double --quiet -n 400 --in white:1 --check reset $DSP/table.dsp
+check sweep_table 0 "$("$PROBE" --double --quiet -n 400 --in white:1 --sweep delay=100 --reduce rms $DSP/table.dsp)" \
+    --double --quiet -n 400 --in white:1 --sweep delay=200,100 --reduce rms $DSP/table.dsp
 check vector_mode 0 "# check block=7 out0: identical" --double -vec -vs 16 --quiet -n 256 --check block=7 $DSP/filt.dsp
 
 # The optimiser does not change what a length truncates to: pow(53, 1) is 53

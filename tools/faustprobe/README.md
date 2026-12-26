@@ -381,7 +381,11 @@ known answer: tones, noise, falls, cuts and modulations.
   `sample-peak` under -6400 dB, where the compilers round subnormals differently;
 - bands, decays, clicks, noise and modulations (72 more commands): the same messages,
   the same values within 3e-11, but for bands that hold nothing but rounding (2e-9 of a
-  level under -196 dB) and one `peak_at`, of a peak reached twice.
+  level under -196 dB) and one `peak_at`, of a peak reached twice;
+- a point of a sweep does not read the `rwtable`s the one before it wrote (a reset is
+  `instanceInit`: a program fills them in `instanceConstants`, `instanceClear` leaves them):
+  `tests/dsp/table.dsp` under `--sweep`, `--points`, `--nvoices` and `--check reset`, the
+  same values by the three implementations; two of these commands are in `tests/run.sh`.
 
 - `--timeout`: 36 commands run by this tool and faust-rs's (every mode, both `--compare`
   programs, the two kinds of effect, `--eval`, `--svg`, `--check`, values that are not

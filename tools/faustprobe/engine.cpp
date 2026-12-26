@@ -931,11 +931,12 @@ std::vector<std::pair<const Control*, double>> Probe::controlValues() const
     return values;
 }
 
-// instanceResetUserInterface brings the controls back, instanceClear the state.
+// instanceConstants, instanceResetUserInterface, instanceClear. instanceClear alone
+// leaves the rwtables as the last render wrote them: a program fills them in
+// instanceConstants.
 void Probe::reset()
 {
-    fDsp->instanceResetUserInterface();
-    fDsp->instanceClear();
+    fDsp->instanceInit(fSampleRate);
 }
 
 // See engine.h.

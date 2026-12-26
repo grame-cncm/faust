@@ -327,8 +327,9 @@ class Probe {
     std::vector<std::pair<std::string, double>>    bargraphs() const;
     std::vector<std::pair<const Control*, double>> controlValues() const;
 
-    // Controls at their defaults and every piece of state zeroed: a sweep does
-    // this between points, or a resonant filter rings into the next one.
+    // Controls at their defaults, every piece of state zeroed and every rwtable back to
+    // its initial content: a sweep does this between points, or a resonant filter rings
+    // into the next one.
     void reset();
     // init(sampleRate) again on this instance, as a host does when the rate changes
     // (classInit, instanceConstants, instanceResetUserInterface, instanceClear): what
