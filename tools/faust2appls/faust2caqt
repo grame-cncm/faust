@@ -12,6 +12,7 @@ set -e
 . faustpath
 . faustoptflags
 . usage.sh
+. faustqthost
 
 CXXFLAGS+=" $MYGCCFLAGS"  # So that additional CXXFLAGS can be used
 
@@ -30,6 +31,7 @@ OSCLIB=""
 STYLE="Modular"
 POLY="POLY"
 DEPLOY="yes"
+PREBUILT="no"
 EFFECT=""
 PRESETDIR="auto"
 PRESETDEFS=""
@@ -66,6 +68,7 @@ echoHelp()
     option -me "to catch math computation exceptions (floating point exceptions and integer div-by-zero or overflow)"
     option -debug "to print all the build steps"
     option -nodeploy
+    option -prebuilt "to compile the interface, the audio driver and the other parts common to all programs once for each set of options, and to link them with each program"
     option "-arch auto|arm64|x86_64|universal" "selects the macOS application architecture (auto builds for the current machine; the others need a Qt built for them)"
     option -universal "alias for '-arch universal'"
     option "-I include-path" "add an include-directory to the generated Qt project for finding ffunction headers and such"
@@ -94,6 +97,8 @@ do
         OPT=$1
     elif [ $p = "-nodeploy" ]; then
         DEPLOY="no"
+    elif [ $p = "-prebuilt" ]; then
+        PREBUILT="yes"
     elif [ "$p" = "-icc" ]; then
         ignore=" "
     elif [ "$p" = "-me" ]; then
@@ -207,6 +212,22 @@ if [[ $(uname) == Darwin ]]; then
     fi
 fi
 
+# the architecture files of the program and of its effect
+if [ $PREBUILT = "yes" ]; then
+    DSPARCH=dsp-module.cpp
+    EFFECTARCH=dsp-module.cpp
+else
+    DSPARCH=$ARCHFILE
+    EFFECTARCH=minimal-effect.cpp
+fi
+
+# the arguments of 'qmake -project'
+QMAKEARGS=("QT += widgets printsupport network" "CONFIG+=warn_off" "$CLANGOPT" "$ARCHOPT" "INCLUDEPATH+=$FAUSTINC" $ADDEDINCLUDES "INCLUDEPATH+=$SOUNDFILEINC" "QMAKE_CXXFLAGS= $CXXFLAGS -Wno-unused-parameter $FAUSTTOOLSFLAGS" "QMAKE_INFO_PLIST=$FAUSTARCH/Info.plist" "LIBS+=$ARCHLIB $SOUNDFILELIBS $SAMPLERATELIBS $OSCLIBS $HTTPLIBS $HTTPLIBS1" "HEADERS+=$FAUSTINC/faust/gui/QTUI.h" "RESOURCES+= $FAUSTINC/faust/gui/Styles/$STYLE.qrc" "$OSCDEFS" "$REMOTEDEFS" "$HTTPDEFS" "$QRDEFS" "$POLYDEFS" "$MIDIDEFS" "$SOUNDFILEDEFS" "$MATHDEFS" "$SAMPLERATEDEFS" "$PRESETDEFS")
+
+if [ $PRESETDIR = "auto" ]; then
+    PRESETDIR="/var/tmp/"
+fi
+
 #-------------------------------------------------------------------
 # compile the *.dsp files
 #-------------------------------------------------------------------
@@ -243,35 +264,42 @@ for p in $FILES; do
             adaptor(F,G) = adapt(outputs(F) <= inputs(G), outputs(F), inputs(G));
             process = adaptor(library("$SRCDIR/$f").process, library("$SRCDIR/$f").effect) : library("$SRCDIR/$f").effect;
 EndOfCode
-            faust -i -json -a $ARCHFILE $OPTIONS "$SRCDIR/$f" -o "$TMP/${f%.dsp}_tmp.cpp" || exit
-            faust -i -cn effect -a minimal-effect.cpp "$TMP/effect.dsp" -o "$TMP/effect.h" || exit
+            faust -i -json -a $DSPARCH $OPTIONS "$SRCDIR/$f" -o "$TMP/${f%.dsp}_tmp.cpp" || exit
+            faust -i -cn effect -a $EFFECTARCH "$TMP/effect.dsp" -o "$TMP/effect.h" || exit
             rm "$TMP/effect.dsp"
         else
-            faust -i -json -a $ARCHFILE $OPTIONS "$SRCDIR/$f" -o "$TMP/${f%.dsp}_tmp.cpp" || exit
-            faust -i -cn effect -a minimal-effect.cpp "$SRCDIR/$EFFECT" -o "$TMP/effect.h" || exit
+            faust -i -json -a $DSPARCH $OPTIONS "$SRCDIR/$f" -o "$TMP/${f%.dsp}_tmp.cpp" || exit
+            faust -i -cn effect -a $EFFECTARCH "$SRCDIR/$EFFECT" -o "$TMP/effect.h" || exit
         fi
     else
-        faust -i -json -a $ARCHFILE $OPTIONS "$SRCDIR/$f" -o "$TMP/${f%.dsp}_tmp.cpp" || exit
+        faust -i -json -a $DSPARCH $OPTIONS "$SRCDIR/$f" -o "$TMP/${f%.dsp}_tmp.cpp" || exit
     fi
 
-    # add preset management
-    if [ $PRESETDIR = "auto" ]; then
-        PRESETFILE=`mktemp -t preset.XXXXXXXXXX.cpp` || exit 1
-        echo "#define PRESETDIR \"/var/tmp/\"" > "$PRESETFILE"
+    if [ $PREBUILT = "yes" ]; then
+        # compile the code of the program only, and link it with the host
+        HOST=$(qtHost "$ARCHFILE" "$PRESETDIR" $DEPLOY "$SPEC" "${QMAKEARGS[@]}") || exit
+        MODULES=("$TMP/module.o")
+        qtModule "$HOST" "$TMP/${f%.dsp}_tmp.cpp" "$TMP/module.o" $CXXFLAGS $FAUSTTOOLSFLAGS || exit
+        if [ $POLY = "POLY2" ]; then
+            qtModule "$HOST" "$TMP/effect.h" "$TMP/effect.o" $CXXFLAGS $FAUSTTOOLSFLAGS || exit
+            MODULES+=("$TMP/effect.o")
+        fi
+        qtApp "$HOST" "$TMP/${f%.dsp}" "${MODULES[@]}" || exit
     else
+        # add preset management
         PRESETFILE=`mktemp -t preset.XXXXXXXXXX.cpp` || exit 1
         echo "#define PRESETDIR \"$PRESETDIR\"" > "$PRESETFILE"
-    fi
-    cat "$PRESETFILE" "$TMP/${f%.dsp}_tmp.cpp" > "$TMP/${f%.dsp}.cpp"
-    rm "$PRESETFILE" "$TMP/${f%.dsp}_tmp.cpp"
+        cat "$PRESETFILE" "$TMP/${f%.dsp}_tmp.cpp" > "$TMP/${f%.dsp}.cpp"
+        rm "$PRESETFILE" "$TMP/${f%.dsp}_tmp.cpp"
 
-    # compile c++ to binary
-    (
-        cd "$TMP"
-        qmake -project "QT += widgets printsupport network" "CONFIG+=warn_off" "$CLANGOPT" "$ARCHOPT" "INCLUDEPATH+=$FAUSTINC" $ADDEDINCLUDES "INCLUDEPATH+=$SOUNDFILEINC" "QMAKE_CXXFLAGS= $CXXFLAGS -Wno-unused-parameter $FAUSTTOOLSFLAGS" "QMAKE_INFO_PLIST=$FAUSTARCH/Info.plist" "LIBS+=$ARCHLIB $SOUNDFILELIBS $SAMPLERATELIBS $OSCLIBS $HTTPLIBS $HTTPLIBS1" "HEADERS+=$FAUSTINC/faust/gui/QTUI.h" "RESOURCES+= $FAUSTINC/faust/gui/Styles/$STYLE.qrc" "$OSCDEFS" "$REMOTEDEFS" "$HTTPDEFS" "$QRDEFS" "$POLYDEFS" "$MIDIDEFS" "$SOUNDFILEDEFS" "$MATHDEFS" "$SAMPLERATEDEFS" "$PRESETDEFS"
-        qmake $SPEC
-        make
-    ) > /dev/null || exit
+        # compile c++ to binary
+        (
+            cd "$TMP"
+            qmake -project "${QMAKEARGS[@]}"
+            qmake $SPEC
+            make
+        ) > /dev/null || exit
+    fi
 
     if [ "$SOUNDFILE" = "1" ]; then
         echo $p.json
@@ -312,7 +340,7 @@ EndOfCode
 
     # on Mac add the QT libraries to the bundle
     if [[ $(uname) == Darwin ]]; then
-        if [ "$DEPLOY" = "yes" ]; then
+        if [ "$DEPLOY" = "yes" ] && [ "$PREBUILT" = "no" ]; then
             macdeployqt "$TMP/${f%.dsp}$EXT" || exit
         fi
     fi

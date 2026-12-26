@@ -507,7 +507,7 @@ else()
     set (FAUST_CONFIG ${ROOT}/tools/faust-config)
 endif()
 install (
-    FILES  ${FAUST_CONFIG} ${ROOT}/tools/faust2appls/faustoptflags ${ROOT}/tools/faust2appls/faustpath DESTINATION ${CMAKE_INSTALL_PREFIX}/bin
+    FILES  ${FAUST_CONFIG} ${ROOT}/tools/faust2appls/faustoptflags ${ROOT}/tools/faust2appls/faustpath ${ROOT}/tools/faust2appls/faustqthost DESTINATION ${CMAKE_INSTALL_PREFIX}/bin
     PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_EXECUTE WORLD_READ
 )
 
