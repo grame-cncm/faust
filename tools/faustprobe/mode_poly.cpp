@@ -30,6 +30,8 @@ static void refuseScalarOnly(const Args& args)
     }
     refuse({{"--eval", !args.evals.empty()},
             {"--compare/--ref/--check", verificationRequested(args)},
+            {"--random", args.random.has},
+            {"--change-at", args.changeAt.has},
             {"--freqresp", args.freqresp.has}},
            "", " operates on the scalar Probe only; use --nvoices 0");
 }

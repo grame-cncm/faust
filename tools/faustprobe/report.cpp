@@ -15,6 +15,7 @@
 #include <cstdio>
 #include <cstring>
 #include <limits>
+#include <set>
 
 // ---------------------------------------------------------------- setup
 
@@ -85,7 +86,7 @@ std::vector<Axis> sweepAxes(const Args& args)
 // For the messages.
 std::string sweepFlag(const Args& args)
 {
-    return args.points.has ? "--points" : "--sweep";
+    return args.points.has ? "--points" : (args.random.has ? "--random" : "--sweep");
 }
 
 // The points of --points FILE, else the cartesian product of the --sweep axes.
@@ -108,6 +109,67 @@ void sweepPoints(const Args& args, std::vector<Axis>& axes, std::vector<Point>& 
         axes   = sweepAxes(args);
         points = cartesian(axes);
     }
+}
+
+// A control's path without its first group, which is the program's own name when it
+// declares none: two versions of a program differ there and nowhere else. The whole path
+// when that would name two controls.
+static std::string rootless(const Control& control, const ControlMap& controls)
+{
+    size_t start = control.path.find_first_not_of('/');
+    size_t slash = start == std::string::npos ? start : control.path.find('/', start);
+    if (slash == std::string::npos) {
+        return control.path;
+    }
+    std::string rest = control.path.substr(slash + 1);
+    return controls.resolve(rest, nullptr) != nullptr ? rest : control.path;
+}
+
+// A query that names nothing is reported by the checks that follow, as without --random.
+void drawnPoints(const Args& args, const ControlMap& controls, const Schedule& schedule, std::vector<Axis>& axes,
+                 std::vector<Point>& points)
+{
+    size_t   count;
+    uint64_t seed;
+    try {
+        parseRandom(*args.random, count, seed);
+    } catch (const Failure& failure) {
+        throw Failure("--random " + *args.random + ": " + failure.what());
+    }
+    std::set<std::string> written;
+    auto                  write = [&](const std::string& query) {
+        if (const Control* control = controls.resolve(query, nullptr)) {
+            written.insert(control->path);
+        }
+    };
+    for (const auto* sets : {&args.sets, &args.setA, &args.setB}) {
+        for (const auto& set : parseAssignments(*sets)) {
+            write(set.first);
+        }
+    }
+    for (const std::string& path : schedule.paramPaths()) {
+        write(path);
+    }
+    std::vector<Range> ranges;
+    for (const auto& entry : controls.all()) {
+        const Control& control = entry.second;
+        // one value to draw from is none (and one compiler of two keeps such a control)
+        bool drawable = control.kind != ControlKind::Bargraph && control.max > control.min;
+        if (!drawable || written.count(control.path) != 0) {
+            continue;
+        }
+        Range range;
+        range.path   = rootless(control, controls);
+        range.toggle = control.kind == ControlKind::Button || control.kind == ControlKind::CheckButton;
+        range.min    = control.min;
+        range.max    = control.max;
+        range.step   = control.step;
+        ranges.push_back(range);
+    }
+    if (ranges.empty()) {
+        throw Failure("--random: the program has no control left to draw");
+    }
+    randomPoints(ranges, count, seed, axes, points);
 }
 
 // MODE or MODE:ARGUMENT. A default pitch or path would measure the wrong thing: refused.
@@ -332,6 +394,17 @@ void Clamps::checkAxes(const ControlMap& controls, const std::vector<Axis>& swee
         }
         for (const Clamped& record : ofAxis) {
             axes.push_back(std::make_pair(index, record));
+        }
+    }
+}
+
+void Clamps::checkOtherAxes(const ControlMap& controls, const std::vector<Axis>& sweep, bool clamp)
+{
+    Clamps other;
+    other.checkAxes(controls, sweep, clamp);
+    for (const auto& record : other.axes) {
+        if (std::find(axes.begin(), axes.end(), record) == axes.end()) {
+            axes.push_back(record);
         }
     }
 }

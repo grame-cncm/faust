@@ -47,6 +47,9 @@ std::pair<std::string, double> parseAssignment(const std::string& text);
 std::vector<Axis> sweepAxes(const Args& args);
 std::string       sweepFlag(const Args& args);
 void              sweepPoints(const Args& args, std::vector<Axis>& axes, std::vector<Point>& points);
+// The points of --random: every control that nothing else on the command line writes.
+void              drawnPoints(const Args& args, const ControlMap& controls, const Schedule& schedule,
+                              std::vector<Axis>& axes, std::vector<Point>& points);
 // Parses --in. parseInputAt() adds the checks against the program: an impulse on an
 // input it does not have, a file recorded at another rate.
 InputMode         parseInput(const std::string& spec);
@@ -89,6 +92,9 @@ struct Clamps {
 
     // Checks every value of every axis.
     void                 checkAxes(const ControlMap& controls, const std::vector<Axis>& sweep, bool clamp);
+    // The same on the second program of --compare, whose ranges may be others: a clamp is
+    // recorded once.
+    void                 checkOtherAxes(const ControlMap& controls, const std::vector<Axis>& sweep, bool clamp);
     // All of them, the fixed ones first: what is said once, before the rows of a sweep.
     std::vector<Clamped> all() const;
     // Those one point ran under: the fixed ones and those of its own values.

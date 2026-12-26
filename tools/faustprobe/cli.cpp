@@ -82,14 +82,19 @@ Output:
 
 Comparison:
   --compare OTHER              Compare with OTHER, compiled and rendered alike;
-                               exit status 1 beyond the tolerance
+                               exit status 1 beyond the tolerance. With --points,
+                               --sweep or --random, at every point: a row has, per
+                               output, max_abs, max_db, rms_db and first_beyond
   --ref FILE                   Compare with the samples of FILE
   --set-a PATH=VALUE           --set for FILE only, under --compare (repeatable)
   --set-b PATH=VALUE           --set for OTHER only, under --compare (repeatable)
   --tolerance ABS              Largest accepted |a - b| (0, bit equality, by default)
   --rel-tolerance REL          Tolerance relative to the reference's peak
   --tolerance-db DB            --rel-tolerance in decibels (-60 is 1e-3); every
-                               comparison then reports max_db, to 0.01 dB
+                               comparison then reports max_db, the largest
+                               difference against the reference's peak, and
+                               rms_db, the RMS of the difference against the
+                               reference's RMS, to 0.01 dB
   --compare-outputs N,...      Outputs a comparison or a check looks at
   --check CHECK                Check an invariant (repeatable): block[=N1,N2,...],
                                reset, reinit=SR0[,SR1,...] (initialized at SR0, run,
@@ -99,6 +104,11 @@ Comparison:
 Sweeps and measures:
   --sweep PATH=V1,V2,...       Sweep a control (repeatable: cartesian product)
   --points FILE                Sweep the points of a CSV file
+  --random N[:SEED]            Sweep N points drawn from SEED [default: 0]: every
+                               control that no --set or --at writes, each at a
+                               step of its range
+  --change-at FRAME            At FRAME, each render of a sweep goes to the values
+                               of the next point, the last to those of the first
   --reduce R                   One number per output: rms, peak, energy, dc, f0,
                                sfdr, thd
   --f0 HZ                      Fundamental of --reduce sfdr / thd
@@ -540,6 +550,8 @@ class Parser {
         });
         list("--sweep", "PATH=V1,V2,...", a.sweeps);
         text("--points", "FILE", a.points);
+        text("--random", "N[:SEED]", a.random);
+        size("--change-at", "FRAME", a.changeAt);
         text("--reduce", "R", a.reduce);
         number("--f0", "HZ", a.f0);
         text("--describe", "LIST", a.describe);
@@ -683,6 +695,11 @@ class Parser {
         if (given("--points") && given("--sweep")) {
             usageError("the argument '" + shown("--points") + "' cannot be used with '" + shown("--sweep") + "'");
         }
+        for (const char* name : {"--sweep", "--points"}) {
+            if (given("--random") && given(name)) {
+                usageError("the argument '" + shown("--random") + "' cannot be used with '" + shown(name) + "'");
+            }
+        }
         needs("--describe-hop", "--describe");
         needs("--describe-fft", "--describe");
         needs("--describe-spl", "--describe");
@@ -708,7 +725,8 @@ class Parser {
                   "--voice-stop-level", "--train", "--loss-lane",   "--grad-lane",        "--optimizer",
                   "--lr",        "--blocks",       "--reset-per-block", "--fd-check",     "--fd-step",
                   "--fd-tolerance", "--train-verbose", "--time",    "--freqresp",         "--settle",
-                  "--linearity-tolerance", "--non-finite", "--repeat", "--segment", "--tolerance-db"}) {
+                  "--linearity-tolerance", "--non-finite", "--repeat", "--segment", "--tolerance-db",
+                  "--random",    "--change-at"}) {
                 if (given(name)) {
                     usageError("the argument '" + shown("--svg") + "' cannot be used with '" + name + "'");
                 }
@@ -760,13 +778,16 @@ void rejectReportAndRepeatConflicts(const Args& args)
         if (*args.repeat == 0) {
             throw Failure("--repeat takes a number of passes, at least 1");
         }
-        std::vector<Refusal> conflicts = {{"--sweep", !args.sweeps.empty()}, {"--points", args.points.has}};
+        std::vector<Refusal> conflicts = {{"--sweep", !args.sweeps.empty()},
+                                          {"--points", args.points.has},
+                                          {"--random", args.random.has}};
         conflicts.insert(conflicts.end(), otherModes.begin(), otherModes.end());
         refuse(conflicts, "--repeat cannot be combined with ", ": it times the passes of one render");
     }
     if (args.segment) {
         std::vector<Refusal> conflicts = {{"--sweep", !args.sweeps.empty()},
                                           {"--points", args.points.has},
+                                          {"--random", args.random.has},
                                           {"--format ir", args.format == Format::Ir}};
         conflicts.insert(conflicts.end(), otherModes.begin(), otherModes.end());
         refuse(conflicts, "--segment cannot be combined with ", ": it measures one render");
@@ -794,6 +815,8 @@ void rejectProtocolConflicts(const Args& args)
         {"--format", args.format != Format::Ir},
         {"--sweep", !args.sweeps.empty()},
         {"--points", args.points.has},
+        {"--random", args.random.has},
+        {"--change-at", args.changeAt.has},
         {"--reduce", args.reduce.has},
         {"--describe", args.describe.has},
         {"--at", !args.ats.empty()},

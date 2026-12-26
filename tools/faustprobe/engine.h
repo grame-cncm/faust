@@ -196,6 +196,25 @@ struct Point {
 
 // Every combination of the axes, the last varying fastest; one empty point without axes.
 std::vector<Point> cartesian(const std::vector<Axis>& axes);
+
+// A control --random draws: what it is called in the points, and what it can hold.
+struct Range {
+    std::string path;
+    bool        toggle = false;  // a button or a checkbox: 0 or 1
+    double      min    = 0.0;
+    double      max    = 0.0;
+    double      step   = 0.0;
+
+    // The value at u, in [0, 1): every step of the range is as likely.
+    double at(double u) const;
+};
+
+// N[:SEED], the points --random draws and their seed (0 by default).
+void parseRandom(const std::string& text, size_t& count, uint64_t& seed);
+// 'count' points drawn from 'seed', every control at a random step of its range. The
+// same seed gives the same points, and the first ones do not depend on how many are drawn.
+void randomPoints(const std::vector<Range>& ranges, size_t count, uint64_t seed, std::vector<Axis>& axes,
+                  std::vector<Point>& points);
 // Parses PATH=V1,V2,...
 Axis               parseAxis(const std::string& text);
 // Parses a --points file: a header naming the controls, one point per line, # comments.

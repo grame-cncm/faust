@@ -320,8 +320,10 @@ static Samples renderAsItIs(Probe& probe, const RenderSpec& spec, const Assignme
     RenderStats stats = probe.collect(spec, samples);
     auto        first = stats.firstNonFinite();
     if (first) {
-        throw Failure(what + " produced non-finite samples: first at frame " + str(first.value.second.frame) +
-                      ", out" + str(first.value.first) + " (" + nonFiniteName(first.value.second.value) + ")");
+        size_t frame = first.value.second.frame;
+        throw Failure(what + " produced non-finite samples: first at frame " + str(frame) +
+                      ", out" + str(first.value.first) + " (" + nonFiniteName(first.value.second.value) + ")" +
+                      failureContext(frame, written(probe.controls(), sets, Point()), spec.schedule, probe.controls()));
     }
     return samples;
 }
@@ -333,20 +335,20 @@ Samples renderForComparison(Probe& probe, const RenderSpec& spec, const Assignme
     return renderAsItIs(probe, spec, sets, what);
 }
 
-// max_rel in decibels, rounded to 0.01 dB (half away from zero, as std::round): the
+// maxRel or rmsRel in decibels, rounded to 0.01 dB (half away from zero, as std::round): the
 // three faustprobes compute a logarithm with three math libraries, which may part in
 // the last bit, never in the second decimal. Minus infinity for identical renders,
 // plus infinity against a silent reference.
-static double maxDb(double maxRel)
+static double decibels(double relative)
 {
-    if (maxRel == 0.0) {
+    if (relative == 0.0) {
         return -std::numeric_limits<double>::infinity();
     }
-    return std::round(20.0 * std::log10(maxRel) * 100.0) / 100.0;
+    return std::round(20.0 * std::log10(relative) * 100.0) / 100.0;
 }
 
 // One comparison as lines. 'gate' says whether a disagreement fails the command or is
-// only reported, as --check width is without a tolerance; 'inDb' adds max_db.
+// only reported, as --check width is without a tolerance; 'inDb' adds max_db and rms_db.
 static std::vector<std::string> comparisonLines(const std::string& tag, const Comparison& comparison, bool gate,
                                                 bool inDb, const NumberFormat& fmt)
 {
@@ -369,15 +371,17 @@ static std::vector<std::string> comparisonLines(const std::string& tag, const Co
         } else {
             verdict = "within tolerance";
         }
-        std::string db = inDb ? ", max_db=" + fmt.computed(maxDb(diff.maxRel)) : "";
+        std::string db = inDb ? ", max_db=" + fmt.computed(decibels(diff.maxRel)) +
+                                    ", rms_db=" + fmt.computed(decibels(diff.rmsRel))
+                              : "";
         lines.push_back(output + "max_abs=" + fmt.computed(diff.maxAbs) + " at " + at +
                         ", max_rel=" + fmt.computed(diff.maxRel) + db + ", " + verdict);
     }
     return lines;
 }
 
-// One comparison for the JSON document; max_db with each output when the tolerance was
-// given in decibels (null when infinite).
+// One comparison for the JSON document; max_db and rms_db with each output when the
+// tolerance was given in decibels, or at the points of a sweep (null when infinite).
 static Json comparisonJson(const Comparison& comparison, bool inDb)
 {
     Json channels = Json::array();
@@ -396,7 +400,7 @@ static Json comparisonJson(const Comparison& comparison, bool inDb)
                            .set("max_rel", diff.maxRel)
                            .set("first_beyond", beyond);
         if (inDb) {
-            channel.set("max_db", maxDb(diff.maxRel));
+            channel.set("max_db", decibels(diff.maxRel)).set("rms_db", decibels(diff.rmsRel));
         }
         channels.push(channel);
     }
@@ -412,30 +416,53 @@ struct Subject {
     Probe&                          probe;
     const RenderSpec&               spec;
     const Assignments&              fixed;
+    const Point&                    point;  // of a sweep, empty without one
     const NumberFormat&             fmt;
+};
+
+// A comparison or a check that failed: what did, and where first.
+struct Disagrees {
+    std::string what;
+    std::string first;
+
+    // The error of a render alone.
+    std::string text() const { return what + "\n  first: " + first; }
+    // The error of a sweep of which 'count' renders of 'of' disagree, this one, at 'row',
+    // being the first.
+    std::string atRow(size_t row, size_t count, size_t of) const
+    {
+        return str(count) + " of " + str(of) + " points: " + what + "\n  first: row " + str(row) + ", " + first;
+    }
 };
 
 // What is said of a render that was verified.
 struct Verdict {
     std::vector<std::string> lines;
     Json                     json = Json::object();
-    Optional<std::string>    failure;
+    Optional<Disagrees>      failure;
+    Optional<Comparison>     comparison;  // with the second program or the saved render
 };
 
-// What --compare, --ref and --check need, settled before any render.
+// What --compare, --ref and --check need, settled before any render. --compare may judge each
+// point of a sweep: a row per point (row()), then what is said of them all (summary()).
 class Verification {
    public:
     // Whether any of the three was given.
     bool requested = false;
 
     // Validates the flags and what they name: the second program is compiled and its own
-    // writes checked, the reference read. 'clamped' receives the clamps of its writes.
-    void prepare(const Args& args, Probe& probe, const Schedule& schedule, bool sweeping, std::vector<Clamped>& clamped)
+    // writes checked, the reference read. 'clamps' receives the clamps of its writes.
+    void prepare(const Args& args, Probe& probe, const Schedule& schedule, const std::vector<Axis>& axes,
+                 Clamps& clamps)
     {
         requested = verificationRequested(args);
-        if (requested) {
-            refuse({{sweepFlag(args), sweeping}, {"--format ir", args.format == Format::Ir}}, "",
-                   " cannot be combined with --compare, --ref or --check, which look at one render");
+        fSweeping = !axes.empty();
+        if (fSweeping) {
+            refuse({{"--ref", args.reference.has}, {"--check", !args.checks.empty()}},
+                   sweepFlag(args) + " cannot be combined with ", ", which looks at one render");
+        }
+        if (requested && args.format == Format::Ir) {
+            throw Failure("--format ir cannot be combined with --compare, --ref or --check");
         }
         if (args.compare.has && args.reference.has) {
             throw Failure("--compare and --ref both name the reference: give one");
@@ -470,7 +497,7 @@ class Verification {
         }
         if (args.compare) {
             fOtherPath = *args.compare;
-            otherProgram(args, probe, schedule, clamped);
+            otherProgram(args, probe, schedule, axes, clamps);
         }
         if (args.reference) {
             fReferencePath     = *args.reference;
@@ -487,6 +514,76 @@ class Verification {
         fOutputs           = args.compareOutputs.empty() ? nullptr : &args.compareOutputs;
     }
 
+    // What is said once, before the rows of a sweep that compares.
+    std::vector<std::string> sweepHeading() const
+    {
+        return fOther != nullptr ? std::vector<std::string>{heading(fOtherPath)} : std::vector<std::string>();
+    }
+
+    // The columns a comparison adds to a sweep's rows; none without one.
+    std::vector<std::string> header(size_t outputs) const
+    {
+        std::vector<std::string> columns;
+        if (fOther == nullptr) {
+            return columns;
+        }
+        std::vector<size_t> compared;
+        for (size_t ch = 0; ch < outputs; ch++) {
+            compared.push_back(ch);
+        }
+        for (size_t ch : (fOutputs != nullptr ? *fOutputs : compared)) {
+            for (const char* name : {"max_abs", "max_db", "rms_db", "first_beyond"}) {
+                columns.push_back(std::string(name) + "_out" + str(ch));
+            }
+        }
+        return columns;
+    }
+
+    // The fields of header() for one point.
+    static std::vector<std::string> row(const Verdict& verdict, const NumberFormat& fmt)
+    {
+        std::vector<std::string> fields;
+        if (!verdict.comparison) {
+            return fields;
+        }
+        for (const auto& entry : verdict.comparison.value.channels) {
+            const ChannelDiff& diff = entry.second;
+            fields.push_back(fmt.computed(diff.maxAbs));
+            fields.push_back(fmt.computed(decibels(diff.maxRel)));
+            fields.push_back(fmt.computed(decibels(diff.rmsRel)));
+            fields.push_back(diff.firstBeyond ? str(diff.firstBeyond.value.frame) : "");
+        }
+        return fields;
+    }
+
+    // What is said once, after the rows: the largest difference of all the points, as a
+    // peak and as an RMS, and where each is. Empty without a comparison.
+    static std::vector<std::string> summary(const std::vector<Comparison>& comparisons, const NumberFormat& fmt)
+    {
+        if (comparisons.empty()) {
+            return {};
+        }
+        if (std::all_of(comparisons.begin(), comparisons.end(), [](const Comparison& c) { return c.identical(); })) {
+            return {"# compare: identical at every point"};
+        }
+        auto worst = [&](double ChannelDiff::*of) {
+            double largest = -std::numeric_limits<double>::infinity();
+            size_t row = 0, output = 0;
+            for (size_t k = 0; k < comparisons.size(); k++) {
+                for (const auto& entry : comparisons[k].channels) {
+                    if (entry.second.*of > largest) {
+                        largest = entry.second.*of;
+                        row     = k + 1;
+                        output  = entry.first;
+                    }
+                }
+            }
+            return fmt.computed(decibels(largest)) + " at row " + str(row) + ", out" + str(output);
+        };
+        return {"# compare: largest max_db=" + worst(&ChannelDiff::maxRel) +
+                "; largest rms_db=" + worst(&ChannelDiff::rmsRel)};
+    }
+
     // Judges one render. 'context' explains a frame, as for a failed render. The first
     // failure is kept, and reported after the output, which carries the details.
     Verdict judge(const Subject& subject, const Samples& render, const FrameContext& context)
@@ -500,16 +597,21 @@ class Verification {
             auto first = comparison.firstBeyond();
             if (!verdict.failure && first) {
                 const Disagreement& d = first.value.second;
-                verdict.failure       = what + "\n  first: frame " + str(d.frame) + ", out" + str(first.value.first) +
-                                  ": " + fmt.sample(d.value) + " vs " + fmt.sample(d.reference) + context(d.frame);
+                Disagrees           failure;
+                failure.what    = what;
+                failure.first   = "frame " + str(d.frame) + ", out" + str(first.value.first) + ": " +
+                                fmt.sample(d.value) + " vs " + fmt.sample(d.reference) + context(d.frame);
+                verdict.failure = failure;
             }
         };
         std::string name;
         Samples     reference;
         bool        hasReference = false;
         if (fOther != nullptr) {
+            Assignments sets = fOtherSets;
+            sets.insert(sets.end(), subject.point.assignments.begin(), subject.point.assignments.end());
             name         = fOtherPath;
-            reference    = renderForComparison(*fOther, subject.spec, fOtherSets, "`" + fOtherPath + "`");
+            reference    = renderForComparison(*fOther, subject.spec, sets, "`" + fOtherPath + "`");
             hasReference = true;
         } else if (fHasReference) {
             name         = fReferencePath;
@@ -523,16 +625,15 @@ class Verification {
             } catch (const Failure& failure) {
                 throw Failure("cannot compare with `" + name + "`: " + failure.what());
             }
-            verdict.lines.push_back("# compare: against " + name + ", tolerance abs=" + plainNumber(fTolerance.abs) +
-                                    (fToleranceDb ? " db=" + plainNumber(*fToleranceDb)
-                                                  : " rel=" + plainNumber(fTolerance.rel)));
-            for (const std::string& line : comparisonLines("compare", comparison, true, fToleranceDb.has, fmt)) {
+            verdict.lines.push_back(heading(name));
+            for (const std::string& line : comparisonLines("compare", comparison, true, inDb(), fmt)) {
                 verdict.lines.push_back(line);
             }
-            verdict.json.set("compare", comparisonJson(comparison, fToleranceDb.has).set("reference", name));
+            verdict.json.set("compare", comparisonJson(comparison, inDb()).set("reference", name));
             if (!comparison.agrees()) {
                 failed("the render differs from `" + name + "` beyond the tolerance", comparison);
             }
+            verdict.comparison = comparison;
         }
         Json checksJson = Json::array();
         for (const Check& check : fChecks) {
@@ -547,10 +648,10 @@ class Verification {
             } catch (const Failure& failure) {
                 throw Failure(tag + ": " + failure.what());
             }
-            for (const std::string& line : comparisonLines(tag, comparison, gate, fToleranceDb.has, fmt)) {
+            for (const std::string& line : comparisonLines(tag, comparison, gate, inDb(), fmt)) {
                 verdict.lines.push_back(line);
             }
-            checksJson.push(comparisonJson(comparison, fToleranceDb.has).set("check", check.name()).set("gate", gate));
+            checksJson.push(comparisonJson(comparison, inDb()).set("check", check.name()).set("gate", gate));
             if (gate && !comparison.agrees()) {
                 failed("--" + tag + " failed: the render is not the same", comparison);
             }
@@ -573,9 +674,21 @@ class Verification {
     std::string                fReferencePath;
     Samples                    fReference;  // --ref: the render saved earlier
     bool                       fHasReference = false;
+    bool                       fSweeping     = false;  // the render is one of a sweep's
+
+    // Whether max_db and rms_db go with a comparison.
+    bool inDb() const { return fToleranceDb.has || fSweeping; }
+
+    // The line that names the reference and the tolerance.
+    std::string heading(const std::string& name) const
+    {
+        return "# compare: against " + name + ", tolerance abs=" + plainNumber(fTolerance.abs) +
+               (fToleranceDb ? " db=" + plainNumber(fToleranceDb.value) : " rel=" + plainNumber(fTolerance.rel));
+    }
 
     // The second program of --compare: compiled, of the same arity, its writes checked.
-    void otherProgram(const Args& args, Probe& probe, const Schedule& schedule, std::vector<Clamped>& clamped)
+    void otherProgram(const Args& args, Probe& probe, const Schedule& schedule, const std::vector<Axis>& axes,
+                      Clamps& clamps)
     {
         std::shared_ptr<Factory> factory;
         try {
@@ -591,11 +704,12 @@ class Verification {
         }
         try {
             for (const auto& set : fOtherSets) {
-                checkValue(fOther->controls(), set.first, set.second, args.clamp, clamped);
+                checkValue(fOther->controls(), set.first, set.second, args.clamp, clamps.fixed);
             }
             for (const ParamWrite& write : schedule.paramWrites()) {
-                checkValue(fOther->controls(), write.path, write.value, args.clamp, clamped);
+                checkValue(fOther->controls(), write.path, write.value, args.clamp, clamps.fixed);
             }
+            clamps.checkOtherAxes(fOther->controls(), axes, args.clamp);
         } catch (const Failure& failure) {
             throw Failure("--compare `" + fOtherPath + "`: " + failure.what());
         }
@@ -708,6 +822,7 @@ class Run {
             checkValue(probe.controls(), write.path, write.value, args.clamp, fClamps.fixed);
         }
         fClamps.checkAxes(probe.controls(), fAxes, args.clamp);
+        checkChangeAt();
         Writes writes = {probe.controls(), fFixed, fPoints, fSchedule};
         fMeasures.ask(args.describePitch, &writes);
         if (args.bargraphs && args.format == Format::Ir) {
@@ -723,7 +838,7 @@ class Run {
             }
         }
         bool sweeping = !fAxes.empty();
-        fVerification.prepare(args, probe, fSchedule, sweeping, fClamps.fixed);
+        fVerification.prepare(args, probe, fSchedule, fAxes, fClamps);
 
         fSpec.frames       = args.render;
         fSpec.block        = args.block;
@@ -779,12 +894,15 @@ class Run {
         }
         if (fSweepCsv) {
             annotate.sayAll(fLegend);
+            annotate.sayAll(fVerification.sweepHeading());
         }
         Json                  runs = Json::array();
         size_t                silentPoints = 0;
         std::vector<Measured> measured;
         TotalTiming           totalTiming;
-        Optional<std::string> verificationFailure;
+        Optional<Disagrees>   verificationFailure;  // of the first point that disagrees, at this row
+        size_t                failedRow = 0, disagreeing = 0;
+        std::vector<Comparison> comparisons;
         size_t                nonFiniteRenders = 0;  // under --non-finite report
 
         for (size_t row = 0; row < fPoints.size(); row++) {
@@ -797,17 +915,25 @@ class Run {
                 silentPoints++;
             }
             // after the bargraphs were read: --check reset renders again on this instance
-            Verdict verdict = verify(point, rendered);
-            if (!verificationFailure) {
-                verificationFailure = verdict.failure;
+            Verdict verdict = verify(row, point, rendered);
+            if (verdict.failure) {
+                disagreeing++;
+                if (!verificationFailure) {
+                    verificationFailure = verdict.failure;
+                    failedRow           = row + 1;
+                }
             }
             totalTiming.add(rendered.stats.timing);
             totalTiming.addPasses(rendered.passes);
             if (args.format == Format::Json) {
-                runs.push(jsonRun(point, rendered, verdict));
+                runs.push(jsonRun(row, point, rendered, verdict));
             } else if (args.format == Format::Csv) {
                 if (fSweepCsv) {
-                    writeLine(join(sweepRow(point, rendered), ","));
+                    std::vector<std::string> fields = sweepRow(point, rendered);
+                    for (const std::string& field : Verification::row(verdict, fFmt)) {
+                        fields.push_back(field);
+                    }
+                    writeLine(join(fields, ","));
                     if (rendered.nonFinite) {
                         fflush(stdout);
                         annotate.sayAll(rendered.nonFinite.value.lines("row " + str(row + 1) + ": "));
@@ -817,6 +943,9 @@ class Run {
                 }
             }
             measured.push_back(rendered.measured);
+            if (verdict.comparison) {
+                comparisons.push_back(verdict.comparison.value);
+            }
         }
         if (rowsAlone) {
             annotate.sayAll(totalTiming.lines(fCompiled.seconds, fPoints.size()));
@@ -829,6 +958,7 @@ class Run {
         }
         if (fSweepCsv) {
             annotate.sayAll(fMeasures.sweepNotes(measured));
+            annotate.sayAll(Verification::summary(comparisons, fFmt));
         }
         if (args.format == Format::Json) {
             Json document = documentJson(args);
@@ -846,7 +976,8 @@ class Run {
         }
         // the output above carries the details; the verdict is the exit status
         if (verificationFailure) {
-            throw Failure(*verificationFailure);
+            const Disagrees& first = verificationFailure.value;
+            throw Failure(fAxes.empty() ? first.text() : first.atRow(failedRow, disagreeing, fPoints.size()));
         }
     }
 
@@ -869,15 +1000,63 @@ class Run {
     bool              fSweepCsv = false;  // a sweep printed as CSV: the rows are the output, no per-frame dump
     Optional<size_t>  fSegment;  // --segment, in frames
 
-    // The swept controls, the measures, the bargraphs.
+    // Refuses a --change-at that would change nothing, or what a render that changes cannot
+    // be measured by.
+    void checkChangeAt() const
+    {
+        if (!fArgs.changeAt) {
+            return;
+        }
+        size_t frame = *fArgs.changeAt;
+        if (fPoints.size() < 2) {
+            throw Failure(
+                "--change-at goes from a point to the next: it needs two points or more, of --points, --sweep or "
+                "--random");
+        }
+        if (frame == 0 || frame >= fArgs.render) {
+            throw Failure("--change-at " + str(frame) + ": it takes a frame of the render after the first, 1 to " +
+                          str(fArgs.render > 0 ? fArgs.render - 1 : 0));
+        }
+        double hz;
+        if (fArgs.describePitch && !parseDouble(*fArgs.describePitch, hz)) {
+            throw Failure("--change-at cannot be combined with a control as --describe-pitch: give a frequency");
+        }
+    }
+
+    // The point 'row' goes to at --change-at: the next one, the first after the last.
+    const Point& nextPoint(size_t row) const { return fPoints[(row + 1) % fPoints.size()]; }
+
+    // What the render of the point 'row' runs under: its schedule holds the writes of
+    // --change-at.
+    RenderSpec specOf(size_t row) const
+    {
+        RenderSpec spec = fSpec;
+        if (fArgs.changeAt) {
+            for (const auto& set : nextPoint(row).assignments) {
+                Event event;
+                event.path  = set.first;
+                event.value = set.second;
+                spec.schedule.push(*fArgs.changeAt, event);
+            }
+        }
+        return spec;
+    }
+
+    // Whether a sweep's rows hold measures: a comparison takes the place of the three
+    // statistics, not of a reduction or of descriptors.
+    bool measuresInRows() const { return !fVerification.requested || fArgs.reduce.has || fArgs.describe.has; }
+
+    // The swept controls, the measures, the bargraphs, the comparison.
     std::vector<std::string> sweepHeader() const
     {
         std::vector<std::string> header;
         for (const Axis& axis : fAxes) {
             header.push_back(axis.path);
         }
-        for (const std::string& column : fMeasures.header(fProbe.outputs())) {
-            header.push_back(column);
+        if (measuresInRows()) {
+            for (const std::string& column : fMeasures.header(fProbe.outputs())) {
+                header.push_back(column);
+            }
         }
         if (fArgs.bargraphs) {
             header.insert(header.end(), fBargraphPaths.begin(), fBargraphPaths.end());
@@ -885,6 +1064,9 @@ class Run {
         if (fArgs.nonFinite == NonFiniteMode::Report) {
             header.push_back("non_finite_frame");
             header.push_back("non_finite_out");
+        }
+        for (const std::string& column : fVerification.header(fProbe.outputs())) {
+            header.push_back(column);
         }
         return header;
     }
@@ -933,13 +1115,14 @@ class Run {
     // One render from a cleared instance, its rows streamed as they come; a Failure if it fails.
     Rendered renderPoint(size_t row, const Point& point)
     {
-        const Args& args = fArgs;
+        const Args&      args = fArgs;
+        const RenderSpec spec = specOf(row);
         // --repeat N: N - 1 passes timed only, before the render that is reported,
         // each from the same state
         std::vector<Timing> timings;
         for (size_t pass = 1; pass < (args.repeat ? *args.repeat : 1); pass++) {
             prime(fProbe, fFixed, point);
-            RenderStats stats = fProbe.render(fSpec, [](size_t, const std::vector<double>&) {});
+            RenderStats stats = fProbe.render(spec, [](size_t, const std::vector<double>&) {});
             if (stats.timing) {
                 timings.push_back(*stats.timing);
             }
@@ -967,7 +1150,7 @@ class Run {
         if (fSegment) {
             segmenter.reset(new Segmenter(*fSegment, fProbe.outputs(), args.compile.isDouble));
         }
-        rendered.stats = fProbe.render(fSpec, [&](size_t frame, const std::vector<double>& samples) {
+        rendered.stats = fProbe.render(spec, [&](size_t frame, const std::vector<double>& samples) {
             if (segmenter != nullptr) {
                 segmenter->push(frame, samples);
             }
@@ -979,7 +1162,7 @@ class Run {
             if (writer != nullptr) {
                 writer->push(samples);
             }
-            if (streaming && (frame - fSpec.skip) % every == 0) {
+            if (streaming && (frame - spec.skip) % every == 0) {
                 printFrame(frame, samples);
             }
         });
@@ -1007,13 +1190,13 @@ class Run {
             reported.first     = nonFinite.value.second;
             reported.frames    = rendered.stats.nonFiniteFrames;
             reported.of        = args.render;
-            reported.by        = writtenBy(reported.first.frame, written(fProbe.controls(), fFixed, point), fSchedule,
+            reported.by        = writtenBy(reported.first.frame, written(fProbe.controls(), fFixed, point), spec.schedule,
                                            fProbe.controls());
             rendered.nonFinite = reported;
         } else {
             Optional<std::string> failure =
                 renderFailure(rendered.stats, nonFinite, args.failAbove, args.render, fFmt,
-                              [&](size_t frame) { return context(point, frame); });
+                              [&](size_t frame) { return context(point, spec.schedule, frame); });
             if (failure) {
                 throw Failure(*failure);
             }
@@ -1031,7 +1214,7 @@ class Run {
         }
         // Exact silence is nearly always a gate never pressed or an input never fed.
         if (rendered.stats.isSilent()) {
-            rendered.notes = silenceNotes(fProbe, fSpec.input);
+            rendered.notes = silenceNotes(fProbe, spec.input);
         }
         rendered.measured  = fMeasures.measure(rendered.stats, rendered.collected, row);
         rendered.clamps    = fClamps.ofPoint(point);
@@ -1040,13 +1223,13 @@ class Run {
     }
 
     // What a failure at a frame of this point is explained with.
-    std::string context(const Point& point, size_t frame) const
+    std::string context(const Point& point, const Schedule& schedule, size_t frame) const
     {
-        return failureContext(frame, written(fProbe.controls(), fFixed, point), fSchedule, fProbe.controls());
+        return failureContext(frame, written(fProbe.controls(), fFixed, point), schedule, fProbe.controls());
     }
 
-    // --compare, --ref and --check on one render.
-    Verdict verify(const Point& point, const Rendered& rendered)
+    // --compare, --ref and --check on one render, that of the point 'row'.
+    Verdict verify(size_t row, const Point& point, const Rendered& rendered)
     {
         if (!fVerification.requested) {
             return Verdict();
@@ -1054,22 +1237,29 @@ class Run {
         Samples render;
         render.start    = fSpec.skip;
         render.channels = rendered.collected;
-        Subject subject = {fArgs, fCompiled.factory, fProbe, fSpec, fFixed, fFmt};
-        return fVerification.judge(subject, render, [&](size_t frame) { return context(point, frame); });
+        const RenderSpec spec    = specOf(row);
+        Subject          subject = {fArgs, fCompiled.factory, fProbe, spec, fFixed, point, fFmt};
+        return fVerification.judge(subject, render, [&](size_t frame) { return context(point, spec.schedule, frame); });
     }
 
     // One render, as an entry of the document's runs.
-    Json jsonRun(const Point& point, const Rendered& rendered, const Verdict& verdict) const
+    Json jsonRun(size_t row, const Point& point, const Rendered& rendered, const Verdict& verdict) const
     {
         Json entry = verdict.json;
         if (fArgs.nonFinite == NonFiniteMode::Report) {
             entry.set("non_finite", rendered.nonFinite ? rendered.nonFinite.value.json() : Json());
         }
-        Json set   = Json::object();
-        for (const auto& value : applied(fProbe.controls(), point)) {
-            set.set(value.first, value.second);
+        auto values = [&](const Point& of) {
+            Json set = Json::object();
+            for (const auto& value : applied(fProbe.controls(), of)) {
+                set.set(value.first, value.second);
+            }
+            return set;
+        };
+        entry.set("set", values(point));
+        if (fArgs.changeAt) {
+            entry.set("change", Json::object().set("frame", *fArgs.changeAt).set("set", values(nextPoint(row))));
         }
-        entry.set("set", set);
         if (!rendered.clamps.empty()) {
             Json clamped = Json::array();
             for (const Clamped& clamp : rendered.clamps) {
@@ -1115,8 +1305,10 @@ class Run {
         for (const auto& value : applied(fProbe.controls(), point)) {
             row.push_back(plainNumber(value.second));
         }
-        for (const std::string& column : fMeasures.row(rendered.measured, rendered.stats, fFmt)) {
-            row.push_back(column);
+        if (measuresInRows()) {
+            for (const std::string& column : fMeasures.row(rendered.measured, rendered.stats, fFmt)) {
+                row.push_back(column);
+            }
         }
         if (fArgs.bargraphs) {
             for (const auto& bargraph : rendered.bargraphs) {
@@ -1189,7 +1381,11 @@ void runRender(const Args& args, bool impulseTest)
     }
     std::vector<Axis>  axes;
     std::vector<Point> points;
-    sweepPoints(args, axes, points);
+    if (args.random) {
+        drawnPoints(args, probe.controls(), buildSchedule(args), axes, points);
+    } else {
+        sweepPoints(args, axes, points);
+    }
     Run run(args, compiled, probe, fmt, impulseTest, axes, points);
     run.run();
 }

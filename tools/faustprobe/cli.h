@@ -79,6 +79,8 @@ struct Args {
     Format                   format = Format::Csv;
     std::vector<std::string> sweeps;
     Optional<std::string>    points;
+    Optional<std::string>    random;  // N[:SEED]
+    Optional<size_t>         changeAt;
     Optional<std::string>    reduce;
     Optional<double>         f0;
     Optional<std::string>    describe;

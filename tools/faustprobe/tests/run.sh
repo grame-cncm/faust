@@ -213,11 +213,46 @@ check reinit_line 0 "# check reinit=44100: 512 frames at 44100 Hz, then init(480
 check reinit_not_a_rate 1 "\`--check reinit=0\`: \`0\` is not a sample rate" --quiet --check reinit=0 $DSP/rate.dsp
 
 # --tolerance-db: -60 dB is 1e-3 of the reference's peak; 0.5 against 0.5005 is 0.000999 of it
-check tolerance_db 0 "max_rel=0.000999000999000889, max_db=-60.01, within tolerance" --double --quiet -n 4 --in dc --compare $DSP/gain.dsp --set-a gain=0.5 --set-b gain=0.5005 --tolerance-db -60 $DSP/gain.dsp
-check tolerance_db_beyond 1 "max_db=-58.43, first beyond tolerance: frame 0" --double --quiet -n 4 --in dc --compare $DSP/gain.dsp --set-a gain=0.5 --set-b gain=0.5006 --tolerance-db=-60 $DSP/gain.dsp
+check tolerance_db 0 "max_rel=0.000999000999000889, max_db=-60.01, rms_db=-60.01, within tolerance" --double --quiet -n 4 --in dc --compare $DSP/gain.dsp --set-a gain=0.5 --set-b gain=0.5005 --tolerance-db -60 $DSP/gain.dsp
+check tolerance_db_beyond 1 "max_db=-58.43, rms_db=-58.43, first beyond tolerance: frame 0" --double --quiet -n 4 --in dc --compare $DSP/gain.dsp --set-a gain=0.5 --set-b gain=0.5006 --tolerance-db=-60 $DSP/gain.dsp
 check tolerance_db_line 0 "# compare: against tests/dsp/gain.dsp, tolerance abs=0 db=-60" --double --quiet -n 4 --in dc --set-b gain=0.5005 --compare $DSP/gain.dsp --tolerance-db -60 $DSP/gain.dsp
 check tolerance_db_json 1 '"max_db": -58.43' --double --format json -n 4 --in dc --compare $DSP/gain.dsp --set-b gain=0.5006 --tolerance-db -60 $DSP/gain.dsp
 check tolerance_db_and_rel 1 "--rel-tolerance and --tolerance-db both give the relative tolerance: give one" --compare $DSP/gain.dsp --tolerance-db -60 --rel-tolerance 1e-3 $DSP/gain.dsp
+
+# --compare at the points of a sweep. knobs_latch.dsp cuts the pan at 0.9: on out1, 1.9
+# against 2 is 1/19 of the reference, -25.58 dB, as a peak and as an RMS. It also reads its
+# gain at the first sample only, which shows when the gain changes: 0.2 to 0.8 at frame 4
+# is 0.6 over 0.2, 9.54 dB, on half of the frames, 3 dB less as an RMS.
+KNOBS="--double -n 8 --in dc --compare $DSP/knobs_latch.dsp"
+check compare_sweep 1 "1,0.2,0.0,-inf,-inf,,0.020000000000000018,-25.58,-25.58,0" $KNOBS --sweep pan=0,1 --sweep gain=0.2,0.8 $DSP/knobs.dsp
+check compare_sweep_agrees 1 "0,0.8,0.0,-inf,-inf,,0.0,-inf,-inf," $KNOBS --sweep pan=0,1 --sweep gain=0.2,0.8 $DSP/knobs.dsp
+check compare_sweep_header 1 "pan,max_abs_out0,max_db_out0,rms_db_out0,first_beyond_out0,max_abs_out1" $KNOBS --sweep pan=0,1 $DSP/knobs.dsp
+check compare_sweep_count 1 "2 of 4 points: the render differs from \`tests/dsp/knobs_latch.dsp\` beyond the tolerance" $KNOBS --sweep pan=0,1 --sweep gain=0.2,0.8 $DSP/knobs.dsp
+check compare_sweep_first 1 "first: row 3, frame 0, out1: 0.4 vs 0.38" $KNOBS --sweep pan=0,1 --sweep gain=0.2,0.8 $DSP/knobs.dsp
+check compare_sweep_within 0 "# compare: largest max_db=-25.58 at row 2, out1; largest rms_db=-25.58 at row 2, out1" $KNOBS --tolerance-db -25 --sweep pan=0,1 $DSP/knobs.dsp
+check compare_points 1 "0.8,1,0.0,1.6,0.08000000000000007,-25.58,-25.58,0" $KNOBS --compare-outputs 1 --points $DSP/knobs_points.csv --reduce peak $DSP/knobs.dsp
+check compare_identical 0 "# compare: identical at every point" --double -n 8 --sweep gain=0.2,0.8 --compare $DSP/gain.dsp $DSP/gain.dsp
+check compare_change_at 1 "0.2,0.6000000000000001,9.54,6.53,4,0.6000000000000001,9.54,6.53,4" $KNOBS --sweep gain=0.2,0.8 --change-at 4 $DSP/knobs.dsp
+check compare_change_at_json 1 '"rms_db": 6.53' $KNOBS --format json --sweep gain=0.2,0.8 --change-at 4 $DSP/knobs.dsp
+check compare_other_nan 1 "controls written by then: /nan_sqrt/g=1 /nan_sqrt/h=0.5" --double -n 8 --compare $DSP/nan_sqrt.dsp --set-b g=1 --sweep h=0.5,1 $DSP/nan_sqrt.dsp
+check compare_ref_sweep 1 "--sweep cannot be combined with --ref, which looks at one render" --quiet --ref none.f64 --sweep gain=0.1,0.2 $DSP/gain.dsp
+check compare_check_points 1 "--points cannot be combined with --check, which looks at one render" --quiet --check reset --points $DSP/knobs_points.csv $DSP/knobs.dsp
+# --change-at: 4 frames at 0.2 then 4 at 0.8, whose mean is 0.5; the last point goes to the first
+check change_at 0 "0.2,0.8,0.5830951894845301,0.5" --double -n 8 --in dc --sweep gain=0.2,0.8 --change-at 4 $DSP/gain.dsp
+check change_at_last 0 "0.8,0.8,0.5830951894845301,0.5000000000000001" --double -n 8 --in dc --sweep gain=0.2,0.8 --change-at 4 $DSP/gain.dsp
+check change_at_context 1 "last scheduled write before it: frame 20, /nan_sqrt/g=1" --double --quiet -n 64 --in dc --sweep g=0,1 --change-at 20 $DSP/nan_sqrt.dsp
+check change_at_alone 1 "it needs two points or more, of --points, --sweep or --random" --change-at 4 $DSP/gain.dsp
+check change_at_end 1 "--change-at 8: it takes a frame of the render after the first, 1 to 7" -n 8 --change-at 8 --sweep gain=0.2,0.3 $DSP/gain.dsp
+check change_at_pitch 1 "--change-at cannot be combined with a control as --describe-pitch: give a frequency" --change-at 4 --sweep key=60,61 --describe pitch --describe-pitch key $DSP/tone.dsp
+# --random: the rows of faust-rs, on the steps of each range
+check random 0 "0.4,0,1,0.0,0.8" --double -n 8 --in dc --random 5 --reduce peak $DSP/knobs.dsp
+check random_header 0 "gain,mute,pan,peak_out0,peak_out1" --double -n 8 --in dc --random 5 --reduce peak $DSP/knobs.dsp
+check random_set 0 "mute,pan,peak_out0" --double -n 8 --in dc --random 2 --set gain=0.5 --reduce peak $DSP/knobs.dsp
+check random_nothing 1 "--random: the program has no control left to draw" --random 3 --set gain=0.5 $DSP/gain.dsp
+check random_zero 1 "--random 0:4: \`0\` is not a number of points" --random 0:4 $DSP/gain.dsp
+check random_seed 1 "--random 4:x: \`x\` is not a seed" --random 4:x $DSP/gain.dsp
+check random_sweep 2 "the argument '--random <N[:SEED]>' cannot be used with '--sweep <PATH=V1,V2,...>'" --random 4 --sweep gain=0.1 $DSP/gain.dsp
+check random_poly 1 "--random operates on the scalar Probe only; use --nvoices 0" --random 4 --nvoices 2 $DSP/synth.dsp
 
 # --segment: per segment of the window, its statistics; 0.004 s at 1 kHz is 4 frames
 check segment 0 "# segment 2 8..10 out0: peak=0.5 rms=0.5 dc=0.5 finite=yes peak_at=8" --double --quiet -n 10 --sr 1000 --in dc --segment 0.004 $DSP/gain.dsp

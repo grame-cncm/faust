@@ -121,6 +121,8 @@ static void refuseFlags(const Args& args)
     refuse({{"--reduce", args.reduce.has},
             {"--describe", args.describe.has},
             {"--points", args.points.has},
+            {"--random", args.random.has},
+            {"--change-at", args.changeAt.has},
             {"--at", !args.ats.empty()},
             {"--bargraphs", args.bargraphs},
             {"--protocol impulse-test", args.protocol == ProtocolKind::ImpulseTest},

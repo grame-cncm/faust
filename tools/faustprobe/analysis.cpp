@@ -50,6 +50,16 @@ bool Comparison::agrees() const
     return true;
 }
 
+bool Comparison::identical() const
+{
+    for (const auto& channel : channels) {
+        if (!channel.second.identical) {
+            return false;
+        }
+    }
+    return true;
+}
+
 Optional<std::pair<size_t, Disagreement>> Comparison::firstBeyond() const
 {
     Optional<std::pair<size_t, Disagreement>> best;
@@ -66,7 +76,16 @@ Optional<std::pair<size_t, Disagreement>> Comparison::firstBeyond() const
     return best;
 }
 
+// A difference over what it is relative to: zero without a difference, infinite
+// against silence.
+static double relativeTo(double difference, double reference)
+{
+    return difference == 0.0 ? 0.0 : (reference > 0.0 ? difference / reference : kInfinity);
+}
+
 // One output. The tolerance is relative to the reference's peak over its finite samples.
+// The peak says whether a sample is wrong, the RMS how much of the sound is: one click
+// and a filter slightly off can have the same maxRel.
 static ChannelDiff compareChannel(const std::vector<double>& a, const std::vector<double>& b, size_t start,
                                   const Tolerance& tolerance)
 {
@@ -79,8 +98,13 @@ static ChannelDiff compareChannel(const std::vector<double>& a, const std::vecto
     double      limit = tolerance.abs + tolerance.rel * peak;
     bool        exact = tolerance.abs == 0.0 && tolerance.rel == 0.0;
     ChannelDiff diff;
+    double      error = 0.0, energy = 0.0;
     for (size_t k = 0; k < a.size(); k++) {
         double value = a[k], reference = b[k];
+        if (std::isfinite(value) && std::isfinite(reference)) {
+            error += (value - reference) * (value - reference);
+            energy += reference * reference;
+        }
         if (bitsOf(value) == bitsOf(reference)) {
             continue;
         }
@@ -101,7 +125,8 @@ static ChannelDiff compareChannel(const std::vector<double>& a, const std::vecto
             diff.firstBeyond = d;
         }
     }
-    diff.maxRel = diff.maxAbs == 0.0 ? 0.0 : (peak > 0.0 ? diff.maxAbs / peak : kInfinity);
+    diff.maxRel = relativeTo(diff.maxAbs, peak);
+    diff.rmsRel = relativeTo(std::sqrt(error), std::sqrt(energy));
     return diff;
 }
 

@@ -54,6 +54,9 @@ faustprobe --double --eval 'fi.lowpass(4, 1000)' --freqresp 16 /usr/local/share/
 faustprobe --double -n 8192 --quiet --compare new.dsp old.dsp
 faustprobe --double -n 8192 --quiet --check all file.dsp
 
+# do two programs agree at 24 random settings, and when they change while sounding?
+faustprobe --double --in white:1 -n 8192 --random 24:1 --change-at 4096 --tolerance-db -60 --compare new.dsp old.dsp
+
 # a polyphonic instrument
 faustprobe --double --nvoices 8 --note 60:100@0..22050 -n 44100 --quiet file.dsp
 
@@ -393,6 +396,12 @@ known answer: tones, noise, falls, cuts and modulations.
   above, and for an option given twice, which faust-rs refuses and where the last one
   counts here; 14 exits in the middle of LLVM's code generation, all with status 1, the
   three lines and no crash report; the watchdog alone under ThreadSanitizer.
+- `--compare` with `--sweep`, `--points` and `--random`, `--change-at`, `rms_db`: the 46
+  commands of their faust-rs snapshots run by the three implementations, the same text,
+  JSON and exit status but for the wording of usage errors and the last digits of the
+  compilers; 432 draws of `--random` (200 points of 15 controls each), the same rows by the
+  three, a control whose bounds are equal, which `faust` drops and faust-rs keeps, being
+  drawn by none; `tests/run.sh` checks each option.
 
 ## Layout
 

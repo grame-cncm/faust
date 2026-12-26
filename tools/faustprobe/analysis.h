@@ -53,6 +53,7 @@ struct ChannelDiff {
     double                 maxAbs    = 0.0;  // largest |a - b| over the finite pairs
     Optional<size_t>       maxAbsAt;  // first frame at that distance
     double                 maxRel = 0.0;  // maxAbs over the reference's peak, infinite if it is silent
+    double                 rmsRel = 0.0;  // the RMS of a - b over the reference's, both over the finite pairs
     Optional<Disagreement> firstBeyond;  // the first pair beyond the tolerance
 };
 
@@ -60,8 +61,9 @@ struct ChannelDiff {
 struct Comparison {
     std::vector<std::pair<size_t, ChannelDiff>> channels;  // with the index of the output
 
-    // Whether every compared output is within the tolerance.
+    // Whether every compared output is within the tolerance, and has the very same bits.
     bool agrees() const;
+    bool identical() const;
     // The earliest disagreement and its output; the lowest output wins a tie.
     Optional<std::pair<size_t, Disagreement>> firstBeyond() const;
 };

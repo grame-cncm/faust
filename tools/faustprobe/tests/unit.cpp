@@ -158,6 +158,18 @@ static void analysis()
     Comparison comparison = compare(a, b, Tolerance(), nullptr);
     same(str(comparison.firstBeyond().value.second.frame), "12", "first differing frame");
     same(str(*comparison.channels[0].second.maxAbsAt), "14", "largest difference");
+
+    // the same largest difference, on one sample of 100 and on all of them
+    std::vector<double> ones(100, 1.0), click = ones, gain(100, 1.5);
+    click[40]  = 1.5;
+    a.channels = {click, gain, gain};
+    b.channels = {ones, ones, std::vector<double>(100, 0.0)};
+    comparison = compare(a, b, Tolerance(), nullptr);
+    near(comparison.channels[0].second.maxRel, 0.5, 1e-15, "peak of a click");
+    near(comparison.channels[1].second.maxRel, 0.5, 1e-15, "peak of a wrong gain");
+    near(comparison.channels[0].second.rmsRel, 0.05, 1e-15, "RMS of a click");
+    near(comparison.channels[1].second.rmsRel, 0.5, 1e-15, "RMS of a wrong gain");
+    same(std::isinf(comparison.channels[2].second.rmsRel) ? "inf" : "finite", "inf", "RMS against silence");
 }
 
 // ---------------------------------------------------------------- BS.1770

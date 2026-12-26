@@ -59,16 +59,22 @@ InputMode InputMode::fromFile(const std::string& path, const Optional<size_t>& c
     return mode;
 }
 
-// Position-addressed uniform noise in [-1, 1): the SplitMix64 finalizer over
-// (seed, channel, frame), so that a run is reproducible and block-independent.
-static double white(uint64_t seed, size_t channel, size_t frame)
+// Position-addressed uniform noise in [0, 1): the SplitMix64 finalizer over
+// (seed, channel, frame), so that a run is reproducible and block-independent. --random
+// draws its settings from it, one channel per control and one frame per point.
+static double unitNoise(uint64_t seed, size_t channel, size_t frame)
 {
     uint64_t z = seed + uint64_t(channel) * 0x9E3779B97F4A7C15ull + uint64_t(frame) * 0xBF58476D1CE4E5B9ull;
     z          = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull;
     z          = (z ^ (z >> 27)) * 0x94D049BB133111EBull;
     z ^= z >> 31;
-    double unit = double(z >> 11) / double(1ull << 53);
-    return std::fma(unit, 2.0, -1.0);
+    return double(z >> 11) / double(1ull << 53);
+}
+
+// The same in [-1, 1): the input `white`.
+static double white(uint64_t seed, size_t channel, size_t frame)
+{
+    return std::fma(unitNoise(seed, channel, frame), 2.0, -1.0);
 }
 
 // A file feeds input i from channel i, or from its last channel; silence past its end.
@@ -431,6 +437,73 @@ std::vector<Point> cartesian(const std::vector<Axis>& axes)
         points = next;
     }
     return points;
+}
+
+// A bound as the program declares it: it reaches the host in single precision, and 0.1
+// is then 0.10000000149011612. A setting drawn from it must read, and be typed again, as
+// a user would.
+static double declared(double bound)
+{
+    double value;
+    return parseDouble(plainNumber(static_cast<float>(bound)), value) ? value : bound;
+}
+
+// Each product has its own statement: contracted with the sum into a fused operation, it
+// would not give the values of the other faustprobes.
+double Range::at(double u) const
+{
+    if (toggle) {
+        return u >= 0.5 ? 1.0 : 0.0;
+    }
+    double low = declared(min), high = declared(max), by = declared(step);
+    double span  = high - low;
+    double steps = std::floor(span / by + 1e-6);
+    if (!(by > 0.0 && steps >= 1.0)) {
+        double offset = u * span;
+        return low + offset;
+    }
+    double count  = std::floor(u * (steps + 1.0));
+    double offset = count * by;
+    double value  = low + offset;
+    // without the last digits of a product: 0.3, not 0.30000000000000004
+    value = by >= 1e-6 ? std::round(value * 1e9) / 1e9 : declared(value);
+    return std::min(value, high);
+}
+
+// Whole numbers only.
+void parseRandom(const std::string& text, size_t& count, uint64_t& seed)
+{
+    size_t      colon  = text.find(':');
+    std::string number = text.substr(0, colon);
+    if (!parseSize(number, count) || count == 0) {
+        throw Failure("`" + number + "` is not a number of points");
+    }
+    seed = 0;
+    if (colon != std::string::npos) {
+        std::string tail = text.substr(colon + 1);
+        size_t      parsed;
+        if (!parseSize(tail, parsed)) {
+            throw Failure("`" + tail + "` is not a seed");
+        }
+        seed = parsed;
+    }
+}
+
+// An axis per control, with its value at each point: the range checks read them.
+void randomPoints(const std::vector<Range>& ranges, size_t count, uint64_t seed, std::vector<Axis>& axes,
+                  std::vector<Point>& points)
+{
+    points.resize(count);
+    for (size_t control = 0; control < ranges.size(); control++) {
+        Axis axis;
+        axis.path = ranges[control].path;
+        for (size_t point = 0; point < count; point++) {
+            double value = ranges[control].at(unitNoise(seed, control, point));
+            axis.values.push_back(value);
+            points[point].assignments.push_back(std::make_pair(axis.path, value));
+        }
+        axes.push_back(axis);
+    }
 }
 
 // Control paths are not checked here: nothing is compiled yet.
