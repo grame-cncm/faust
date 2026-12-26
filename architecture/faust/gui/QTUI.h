@@ -996,6 +996,11 @@ struct modLook
     static QColor light()   { return QColor(255, 205, 40); }
     static QColor display() { return QColor(18, 18, 20); }
 
+    // The colors of the panels depend on their level only: a module, or a group printed on it.
+    // They are plain and opaque, the same everywhere
+    static QColor panel()   { return QColor(233, 233, 231); }
+    static QColor area()    { return QColor(217, 217, 216); }
+
     static void ellipse(QPainter* p, const QPointF& c, qreal r, const QBrush& b)
     {
         p->setPen(Qt::NoPen);
@@ -1049,10 +1054,7 @@ struct modLook
     static void paintPanel(QPainter* p, const QRect& r)
     {
         p->setRenderHint(QPainter::Antialiasing, false);
-        QLinearGradient g(r.topLeft(), r.bottomLeft());
-        g.setColorAt(0, QColor(240, 240, 238));
-        g.setColorAt(1, QColor(222, 222, 220));
-        p->fillRect(r, g);
+        p->fillRect(r, panel());
         p->fillRect(QRect(r.left(), r.top(), r.width(), 1), QColor(255, 255, 255));
         p->fillRect(QRect(r.left(), r.top(), 1, r.height()), QColor(255, 255, 255));
         p->fillRect(QRect(r.right(), r.top(), 1, r.height()), QColor(150, 150, 150));
@@ -1270,7 +1272,7 @@ protected:
             p->drawText(QRect(0, 1, width(), 17), Qt::AlignCenter, fTitle);
         } else {
             p->setPen(Qt::NoPen);
-            p->setBrush(QColor(34, 35, 40, 20));
+            p->setBrush(modLook::area());
             p->drawRoundedRect(QRectF(rect()).adjusted(2, 0, -2, 0), 6, 6);
             p->setPen(hwLook::ink());
             p->drawText(QRect(0, 5, width(), 17), Qt::AlignCenter, fTitle);
@@ -2280,6 +2282,40 @@ public:
 };
 
 /**
+ * The tabs of the modular look. Their page is a tinted area printed on the module, or, inside
+ * such an area, a printed outline.
+ */
+class hwTabs : public QTabWidget
+{
+
+protected:
+
+    bool fOutline;
+
+    virtual void paintEvent(QPaintEvent*)
+    {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing, true);
+        const int y = tabBar()->geometry().bottom();
+        QRectF    r(2, y, width() - 4, height() - y);
+        if (fOutline) {
+            r.adjust(0.5, 0.5, -0.5, -0.5);
+            p.setPen(QPen(QColor(34, 35, 40, 130), 1));
+        } else {
+            p.setPen(Qt::NoPen);
+            p.setBrush(modLook::area());
+        }
+        p.drawRoundedRect(r, 6, 6);
+    }
+
+public:
+
+    hwTabs(QWidget* parent = 0) : QTabWidget(parent), fOutline(false) {}
+
+    void setOutline(bool outline) { fOutline = outline; }
+};
+
+/**
  * A row of the modular look. The width that remains is shared between the controls and not
  * between the items, so that a group of controls takes the place that they would take
  * without it: (A,B),C,(D,E) is laid out as A,B,C,D,E. Only a title wider than its group
@@ -2444,7 +2480,9 @@ struct hwAlign
             } else if (g) {
                 setLevels(g, 1);
             } else {
-                setLevels(c, dynamic_cast<QTabWidget*>(c) ? qMax(level, 1) + 1 : level);
+                hwTabs* tabs = dynamic_cast<hwTabs*>(c);
+                if (tabs) tabs->setOutline(level > 1);
+                setLevels(c, tabs ? qMax(level, 1) + 1 : level);
             }
         }
     }
@@ -3515,14 +3553,14 @@ protected:
             module->setLayout(new hwColumn());
             module->layout()->QTSetMargins(0);
             module->setModule();
-            group = new QTabWidget();
+            group = new hwTabs();
             module->layout()->addWidget(group);
             fGeneralLayout->addWidget(module);
         } else if (fGroupStack.empty()) {
             group = new QTabWidget(this);
             fGeneralLayout->addWidget(group);
         } else {
-            group = new QTabWidget();
+            group = hwLook::modular() ? new hwTabs() : new QTabWidget();
         }
         
         insert(label, group);

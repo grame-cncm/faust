@@ -168,8 +168,7 @@ color: #222328;
 
 QTabWidget::pane {
 border: none;
-border-radius: 6px;
-background: rgba(34, 35, 40, 20);
+background: transparent;
 top: -1px;
 }
 
