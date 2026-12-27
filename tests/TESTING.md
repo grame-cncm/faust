@@ -372,6 +372,29 @@ Every leg of `Make.gcc` checks its library : `FAUST_LIB_PATH` when set, the
 tree's `libraries` otherwise, which must hold `stdfaust.lib` ; it is
 exported to faust.
 
+**The arithmetic is pinned by default.** In the files where the C++
+compiler compiles the program itself, the default `GCCOPTIONS` holds
+`-ffp-contract=off` (see "The arithmetic of the C++ compiler"):
+- `Make.gcc`, for the `cpp`, `ocpp` and `c` legs;
+- `Makefile`, for the `mute` legs;
+- `Make.ref`, which writes the references;
+- `Make.rnbo`;
+- `Make.refcontrols`, which already had it.
+
+A `GCCOPTIONS` given on the command line replaces that default, so keep
+`-ffp-contract=off` in it. The other harness files compile only a driver,
+or no C++ at all: the arithmetic of their programs belongs to LLVM, the
+interpreter, a WebAssembly engine or another language, and this option
+does not reach it.
+
+Without the option, Apple clang on arm64 fuses `a*b+c`, and a leg
+measures those fusions. Observed on 2026-12-17 on the code that `master-dev`
+`bbf112ac0` writes, in `cpp/float`:
+- without the option, `tester2` passes and `tf_exp` diverges (3e-06 from
+  frame 30057);
+- with the option, `tester2` diverges (4e-06 from frame 34413) and
+  `tf_exp` passes.
+
 **Regression scripts.** `tests/compile-tests` holds one script per defect
 once fixed (a shared node of a bargraph's tail computed once, a negation
 hoisted out of the loop, integer powers, the path of the executable…), each
@@ -718,6 +741,9 @@ or it measures the C++ compiler instead of the semantics:
 ```sh
 make check CXXFLAGS="-O2 -std=c++17 -ffp-contract=off" FAUST_OPT="…" -k -j 8
 ```
+
+The impulse suite already has this option in its default `GCCOPTIONS`
+(see Gate 1).
 
 And never `-ffast-math`, nor `-Ofast` which implies it: it authorises
 reassociation, and then every option set is entitled to its own answer.

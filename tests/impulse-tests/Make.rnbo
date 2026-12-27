@@ -16,7 +16,11 @@ MAKE ?= make
 # The C++ export of RNBO drops the inner parentheses of a comparison of comparisons that the
 # Codebox code writes, ((a < b) <= c), and writes a < b <= c : C++ reads it as (a < b) <= c,
 # the same value, but clang 21 refuses the chained comparison by default (priority1).
-GCCOPTIONS := -O3 -I../../architecture  -Iarchs -pthread -std=c++17 -Wno-parentheses
+# -ffp-contract=off : otherwise the C++ compiler fuses a*b+c into one multiply-add where the
+# target has it (by default on arm64, not on a baseline x86-64), and the response depends on
+# the machine and on the shape of the code, scalar or vectorized (tests/TESTING.md, "The
+# arithmetic of the C++ compiler").
+GCCOPTIONS := -O3 -ffp-contract=off -I../../architecture  -Iarchs -pthread -std=c++17 -Wno-parentheses
 outdir ?= rnbo/double
 lang ?= cpp
 ext  ?= o
