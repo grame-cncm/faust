@@ -450,11 +450,11 @@ struct MoveVariablesInFront3 : public BasicCloneVisitor {
                                                inst->fValue->clone(&cloner));
                 }
             } else {
-                // Declaration rewriten as simple DeclareVarInst (without value) and a store
+                // Declaration rewriten as simple DeclareVarInst (without value), and a store at the place
+                // of the declaration only : at the start of the block, what the value reads is not
+                // computed yet (an index would read out of the memory). A local variable is 0 before it
                 fVarTableDeclaration.push_back(IB::genDeclareVarInst(inst->fAddress->clone(&cloner),
                                                                      inst->fType->clone(&cloner)));
-                fVarTableStore.push_back(IB::genStoreVarInst(inst->fAddress->clone(&cloner),
-                                                             inst->fValue->clone(&cloner)));
                 return IB::genStoreVarInst(inst->fAddress->clone(&cloner),
                                            inst->fValue->clone(&cloner));
             }
