@@ -366,3 +366,14 @@ check-headers-minmax:
 	done; \
 	echo "Headers after the min/max macros of <windows.h>: $$checked compiled, $$skipped skipped"; \
 	exit $$status
+
+# Decimation phase belongs to the sample stream, not to a compute block.
+.PHONY: check-downsampler-phase
+check-downsampler-phase:
+	@set -eu; status=0; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+	for precision in float double; do \
+	  $(CXX) $(CXXFLAGS) -std=c++11 -ffp-contract=off -DFAUSTFLOAT=$$precision \
+	    -I"$(ARCH)" downsampler-phase.cpp -o "$$tmp/test"; \
+	  echo "Downsampler phase ($$precision), headers: $(ARCH)"; \
+	  "$$tmp/test" || status=1; \
+	done; exit $$status

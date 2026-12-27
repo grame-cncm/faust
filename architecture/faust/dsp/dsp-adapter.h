@@ -649,17 +649,20 @@ class dsp_down_sampler : public sr_sampler<FILTER> {
         // The inputs of the caller, filtered: the caller may share its input buffers with another DSP
         std::vector<FAUSTFLOAT> fFiltered;
 
+        // Position of the next decimated sample relative to the start of the next slice.
+        int fPhase;
+
         void computeSlice(int offset, int count, FAUSTFLOAT** inputs, FAUSTFLOAT** outputs)
         {
             int factor = this->getFactor();
-            int real_count = count / factor;
+            int real_count = (count > fPhase) ? 1 + (count - 1 - fPhase) / factor : 0;
 
             // Adapt inputs
             for (int chan = 0; chan < this->fDSP->getNumInputs(); chan++) {
                 this->fInputLowPass[chan].compute(count, inputs[chan] + offset, fFiltered.data());
                 // Decimate
                 for (int frame = 0; frame < real_count; frame++) {
-                    this->fInputs[chan][frame] = fFiltered[frame * factor];
+                    this->fInputs[chan][frame] = fFiltered[fPhase + frame * factor];
                 }
             }
 
@@ -674,17 +677,18 @@ class dsp_down_sampler : public sr_sampler<FILTER> {
                 for (int frame = 0; frame < real_count; frame++) {
                     // Copy one sample every 'DownFactor'
                     // Apply volume
-                    //output[frame * factor] = this->fOutputs[chan][frame] * factor;
-                    output[frame * factor] = this->fOutputs[chan][frame];
+                    //output[fPhase + frame * factor] = this->fOutputs[chan][frame] * factor;
+                    output[fPhase + frame * factor] = this->fOutputs[chan][frame];
                 }
                 // Lowpass filtering in place on 'outputs'
                 this->fOutputLowPass[chan].compute(count, output, output);
             }
+            fPhase = (fPhase + factor - count % factor) % factor;
         }
 
     public:
     
-        dsp_down_sampler(dsp* dsp):sr_sampler<FILTER>(dsp)
+        dsp_down_sampler(dsp* dsp):sr_sampler<FILTER>(dsp), fPhase(0)
         {
             // Slices of a multiple of the factor: the decimation keeps the frames of a single call
             int factor = this->getFactor();
@@ -697,14 +701,22 @@ class dsp_down_sampler : public sr_sampler<FILTER> {
         {
             this->fDSP->init(sample_rate / this->getFactor());
             this->clearFilters();
+            fPhase = 0;
         }
     
         virtual void instanceInit(int sample_rate)
         {
             this->fDSP->instanceInit(sample_rate / this->getFactor());
             this->clearFilters();
+            fPhase = 0;
         }
     
+        virtual void instanceClear()
+        {
+            sr_sampler<FILTER>::instanceClear();
+            fPhase = 0;
+        }
+
         virtual void instanceConstants(int sample_rate)
         {
             this->fDSP->instanceConstants(sample_rate / this->getFactor());
