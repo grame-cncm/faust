@@ -2279,6 +2279,8 @@ ValueInst* InstructionsCompiler::generateTable(Tree sig, Tree tsize, Tree conten
             }
             pushPostInitMethod(IB::genVoidFunCallInst("delete" + kvnames.first, args3));
         }
+        // (once : the other tables of this generator use the same object)
+        fInstanceInitProperty.set(g, kvnames);
     }
 
     // Define table name and type
