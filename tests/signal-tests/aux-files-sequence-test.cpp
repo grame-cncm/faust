@@ -38,6 +38,22 @@ static const vector<pair<const char*, const char*>> kPrograms = {
     // a table, filled at init and read in compute
     {"table", "process = _ <: _, rdtable(16, +(1)~_, int(_)&15) :> _;"},
 };
+// the clock regions, whose zones are trees with symbols of their own
+static const vector<pair<const char*, const char*>> kRegions = {
+    {"regions", "process = _ <: ondemand(+(1)~_)(_ > 0), upsampling(+~*(0.5))(2), interleaved(1, 1, (_, *(2)));"},
+    {"selection", "process = (int, _) : oneof(1, 1, (+~_, *(0.5), mem));"},
+    {"spectral", "process = spectral(8, 2, 4, par(i, 10, _ <: _, _' :> *(0.5)));"},
+};
+
+// the programs that a backend compiles
+static vector<pair<const char*, const char*>> programs(const string& lang)
+{
+    vector<pair<const char*, const char*>> res = kPrograms;
+    if (lang == "cpp" || lang == "c" || lang == "ocpp" || lang == "wast") {
+        res.insert(res.end(), kRegions.begin(), kRegions.end());
+    }
+    return res;
+}
 
 static string gDir;
 
@@ -94,7 +110,7 @@ int main(int argc, char** argv)
             size_t c = 0;
             for (const auto& lang : langs) {
                 for (bool dbl : {false, true}) {
-                    for (const auto& p : kPrograms) {
+                    for (const auto& p : programs(lang)) {
                         // the output path changes length from call to call, as a client
                         // naming its files after a counter or a time does
                         string file = "g" + to_string(++calls) + "." + lang;
@@ -118,7 +134,7 @@ int main(int argc, char** argv)
         size_t c = 0;
         for (const auto& lang : langs) {
             for (bool dbl : {false, true}) {
-                for (const auto& p : kPrograms) {
+                for (const auto& p : programs(lang)) {
                     cout << header(p.first, lang, dbl) << first[c++];
                 }
             }
@@ -130,7 +146,7 @@ int main(int argc, char** argv)
         string lang = argv[2];
         bool   dbl  = (argc > 3) && string(argv[3]) == "-double";
         int    bad  = 0;
-        for (const auto& p : kPrograms) {
+        for (const auto& p : programs(lang)) {
             bool ok;
             cout << header(p.first, lang, dbl) << generate(p.first, p.second, lang, dbl, "g.out", ok);
             bad += !ok;

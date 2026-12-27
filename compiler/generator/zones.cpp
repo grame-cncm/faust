@@ -42,12 +42,32 @@
 
 using namespace std;
 
+/// A symbol, made on first use in each tlib session : libfaust compiles several programs in one process,
+/// a session for each, and the symbols die with their session
+class SessionSym {
+    const char* fName;
+    Sym         fSym     = nullptr;
+    std::size_t fSession = 0;
+
+   public:
+    explicit SessionSym(const char* name) : fName(name) {}
+
+    Sym get()
+    {
+        if (fSym == nullptr || fSession != CTree::session()) {
+            fSym     = symbol(fName);
+            fSession = CTree::session();
+        }
+        return fSym;
+    }
+};
+
 // A zone is a tree, so that it can be a node of a graph of signals : ZONE(clock, rank, the
 // zone that contains it). Two signals are in the same zone when their zones are one tree.
 static Sym zoneSym()
 {
-    static Sym s = symbol("ZONE");
-    return s;
+    static SessionSym s("ZONE");
+    return s.get();
 }
 
 Tree insertViews(Tree L, unordered_map<Tree, Tree>* image)
@@ -340,8 +360,8 @@ Tree settleExits(Tree L)
 // The exit key of Up(c, y) : EXIT(Up(c, y)), a node of the graphs that is not a signal
 static Sym exitSym()
 {
-    static Sym s = symbol("EXIT");
-    return s;
+    static SessionSym s("EXIT");
+    return s.get();
 }
 
 /// The exit of a region, Up(c, y), of an interleaved circuit, Braid(c, phase, ys), or of a spectral
@@ -365,8 +385,8 @@ static bool isExit(Tree sig, Tree& clk, tvec& ys)
 // the writing of the samples of the input in its frames, and the transforms of the frames
 static Sym specInSym()
 {
-    static Sym s = symbol("SPECIN");
-    return s;
+    static SessionSym s("SPECIN");
+    return s.get();
 }
 
 Tree Zones::specInKey(Tree specbin)
@@ -405,8 +425,8 @@ bool Zones::isSpecInKey(Tree node, Tree& clk, Tree& time, Tree& x, int& n, int& 
 // value of the control at each end of a frame
 static Sym specHoldSym()
 {
-    static Sym s = symbol("SPECHOLD");
-    return s;
+    static SessionSym s("SPECHOLD");
+    return s.get();
 }
 
 Tree Zones::specHoldKey(Tree spechold)
@@ -423,8 +443,8 @@ bool Zones::isSpecHoldKey(Tree node, Tree& spechold)
 // The entry key of the entries of an input of an interleaved circuit : ENTRY(clock, phase, input)
 static Sym entrySym()
 {
-    static Sym s = symbol("ENTRY");
-    return s;
+    static SessionSym s("ENTRY");
+    return s.get();
 }
 
 Tree Zones::entryKey(Tree unbraid)
@@ -454,8 +474,8 @@ int Zones::entrySize(Tree key)
 // The case key of an output of a selection : CASE(output, i)
 static Sym caseSym()
 {
-    static Sym s = symbol("CASE");
-    return s;
+    static SessionSym s("CASE");
+    return s.get();
 }
 
 Tree Zones::caseKey(Tree oneof, int i)
@@ -477,16 +497,16 @@ bool Zones::isCaseKey(Tree node, Tree& oneof, int& i)
 // The copy key of an operation without memory computed in several cases : COPY(operation, zone)
 static Sym copySym()
 {
-    static Sym s = symbol("COPY");
-    return s;
+    static SessionSym s("COPY");
+    return s.get();
 }
 
 // The choice of a selection, CHOICE(sel, c0, c1, ...) : the outputs of one selection have the
 // same selector and the same clocks, and one choice
 static Sym choiceSym()
 {
-    static Sym s = symbol("CHOICE");
-    return s;
+    static SessionSym s("CHOICE");
+    return s.get();
 }
 
 bool Zones::isChoice(Tree t)
