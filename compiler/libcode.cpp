@@ -1320,8 +1320,8 @@ static void checkCadences(Tree L)
     });
 }
 
-// True when one of the signals is a partitioned convolution, convolve(label, N, M)
-static bool hasConvolve(Tree L)
+// True when one of the signals, inside the recursions too, satisfies the predicate
+static bool hasSignal(Tree L, bool (*predicate)(Tree))
 {
     std::set<Tree>    seen;
     std::vector<Tree> work{L};
@@ -1331,7 +1331,7 @@ static bool hasConvolve(Tree L)
         if (!seen.insert(t).second) {
             continue;
         }
-        if (isSigConvolve(t)) {
+        if (predicate(t)) {
             return true;
         }
         Tree var, body;
@@ -1346,6 +1346,18 @@ static bool hasConvolve(Tree L)
         }
     }
     return false;
+}
+
+// A partitioned convolution, convolve(label, N, M)
+static bool hasConvolve(Tree L)
+{
+    return hasSignal(L, [](Tree t) { return isSigConvolve(t); });
+}
+
+// The output of a spectral processing, spectral(N, R, d, P)
+static bool hasSpectral(Tree L)
+{
+    return hasSignal(L, [](Tree t) { return isSigSpecOut(t); });
 }
 
 /// The languages whose code generator compiles the clock regions
@@ -1382,6 +1394,10 @@ static void generateCode(Tree signals, int numInputs, int numOutputs, bool gener
             throw faustexception("ERROR : a clock region (ondemand, upsampling, downsampling, interleaved, oneof, spectral) is not "
                                  "compiled yet by this backend : its signals are propagated, in normal form "
                                  "and typed, but only some of the backends know the clock regions\n");
+        }
+        if (gGlobal->gOutputLang != "ocpp" && hasSpectral(signals)) {
+            throw faustexception("ERROR : spectral(N, R, d, P) is not compiled yet by this backend : only the scalar "
+                                 "code of -lang ocpp knows it\n");
         }
         if (gGlobal->gOutputLang != "ocpp") {
             // the scalar code : the other modes split the loop, and the regions are not split
