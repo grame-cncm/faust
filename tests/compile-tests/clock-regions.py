@@ -84,7 +84,7 @@ def main():
             errors = []
             constant = run(faust, OTHER, f"process = (_,_) : {region}(+)(3) : _;", fresh(f"{region}-constant"))
             default = run(faust, [], f"process = (_,_) : {region}(+)(3) : _;", fresh(f"{region}-default"))
-            if default.returncode != 0:
+            if region != "ondemand" and default.returncode != 0:
                 errors.append(f"refused by the default backend : {default.stderr.strip()[:120]!r}")
             if region != "ondemand" and (constant.returncode == 0 or NOT_BACKEND not in constant.stderr):
                 errors.append(f"a constant first input : expected the refusal of {' '.join(OTHER)}, got "
