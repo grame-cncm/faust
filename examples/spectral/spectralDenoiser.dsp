@@ -2,7 +2,7 @@ declare name "spectralDenoiser";
 declare description "Learns the spectrum of a background noise, then removes it";
 declare license "LGPL with exception";
 
-// Needs '-lang ocpp', for instance: faust2jaqt -lang ocpp spectralDenoiser.dsp
+// For instance: faust2jaqt spectralDenoiser.dsp (or faust2jaqt -lang ocpp spectralDenoiser.dsp, whose code is faster)
 
 // Press 'learn' while the noise is alone. In P, time is counted in frames: the maximum below is
 // a maximum over the frames, one for each bin.

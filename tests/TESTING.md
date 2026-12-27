@@ -146,6 +146,12 @@ everywhere, so running a subset is normal — but choose it knowingly:
   `tests/convolve-tests/convolve-check.py --lang cpp`, in double and in float
   (`--options ""`), with `--plant` in double, `convolve-regions.py --lang cpp`,
   and `backend-regions.py --convolve` for `c`, `wasm`, `interp` and `llvm`.
+- `spectral` in the FIR (`instructions_spectral.cpp`, `spectral_loops.cpp`,
+  shared with `ocpp`) : `backend-regions.py --kinds od,us,ds,one,il,sp`, and the
+  checks of `tests/spectral-tests` with `-lang cpp` among their options
+  (`spectral-construct-check.py`, `spectral-schedule-check.py` against
+  `FAUST_SPECTRAL_ONE_BLOCK` and `FAUST_SPECTRAL_NO_LOOP`,
+  `spectral-nesting-check.py`, `spectral-selection-check.py`).
 
 **OpenMP (`-omp`) and the scheduler (`-sch`) are optional.** Neither is
 required for routine compiler validation or integration into `master-dev`;

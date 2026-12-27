@@ -2,7 +2,7 @@ declare name "lowRateSynth";
 declare description "A synthesizer computed at a sixth of the sampling rate";
 declare license "LGPL with exception";
 
-// Needs '-lang ocpp', for instance: faust2jaqt -lang ocpp lowRateSynth.dsp
+// For instance: faust2jaqt lowRateSynth.dsp (or faust2jaqt -lang ocpp lowRateSynth.dsp, whose code is faster)
 
 // downsampling(C) computes one sample of C out of N, and its outputs keep their values in
 // between: six times less work. ma.SR is N times lower inside: the oscillators are in tune.

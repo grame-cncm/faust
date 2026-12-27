@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """The examples of the clock regions, spectral and convolve are compiled and run.
 
-The programs are those of examples/ whose header says "Needs '-lang ocpp'" ; -lang cpp compiles those
-of the clock regions and of convolve too, and c and cpp refuse the others, of the folders ONLY_OCPP. Each one is run three
+The programs are those of the folders FOLDERS of examples/, compiled by -lang ocpp and by -lang cpp ; c compiles
+them too, and rust, that does not know the clock regions, refuses them. Each one is run three
 seconds on a noise, in float and in double, its buttons and boxes pressed after one second: the
 samples must be finite, not all zero, and below 10. The code is compiled in C++14, as by the
 faust2 scripts, and the DSP must not need more than the usual alignment. A convolve receives a response of one impulse
@@ -17,10 +17,9 @@ import re
 import subprocess
 import tempfile
 
-MARK = "Needs '-lang ocpp'"
+FOLDERS = ("ondemand", "resampling", "interleaved", "oneof", "spectral", "convolve")
 PROGRAMS = 15  # at least : an empty corpus must not pass
-REFUSED_BY = ("cpp", "c")
-ONLY_OCPP = ("spectral",)
+COMPILED_BY, REFUSED_BY = ("c",), ("rust",)
 
 MAIN = r"""
 #include <cmath>
@@ -94,7 +93,7 @@ def main():
     faust = str(args.faust.resolve())
     env = dict(os.environ)
     env.setdefault("FAUST_LIB_PATH", str(repo / "libraries"))
-    programs = sorted(p for p in (repo / "examples").rglob("*.dsp") if MARK in p.read_text(errors="replace"))
+    programs = sorted(p for f in FOLDERS for p in (repo / "examples" / f).glob("*.dsp"))
     failures = 0
 
     def verdict(name, problem, detail=""):
@@ -126,8 +125,7 @@ def main():
         for p in programs:
             name, text = str(p.relative_to(repo / "examples")), p.read_text()
             details = []
-            only_ocpp = p.parent.name in ONLY_OCPP
-            for lang, precision in [(l, r) for l in (("ocpp",) if only_ocpp else ("ocpp", "cpp")) for r in ("-single", "-double")]:
+            for lang, precision in [(l, r) for l in ("ocpp", "cpp") for r in ("-single", "-double")]:
                 problem, detail = run(work, p, precision, lang=lang)
                 if problem:
                     problem = f"-lang {lang} : {problem}"
@@ -136,11 +134,12 @@ def main():
             if not problem:
                 gone, _ = absent(p, text)
                 problem = f"missing files : {gone}" if gone else ""
-            for lang in (REFUSED_BY if only_ocpp else ()):
+            for lang in COMPILED_BY + REFUSED_BY:
                 r = subprocess.run([faust, "-lang", lang, str(p), "-o", "other.txt"], cwd=work, env=env, capture_output=True,
                                    text=True, timeout=300)
-                if not problem and (r.returncode != 1 or "ERROR" not in r.stderr):
-                    problem = f"-lang {lang} : code {r.returncode}, {r.stderr.strip()[:200]} : is the header still true?"
+                expected = r.returncode == 0 if lang in COMPILED_BY else r.returncode == 1 and "not compiled yet" in r.stderr
+                if not problem and not expected:
+                    problem = f"-lang {lang} : code {r.returncode}, {r.stderr.strip()[:200]}"
             verdict(name, problem, ", ".join(details))
         if args.plant:
             source = repo / "examples/ondemand/euclideanRhythms.dsp"

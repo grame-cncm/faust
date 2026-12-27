@@ -2,7 +2,7 @@ declare name "oscillatorSelector";
 declare description "Sixteen voices choosing between four waveforms: each voice computes one of them";
 declare license "LGPL with exception";
 
-// Needs '-lang ocpp', for instance: faust2jaqt -lang ocpp oscillatorSelector.dsp
+// For instance: faust2jaqt oscillatorSelector.dsp (or faust2jaqt -lang ocpp oscillatorSelector.dsp, whose code is faster)
 
 // The circuits of a oneof can be generators: here P is 1, the frequency, and Q is 1. The
 // selector of each voice is a signal: it changes with time.

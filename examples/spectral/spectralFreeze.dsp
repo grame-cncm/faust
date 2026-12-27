@@ -2,7 +2,7 @@ declare name "spectralFreeze";
 declare description "Holds a sound: its spectrum at the moment the box is checked, for as long as wanted";
 declare license "LGPL with exception";
 
-// Needs '-lang ocpp', for instance: faust2jaqt -lang ocpp spectralFreeze.dsp
+// For instance: faust2jaqt spectralFreeze.dsp (or faust2jaqt -lang ocpp spectralFreeze.dsp, whose code is faster)
 
 // The magnitudes of the bins are held; their phases are drawn anew at each frame, so that
 // nothing repeats: the sound becomes a still texture. Checked later, the box catches another.

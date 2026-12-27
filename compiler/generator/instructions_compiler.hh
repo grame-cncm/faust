@@ -43,6 +43,7 @@
 #include "occurrences.hh"
 #include "property.hh"
 #include "selectGuards.hh"
+#include "spectral_loops.hh"
 #include "zones.hh"
 
 #define _DNF_ 1
@@ -95,6 +96,7 @@ class InstructionsCompiler : public virtual Garbageable {
     // The clock regions (instructions_zones.cpp) : the zones of the program, nullptr without a region
     std::unique_ptr<digraph<Tree>> fZoneGraph;
     std::unique_ptr<Zones>         fZones;
+    std::vector<Tree>              fZoneOrder;  ///< the nodes in the order of their execution
     /// A zone being compiled : its block, what ends an instant of its clock, and what executes it, a
     /// test, a number of turns, or a number among the circuits of a selection, whose cases it holds
     struct ZoneBlock {
@@ -141,8 +143,39 @@ class InstructionsCompiler : public virtual Garbageable {
     std::string         generateConvolveZone(Tree sig, Tree path, int n, int m);
     BlockInst*          generateConvolvePreparation(int n, int m);
     ConvolveGroup&      convolveGroup(const std::string& zone, int n, int m);
+    ValueInst*          realValue(Tree sig);
     ValueInst*          generateConvolve(Tree sig);
     virtual void        finishConvolves();
+    FirArray            constantTable(const std::string& name, const std::vector<int>& values);
+
+    // spectral (instructions_spectral.cpp)
+    struct Spectral;
+    struct SpectralWork;
+    std::map<Tree, std::shared_ptr<Spectral>, treeorder> fSpectrals;  ///< by clock
+    std::set<std::pair<int, int>>                        fWindows;    ///< the tables declared, (N, R)
+
+    /// The code of the bin of a loop (spectral_loops.hh), while it is compiled : it is collected, to be
+    /// written once for all the bins
+    struct SpectralBin;
+    enum BinPart { kBinCode, kBinPost, kBinState, kBinClear };
+    SpectralBin*                fBinCode = nullptr;
+    std::map<Tree, SpectralLoop, treeorder> fSpectralLoops;    ///< by output
+    std::unordered_set<Tree>    fSpectralMembers;  ///< the nodes that the loops compute
+
+    StatementInst* pushBinMethod(BinPart part, StatementInst* inst);
+    void           planSpectralLoops(Tree L);
+    void           generateSpectralLoop(const SpectralLoop& loop, Spectral& sp);
+
+    void         findSpectrals(const std::vector<Tree>& order);
+    FirArray     spectralWindows(int N, int R);
+    void         spectralFrames(Spectral& sp, Tree time);
+    void         generateSpecIn(Tree key);
+    ValueInst*   generateSpecBin(Tree sig);
+    std::string  generateSpecHoldKey(Tree key);
+    void         generateSpecExit(Tree out);
+    ValueInst*   generateSpecOut(Tree sig);
+    void         finishSpectrals();
+
     // what the code reads of the architecture
     virtual ValueInst* convolveCoefficient(ValueInst* i);
     virtual FirArray   convolveBlock(int n, int m);  ///< where prepare writes, for N channels of M coefficients
@@ -224,7 +257,7 @@ class InstructionsCompiler : public virtual Garbageable {
     }
     StatementInst* pushClearMethod(StatementInst* inst)
     {
-        return fContainer->pushClearMethod(inst);
+        return fBinCode ? pushBinMethod(kBinClear, inst) : fContainer->pushClearMethod(inst);
     }
     StatementInst* pushPostInitMethod(StatementInst* inst)
     {
@@ -269,7 +302,10 @@ class InstructionsCompiler : public virtual Garbageable {
         return fContainer->pushUserInterfaceMethod(inst);
     }
 
-    StatementInst* pushDeclare(StatementInst* inst) { return fContainer->pushDeclare(inst); }
+    StatementInst* pushDeclare(StatementInst* inst)
+    {
+        return fBinCode ? pushBinMethod(kBinState, inst) : fContainer->pushDeclare(inst);
+    }
     StatementInst* pushControlDeclare(StatementInst* inst)
     {
         return fContainer->pushControlDeclare(inst);

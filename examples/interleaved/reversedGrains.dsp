@@ -2,7 +2,7 @@ declare name "reversedGrains";
 declare description "Each grain of the sound is played backwards";
 declare license "LGPL with exception";
 
-// Needs '-lang ocpp', for instance: faust2jaqt -lang ocpp reversedGrains.dsp
+// For instance: faust2jaqt reversedGrains.dsp (or faust2jaqt -lang ocpp reversedGrains.dsp, whose code is faster)
 
 // interleaved(1, 1, C) cuts the signal into frames of N samples, N being the number of inputs
 // of C, and gives them together to C, once per frame. A circuit that crosses its N wires is a

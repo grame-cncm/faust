@@ -69,6 +69,7 @@ void InstructionsCompiler::buildZones(Tree L)
     if (zones->hasRegions()) {
         fZoneGraph = std::move(graph);
         fZones     = std::move(zones);
+        planSpectralLoops(L);
     }
 }
 
@@ -76,7 +77,12 @@ void InstructionsCompiler::buildZones(Tree L)
 /// in their variables, or are expressions that their only reader takes.
 void InstructionsCompiler::compileZones()
 {
-    for (Tree node : fZones->order()) {
+    fZoneOrder = fZones->order();
+    findSpectrals(fZoneOrder);
+    for (Tree node : fZoneOrder) {
+        if (fSpectralMembers.count(node)) {
+            continue;  // computed by the loop over the bins (generateSpectralLoop)
+        }
         enterZone(fZones->zoneOf(node));
         compileZoneNode(node);
     }
@@ -89,12 +95,16 @@ void InstructionsCompiler::compileZoneNode(Tree node)
     int       i;
     ZoneScope scope(this, fZones->zoneOf(node));
     if (Zones::isExitKey(node, sig)) {
-        generateExit(sig);
+        isSigSpecOut(sig) ? generateSpecExit(sig) : (void)generateExit(sig);
     } else if (Zones::isCaseKey(node, sig, i)) {
         ValueInst* value = zoneValue(sig->branch(2 + 2 * i), sig);
         pushComputeDSPMethod(IB::genStoreStructVar(oneOfName(sig), value));
     } else if (Zones::isEntryKey(node, clk, phase, x)) {
         generateEntry(node);
+    } else if (int n, r, d; Zones::isSpecInKey(node, clk, phase, x, n, r, d)) {
+        generateSpecIn(node);
+    } else if (Zones::isSpecHoldKey(node, sig)) {
+        generateSpecHoldKey(node);
     } else if (Zones::isCopyKey(node, sig)) {
         // an operation computed in several circuits of a selection : its code in this one, the
         // code of another one is out of reach
@@ -113,6 +123,9 @@ void InstructionsCompiler::compileZoneNode(Tree node)
 /// A statement of the zone that is compiled
 StatementInst* InstructionsCompiler::pushZoneMethod(StatementInst* inst, bool post)
 {
+    if (fBinCode) {
+        return pushBinMethod(post ? kBinPost : kBinCode, inst);
+    }
     if (isNil(fEmitZone)) {
         return post ? fContainer->pushPostComputeDSPMethod(inst) : fContainer->pushComputeDSPMethod(inst);
     }
@@ -246,12 +259,16 @@ string InstructionsCompiler::iotaName()
     }
     auto i = fZoneIotas.find(fEmitZone);
     if (i == fZoneIotas.end()) {
+        // (the bins of a loop share the count of their clock)
+        SpectralBin* bin = fBinCode;
+        fBinCode         = nullptr;
         const string name = gGlobal->getFreshID("IOTA");
         pushDeclare(IB::genDecStructVar(name, IB::genInt32Typed()));
         pushClearMethod(IB::genStoreStructVar(name, IB::genInt32NumInst(0)));
         FIRIndex value = FIRIndex(IB::genLoadStructVar(name)) + 1;
         pushPostComputeDSPMethod(IB::genStoreStructVar(name, value));
         i = fZoneIotas.insert({fEmitZone, name}).first;
+        fBinCode = bin;
     }
     return i->second;
 }
@@ -394,6 +411,15 @@ ValueInst* InstructionsCompiler::generateZoneSignal(Tree sig)
     if (isSigUp(sig, clk, y)) {
         ValueInst* value = IB::genLoadStructVar(generateExit(sig));
         return (fOccMarkup->retrieve(sig)->getMaxDelay() > 0) ? generateCacheCode(sig, value) : value;
+    }
+    if (isSigSpecBin(sig)) {
+        return generateSpecBin(sig);
+    }
+    if (isSigSpecHold(sig)) {
+        return generateCacheCode(sig, IB::genLoadStructVar(generateSpecHoldKey(Zones::specHoldKey(sig))));
+    }
+    if (isSigSpecOut(sig)) {
+        return generateSpecOut(sig);
     }
     if (isSigOneOf(sig)) {
         ValueInst* value = IB::genLoadStructVar(oneOfName(sig));

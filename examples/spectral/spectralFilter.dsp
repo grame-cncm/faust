@@ -2,7 +2,7 @@ declare name "spectralFilter";
 declare description "A band-pass filter with vertical slopes, drawn on the spectrum";
 declare license "LGPL with exception";
 
-// Needs '-lang ocpp', for instance: faust2jaqt -lang ocpp spectralFilter.dsp
+// For instance: faust2jaqt spectralFilter.dsp (or faust2jaqt -lang ocpp spectralFilter.dsp, whose code is faster)
 
 // spectral(N, R, d, P) cuts the signal into windowed frames of N samples, R of them covering
 // each instant, and gives their spectrum to P, once per frame: N/2 + 1 bins, from 0 to half the

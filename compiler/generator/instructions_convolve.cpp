@@ -37,7 +37,6 @@
  */
 
 #include <algorithm>
-#include <iomanip>
 #include <sstream>
 
 #include "Text.hh"
@@ -49,6 +48,7 @@
 #include "instructions_compiler.hh"
 #include "ppsig.hh"
 #include "signals.hh"
+#include "sigtyperules.hh"
 #include "tree.hh"
 
 using namespace std;
@@ -112,6 +112,24 @@ FirFFT InstructionsCompiler::fftOfSize(int M)
     return fft;
 }
 
+/// A constant table of integers, of the class
+FirArray InstructionsCompiler::constantTable(const string& name, const vector<int>& values)
+{
+    const FirArray table(subst("i$0$1", fContainer->getClassName(), name), Address::kStaticStruct);
+    auto*          numbers = dynamic_cast<Int32ArrayNumInst*>(IB::genArrayNumInst(Typed::kInt32, int(values.size())));
+    faustassert(numbers);
+    for (size_t i = 0; i < values.size(); i++) {
+        numbers->setValue(int(i), values[i]);
+    }
+    Typed* type = IB::genArrayTyped(Typed::kInt32, int(values.size()));
+    if (gGlobal->gWaveformInDSP) {
+        pushStaticInitMethod(IB::genDecStaticStructVar(table.fName, type, numbers));  // (as a waveform)
+    } else {
+        pushGlobalDeclare(IB::genDecConstStaticStructVar(table.fName, type, numbers));
+    }
+    return table;
+}
+
 const InstructionsCompiler::ConvolveKind& InstructionsCompiler::convolveKind(int m)
 {
     auto it = fConvolveKinds.find(m);
@@ -145,18 +163,7 @@ const InstructionsCompiler::ConvolveKind& InstructionsCompiler::convolveKind(int
                 tab.push_back(v);
             }
         }
-        const string name = subst("i$0Conv$1_$2", fContainer->getClassName(), to_string(m), to_string(s));
-        auto* values = dynamic_cast<Int32ArrayNumInst*>(IB::genArrayNumInst(Typed::kInt32, int(tab.size())));
-        faustassert(values);
-        for (size_t i = 0; i < tab.size(); i++) {
-            values->setValue(int(i), tab[i]);
-        }
-        Typed* type = IB::genArrayTyped(Typed::kInt32, int(tab.size()));
-        if (gGlobal->gWaveformInDSP) {
-            pushStaticInitMethod(IB::genDecStaticStructVar(name, type, values));  // (as a waveform)
-        } else {
-            pushGlobalDeclare(IB::genDecConstStaticStructVar(name, type, values));
-        }
+        const string name = constantTable("Conv" + to_string(m) + "_" + to_string(s), tab).fName;
         kind->fTables.push_back(name);
         fftOfSize(sg.L);
     }
@@ -386,6 +393,13 @@ static FirExp isGiven(FirExp rn, FirExp count)
     return (rn >= 0) & (rn < count);
 }
 
+/// The value of a signal as a real number of the program
+ValueInst* InstructionsCompiler::realValue(Tree sig)
+{
+    ValueInst* value = CS(sig);
+    return (getCertifiedSigType(sig)->nature() == kInt) ? IB::genCastRealInst(value) : value;
+}
+
 /// The channel c of a convolution : its input, the products of the input by the head, its output
 ValueInst* InstructionsCompiler::generateConvolve(Tree sig)
 {
@@ -393,7 +407,7 @@ ValueInst* InstructionsCompiler::generateConvolve(Tree sig)
     int        channel, n, m;
     const bool conv = isSigConvolve(sig, path, channel, n, m, x);
     faustassert(conv);
-    ValueInst*              value = CS(x);
+    ValueInst*              value = realValue(x);
     const string            zone  = generateConvolveZone(sig, path, n, m);
     const ConvolveKind&     kind  = convolveKind(m);
     const ConvolveSchedule& sch   = kind.fSchedule;
@@ -597,21 +611,16 @@ struct InstructionsCompiler::ConvolveWork {
         const FirExp stage = c.let("iStage", sg.fTable[e]);
         const FirExp b0 = c.let("iB0", sg.fTable[e + 1]), b1 = c.let("iB1", sg.fTable[e + 2]);
         const FirExp k0 = c.let("iK0", sg.fTable[e + 3]), k1 = c.let("iK1", sg.fTable[e + 4]);
-        // each stage has its own code, found by dichotomy
-        function<void(FirBlock&, size_t, size_t)> choice = [&](FirBlock& c, size_t from, size_t to) {
-            if (to - from == 1) {
-                const int  st = sg.fStages[from], kind = sg.sg.stageKind[st];
-                const bool front = kind < ConvolveSegment::kProd;
-                sg.fFFT.unit(c, fftStage(kind), sg.sg.stageQ[st], front ? frame.fre : frame.are,
-                             front ? frame.fim : frame.aim, b0, b1, k0, k1);
-                return;
-            }
-            const size_t mid = (from + to) / 2;
-            c.when(stage < sg.fStages[mid], [&](FirBlock& c) { choice(c, from, mid); },
-                   [&](FirBlock& c) { choice(c, mid, to); });
-        };
         c.when(stage < 0, [&](FirBlock& c) { product(c, sg, frame, b0, k0, k1); },
-               [&](FirBlock& c) { choice(c, 0, sg.fStages.size()); });
+               [&](FirBlock& c) {
+                   // each stage has its own code
+                   c.choose(stage, sg.fStages, [&](FirBlock& c, int st) {
+                       const int  kind  = sg.sg.stageKind[st];
+                       const bool front = kind < ConvolveSegment::kProd;
+                       sg.fFFT.unit(c, fftStage(kind), sg.sg.stageQ[st], front ? frame.fre : frame.are,
+                                    front ? frame.fim : frame.aim, b0, b1, k0, k1);
+                   });
+               });
     }
 
     /// The product of the bins [k0, k1) of a frame by a part of the response goes to the accumulator of

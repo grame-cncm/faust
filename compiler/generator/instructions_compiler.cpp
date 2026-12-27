@@ -946,6 +946,7 @@ void InstructionsCompiler::compileMultiSignal(Tree L)
 
     finishSettledRegime();
     finishConvolves();
+    finishSpectrals();
 
     Tree ui = fUITree.prepareUserInterfaceTree();
     generateUserInterfaceTree(ui, true);

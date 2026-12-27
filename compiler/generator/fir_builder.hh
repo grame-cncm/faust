@@ -181,4 +181,7 @@ class FirBlock {
     void loopDown(FirExp last, const LoopBody& body);
     void when(FirExp test, const Body& body);
     void when(FirExp test, const Body& body, const Body& otherwise);
+    /// body(v) for the value v of n, one of the values, that are increasing : found by dichotomy
+    typedef std::function<void(FirBlock&, int value)> CaseBody;
+    void choose(FirExp n, const std::vector<int>& values, const CaseBody& body);
 };

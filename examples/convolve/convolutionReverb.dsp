@@ -2,8 +2,8 @@ declare name "convolutionReverb";
 declare description "The reverberation of a place, given by its response to an impulse";
 declare license "LGPL with exception";
 
-// Needs '-lang ocpp', and files at run time, for instance:
-//     faust2jaqt -convolve -lang ocpp convolutionReverb.dsp
+// Needs files at run time, for instance:
+//     faust2jaqt -convolve convolutionReverb.dsp
 
 // convolve("label[url:{'a.wav';'b.wav'}]", N, M) convolves N channels by responses of M samples at
 // most, read from the files of the label. The architecture reads them, brings them to the

@@ -2,7 +2,7 @@ declare name "euclideanRhythms";
 declare description "Three percussions playing Euclidean rhythms: B onsets spread as evenly as possible over S steps";
 declare license "LGPL with exception";
 
-// Needs '-lang ocpp', for instance: faust2jaqt -lang ocpp euclideanRhythms.dsp
+// For instance: faust2jaqt euclideanRhythms.dsp (or faust2jaqt -lang ocpp euclideanRhythms.dsp, whose code is faster)
 
 // Godfried Toussaint, "The Euclidean Algorithm Generates Traditional Musical Rhythms", 2005:
 // spreading B onsets as evenly as possible over S steps gives many rhythms of traditional

@@ -2,7 +2,7 @@ declare name "effectSelector";
 declare description "Five stereo effects, of which only the selected one is computed";
 declare license "LGPL with exception";
 
-// Needs '-lang ocpp', for instance: faust2jaqt -lang ocpp effectSelector.dsp
+// For instance: faust2jaqt effectSelector.dsp (or faust2jaqt -lang ocpp effectSelector.dsp, whose code is faster)
 
 // oneof(P, Q, C): C is the parallel composition of n circuits of P inputs and Q outputs. The
 // first input selects the circuit computed at each instant. select2 and ba.selectn choose

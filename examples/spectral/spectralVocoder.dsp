@@ -2,7 +2,7 @@ declare name "spectralVocoder";
 declare description "A voice, at the input, opens the spectrum of a chord";
 declare license "LGPL with exception";
 
-// Needs '-lang ocpp', for instance: faust2jaqt -lang ocpp spectralVocoder.dsp
+// For instance: faust2jaqt spectralVocoder.dsp (or faust2jaqt -lang ocpp spectralVocoder.dsp, whose code is faster)
 
 // spectral accepts several inputs: P receives the bins of each one, one spectrum after the
 // other. Here the magnitudes of the first, the voice, multiply the bins of the second, a chord.

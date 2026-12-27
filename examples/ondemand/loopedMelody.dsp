@@ -2,7 +2,7 @@ declare name "loopedMelody";
 declare description "A melody that repeats its last notes, and draws a new one from time to time";
 declare license "LGPL with exception";
 
-// Needs '-lang ocpp', for instance: faust2jaqt -lang ocpp loopedMelody.dsp
+// For instance: faust2jaqt loopedMelody.dsp (or faust2jaqt -lang ocpp loopedMelody.dsp, whose code is faster)
 
 // The body of the ondemand is written as if time were counted in notes: a delay of 5 is a delay
 // of 5 notes, whatever the tempo, and a counter counts the notes.

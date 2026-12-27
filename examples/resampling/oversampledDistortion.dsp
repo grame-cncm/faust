@@ -2,7 +2,7 @@ declare name "oversampledDistortion";
 declare description "A distortion computed at four times the sampling rate, against the same one at the sampling rate";
 declare license "LGPL with exception";
 
-// Needs '-lang ocpp', for instance: faust2jaqt -lang ocpp oversampledDistortion.dsp
+// For instance: faust2jaqt oversampledDistortion.dsp (or faust2jaqt -lang ocpp oversampledDistortion.dsp, whose code is faster)
 
 // A distortion creates harmonics; those above half the sampling rate fold back into the audible
 // range, out of tune. upsampling(C) computes N samples of C for each sample outside: the first

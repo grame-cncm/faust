@@ -1354,12 +1354,6 @@ static bool hasConvolve(Tree L)
     return hasSignal(L, [](Tree t) { return isSigConvolve(t); });
 }
 
-// The output of a spectral processing, spectral(N, R, d, P)
-static bool hasSpectral(Tree L)
-{
-    return hasSignal(L, [](Tree t) { return isSigSpecOut(t); });
-}
-
 /// The languages whose code generator compiles the clock regions
 static bool compilesRegions(const string& lang)
 {
@@ -1399,10 +1393,6 @@ static void generateCode(Tree signals, int numInputs, int numOutputs, bool gener
             throw faustexception("ERROR : a clock region (ondemand, upsampling, downsampling, interleaved, oneof, spectral) is not "
                                  "compiled yet by this backend : its signals are propagated, in normal form "
                                  "and typed, but only some of the backends know the clock regions\n");
-        }
-        if (gGlobal->gOutputLang != "ocpp" && hasSpectral(signals)) {
-            throw faustexception("ERROR : spectral(N, R, d, P) is not compiled yet by this backend : only the scalar "
-                                 "code of -lang ocpp knows it\n");
         }
     }
     if (gGlobal->gOutputLang != "ocpp" && (hasClockRegion(signals) || hasConvolve(signals))) {

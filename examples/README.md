@@ -14,10 +14,11 @@ Alternatively, you can use FaustLive, it's all pretty open ;)...
 
 ## Clock Regions, Selection, Spectral Processing and Convolution
 
-The folders `ondemand`, `resampling`, `interleaved`, `oneof`, `spectral` and `convolve` contain examples of the primitives of the same names (`upsampling` and `downsampling` are in `resampling`). For now, only the `ocpp` backend compiles them: the option `-lang ocpp` must be given to the `faust2...` scripts, for instance:
+The folders `ondemand`, `resampling`, `interleaved`, `oneof`, `spectral` and `convolve` contain examples of the primitives of the same names (`upsampling` and `downsampling` are in `resampling`). The C++, C, LLVM, WebAssembly and interpreter backends compile them, and `-lang ocpp`, whose code is the fastest:
 
 ```
-faust2jaqt -lang ocpp ondemand/euclideanRhythms.dsp
+faust2jaqt ondemand/euclideanRhythms.dsp
+faust2jaqt -lang ocpp spectral/spectralVocoder.dsp
 ```
 
 | Primitive | Examples |

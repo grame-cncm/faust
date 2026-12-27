@@ -2,7 +2,7 @@ declare name "blockQuantizer";
 declare description "Few bits per sample, and a scale factor per frame, as in the early digital broadcasting";
 declare license "LGPL with exception";
 
-// Needs '-lang ocpp', for instance: faust2jaqt -lang ocpp blockQuantizer.dsp
+// For instance: faust2jaqt blockQuantizer.dsp (or faust2jaqt -lang ocpp blockQuantizer.dsp, whose code is faster)
 
 // The samples of a frame share a scale factor, their largest magnitude, and each one is rounded
 // to a few bits relative to it: the principle of NICAM. The noise follows the level of the

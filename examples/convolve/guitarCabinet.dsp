@@ -2,8 +2,8 @@ declare name "guitarCabinet";
 declare description "A guitar amplifier: a distortion computed at four times the sampling rate, then the response of a loudspeaker cabinet";
 declare license "LGPL with exception";
 
-// Needs '-lang ocpp', and files at run time, for instance:
-//     faust2jaqt -convolve -lang ocpp guitarCabinet.dsp
+// Needs files at run time, for instance:
+//     faust2jaqt -convolve guitarCabinet.dsp
 
 // A cabinet is a short response: 2048 samples are enough. The two of the menu are computed by
 // make-responses.py; the measured ones that guitarists exchange can take their place.

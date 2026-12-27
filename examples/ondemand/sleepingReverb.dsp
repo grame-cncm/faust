@@ -2,7 +2,7 @@ declare name "sleepingReverb";
 declare description "A reverberation that is not computed when there is nothing to reverberate";
 declare license "LGPL with exception";
 
-// Needs '-lang ocpp', for instance: faust2jaqt -lang ocpp sleepingReverb.dsp
+// For instance: faust2jaqt sleepingReverb.dsp (or faust2jaqt -lang ocpp sleepingReverb.dsp, whose code is faster)
 
 // While its clock is 0, the body of an ondemand costs nothing: its state is frozen and its
 // outputs keep their last values. The clock of the reverberation is 1 as long as the input is

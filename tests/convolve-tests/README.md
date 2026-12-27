@@ -1,7 +1,8 @@
 # convolve-tests
 
-The checks of `convolve("label", N, M)`, the partitioned convolution of `-lang ocpp`
-(faust-migration, LA-CONVOLUTION-PARTITIONNEE.md).
+The checks of `convolve("label", N, M)`, the partitioned convolution (faust-migration,
+LA-CONVOLUTION-PARTITIONNEE.md), of `-lang ocpp`, or of the FIR with `--lang cpp`. The other
+backends are compared with `-lang ocpp` by `tests/compile-tests/backend-regions.py --convolve`.
 
 `convolve-check.py` compiles programs of `convolve` elements: `process = convolve("e0", N, M)`
 for several lengths M and numbers of channels N, and two programs of two elements of different

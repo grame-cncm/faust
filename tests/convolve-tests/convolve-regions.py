@@ -334,8 +334,7 @@ def main():
               regions.gap(outs[0], outs[3], tolerance) is None and regions.gap(outs[0], outs[2], tolerance) is not None else "a wrong coefficient is not seen")
         with ThreadPoolExecutor(args.jobs) as pool:
             count("ratios", ratios())
-            cases = [c for c in CASES if args.lang == "ocpp" or "SP(" not in CASES[c]]  # (spectral is still refused)
-            for name, result in zip(cases, pool.map(case, cases)):
+            for name, result in zip(CASES, pool.map(case, CASES)):
                 count("cases", result, f" ({name})")
             cases = [(k, m) for k in ("od", "up") for m in (40, 129, 700, 3000)]
             for (k, m), result in zip(cases, pool.map(lambda c: switching(*c), cases)):

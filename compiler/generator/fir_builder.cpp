@@ -120,3 +120,14 @@ void FirBlock::when(FirExp test, const Body& body, const Body& otherwise)
     otherwise(inner2);
     push(IB::genIfInst(test.fValue, code1, code2));
 }
+
+void FirBlock::choose(FirExp n, const vector<int>& values, const CaseBody& body)
+{
+    if (values.size() == 1) {
+        body(*this, values[0]);
+    } else if (!values.empty()) {
+        const auto        mid = values.begin() + long(values.size() / 2);
+        const vector<int> low(values.begin(), mid), high(mid, values.end());
+        when(n < *mid, [&](FirBlock& c) { c.choose(n, low, body); }, [&](FirBlock& c) { c.choose(n, high, body); });
+    }
+}
