@@ -53,6 +53,7 @@ struct Args {
     std::vector<std::string> importDirs;
     int                      optLevel = -1;
     size_t                   timeout  = 0;  // of each compilation, in seconds; 0 for none
+    Optional<std::string>    cache;  // --cache DIR
     int                      sr       = 44100;
     size_t                   block    = 64;
     size_t                   render   = 15000;

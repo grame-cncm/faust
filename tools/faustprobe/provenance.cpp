@@ -9,6 +9,13 @@
 
 #include "provenance.h"
 
+#include <limits.h>
+#include <unistd.h>
+
+#if defined(__APPLE__)
+#include <mach-o/dyld.h>
+#endif
+
 #include "faust/dsp/llvm-dsp.h"
 
 // Written by the Makefile when what it says changes: FAUSTPROBE_VERSION,
@@ -28,4 +35,17 @@ Json provenanceJson()
         .set("modified", commit.empty() ? Json() : Json(FAUSTPROBE_MODIFIED))
         .set("engine", "llvm")
         .set("libfaust", getCLibFaustVersion());
+}
+
+// See provenance.h.
+std::string executablePath()
+{
+    char path[PATH_MAX];
+#if defined(__APPLE__)
+    uint32_t size = sizeof(path);
+    return _NSGetExecutablePath(path, &size) == 0 ? path : "";
+#else
+    ssize_t size = readlink("/proc/self/exe", path, sizeof(path));
+    return size > 0 && size < ssize_t(sizeof(path)) ? std::string(path, size_t(size)) : "";
+#endif
 }

@@ -13,11 +13,16 @@
 #ifndef __faustprobe_provenance__
 #define __faustprobe_provenance__
 
+#include <string>
+
 #include "json.h"
 
 // implementation "c++"; the version of the Faust checkout the tool was built
 // in; its Git commit and whether the tool's sources differed from it (null both
 // outside a checkout); engine "llvm"; and the version of the libfaust it runs on.
 Json provenanceJson();
+
+// The file of this executable, "" when the system does not say.
+std::string executablePath();
 
 #endif

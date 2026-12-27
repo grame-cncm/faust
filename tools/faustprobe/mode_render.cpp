@@ -18,17 +18,13 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-#if defined(__APPLE__)
-#include <mach-o/dyld.h>
-#endif
-
 #include <algorithm>
-#include <climits>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <limits>
 
+#include "provenance.h"
 #include "report.h"
 
 // ---------------------------------------------------------------- .ir text
@@ -75,22 +71,11 @@ static std::string irLine(size_t frame, const std::vector<double>& samples)
 // The path of this program, which spawns itself.
 static std::string currentExecutable()
 {
-#if defined(__APPLE__)
-    char     path[PATH_MAX];
-    uint32_t size = sizeof(path);
-    if (_NSGetExecutablePath(path, &size) != 0) {
+    std::string path = executablePath();
+    if (path.empty()) {
         throw Failure("--check determinism: cannot find this executable");
     }
     return path;
-#else
-    char    path[PATH_MAX];
-    ssize_t size = readlink("/proc/self/exe", path, sizeof(path) - 1);
-    if (size < 0) {
-        throw Failure("--check determinism: cannot find this executable");
-    }
-    path[size] = '\0';
-    return path;
-#endif
 }
 
 // Rebuilds the command line of what is being checked, runs it, and returns the key of
@@ -103,7 +88,8 @@ std::string determinismRender(const Args& args, Samples& samples)
     command.push_back("--render=" + str(args.render));
     command.push_back("--skip=" + str(args.skip));
     command.push_back("--opt-level=" + std::to_string(args.optLevel));
-    // its compilation has the same limit; its render, none
+    // its compilation has the same limit; its render, none. No --cache: what is asked is
+    // whether a second compilation gives the same program
     command.push_back("--timeout=" + str(args.timeout));
     command.push_back("--in=" + args.input);
     for (const std::string& value : args.importDirs) {

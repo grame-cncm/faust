@@ -99,6 +99,9 @@ faustprobe -v --format json
 # give up on a program that takes more than a minute to compile
 faustprobe --timeout 60 -n 1 --quiet file.dsp
 
+# many runs of one program: compiled by the first, read back by the others
+faustprobe --cache /tmp/probe --quiet --set cutoff=500 file.dsp
+
 # block diagrams, into a directory of their own
 faustprobe --svg figures --fold 3 file.dsp
 ```
@@ -161,6 +164,33 @@ whichever tool runs. The limit is the tool's own (`limit.cpp`), a thread that en
 process: libfaust has one (`-t`, 120 s), but applies it with an alarm that is an empty
 function in the library, so it limits nothing here.
 
+## Many runs of one program: `--cache`
+
+Compiling is most of the time of a short render: 1.3 s of the 1.4 s of a DX7 voice. A
+script that runs the tool many times on one program gives it a directory:
+
+```
+$ time faustprobe --cache /tmp/probe --quiet -n 48000 dx7.dsp      # 1.4 s, compiles
+$ time faustprobe --cache /tmp/probe --quiet -n 48000 dx7.dsp      # 0.03 s
+```
+
+`--cache DIR` keeps the machine code of every program compiled (FILE, the OTHER of
+`--compare`, the effect, the other width of `--check width`...) and reads it back in the
+runs that would compile it again the same way. What is printed is the same, to the last bit.
+
+- A program is compiled again when something it is made of has changed: its text, a library
+  it imports, a new library that would now be found first, the import directories, the
+  compiler options, a `FAUST*` variable of the environment, the processor, this executable.
+- Several runs may share DIR at the same time. A damaged entry is compiled again.
+- DIR is created if needed and never cleaned (20 to 200 kB for most programs): remove it
+  when you are done. What it holds is run: keep it yours.
+- `--time` and `--svg` need a compilation, and refuse it. The second compilation of
+  `--check determinism` is always a real one. A compile error is not kept, nor a program
+  that links an LLVM module (`ffunction(..., "code.ll")`), whose changes would go unseen.
+
+It is the cache of `faustgen~` (`embedded/faustgen/src/faustgen_cache.h`), in a directory
+of your choice.
+
 ## Differences from the faust-rs tool
 
 | What | Here | Why |
@@ -170,6 +200,7 @@ function in the library, so it limits nothing here.
 | Compile errors | libfaust's text | no codes, no fixes, no columns: `<eval k>:1 : ERROR : ...` |
 | `--error-format json` | refused, with `--timeout` too | libfaust has no diagnostics report |
 | `--color` | absent | libfaust's text has no colors |
+| `--cache DIR` | here and in the TypeScript port only | the Cranelift JIT cannot give its code back |
 | `-bra-tape`, `-table-init` | not options | they are faust-rs's |
 | `-ftz N` | accepted | |
 | `--list-params` | the kind column is aligned; in double precision the bounds are exact | |
@@ -415,6 +446,7 @@ known answer: tones, noise, falls, cuts and modulations.
 | `train` | the descent, the grid, the finite differences |
 | `eval` | `--eval` |
 | `limit` | `--timeout`: the watchdog of a compilation |
+| `cache` | `--cache`: the machine code kept from one run to the next |
 | `analysis` | comparison, spectrum, descriptors, frequency response, timing: no DSP |
 | `bs1770` | BS.1770 loudness, loudness range and true peak: no DSP |
 | `roughness`, `sharpness` | the roughness of Daniel & Weber (1997), the sharpness of DIN 45692: no DSP |

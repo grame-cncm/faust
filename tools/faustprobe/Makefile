@@ -23,7 +23,7 @@ else
 DEADSTRIP := -Wl,--gc-sections
 endif
 
-SOURCES := faustprobe.cpp analysis.cpp audio.cpp bands.cpp bs1770.cpp cli.cpp clicks.cpp engine.cpp eval.cpp json.cpp limit.cpp mode_freqresp.cpp \
+SOURCES := faustprobe.cpp analysis.cpp audio.cpp bands.cpp bs1770.cpp cache.cpp cli.cpp clicks.cpp engine.cpp eval.cpp json.cpp limit.cpp mode_freqresp.cpp \
            mode_poly.cpp mode_render.cpp mode_svg.cpp mode_train.cpp modulation.cpp noise.cpp pitch.cpp poly.cpp provenance.cpp \
            psychoacoustics.cpp report.cpp roughness.cpp sharpness.cpp text.cpp train.cpp
 OBJECTS := $(SOURCES:%.cpp=build/%.o)

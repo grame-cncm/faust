@@ -37,6 +37,12 @@ Program:
                                drawing). Beyond it the command fails as on a compile
                                error, with exit status 1. The renders have no limit;
                                0 is no limit [default: 0]
+  --cache DIR                  Keep the compiled programs in DIR, created if needed,
+                               and read them back instead of compiling again what has
+                               not changed: the program, its libraries, the compiler
+                               options, this tool. What is printed is the same. DIR is
+                               never cleaned, and what it holds is run: keep it yours.
+                               Not with --time nor --svg
 
 Render:
   --sr HZ                      Sample rate [default: 44100]
@@ -494,6 +500,7 @@ class Parser {
         integer("--opt-level", "OPT_LEVEL", a.optLevel);
         size("--timeout", "SECONDS", a.timeout);
         fAliases["-timeout"] = "--timeout";
+        text("--cache", "DIR", a.cache);
         integer("--sr", "SR", a.sr);
         size("--block", "BLOCK", a.block);
         size("--render", "RENDER", a.render);

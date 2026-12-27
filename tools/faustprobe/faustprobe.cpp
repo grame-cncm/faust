@@ -18,6 +18,7 @@
 #include <cstdlib>
 #include <string>
 
+#include "cache.h"
 #include "limit.h"
 #include "report.h"
 
@@ -56,6 +57,11 @@ static void run(Args args)
     }
     if (args.compile.processName != "process" && !args.evals.empty()) {
         throw Failure("--process-name cannot be combined with --eval: the expressions are the program");
+    }
+    if (args.cache) {
+        refuse({{"--time", args.time}, {"--svg", args.svg.has}}, "--cache cannot be combined with ",
+               ", which needs a compilation");
+        setCompileCache(*args.cache);
     }
     if (args.svg) {
         runSvg(args);

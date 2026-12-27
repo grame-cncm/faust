@@ -349,6 +349,105 @@ while [ $frames -lt 100000000000 ]; do
     frames=$((frames * 4))
 done
 
+# --cache: a program is compiled once, and again as soon as something it is made of
+# has changed
+CACHE=$OUT/cache/entries
+mkdir -p $OUT/cache/lib
+# cached NAME WHAT TEXT ARGS...: exit status 0, TEXT printed, and the entries of the
+# cache unchanged (WHAT is `kept`) or not (`compiled`). An entry written again is
+# another file.
+cached() {
+    local name=$1 what=$2 text=$3 before
+    shift 3
+    before=$(ls -i $CACHE 2>/dev/null)
+    check $name 0 "$text" --cache $CACHE "$@"
+    checks=$((checks + 1))
+    if { [ "$before" = "$(ls -i $CACHE)" ] && [ $what != kept ]; } ||
+        { [ "$before" != "$(ls -i $CACHE)" ] && [ $what != compiled ]; }; then
+        echo "FAIL $name: not $what"
+        failures=$((failures + 1))
+    fi
+}
+echo 'g = 2;' >$OUT/cache/lib/level.lib
+echo 'process = *(library("level.lib").g * hslider("k", 1, 0, 4, 0.1));' >$OUT/cache/prog.dsp
+prog="-n 1 --in dc -I $OUT/cache/lib $OUT/cache/prog.dsp"
+cached cache_first compiled "0,2.0" $prog
+cached cache_again kept "0,2.0" $prog
+cached cache_set kept "0,6.0" --set k=3 $prog
+cached cache_list kept "/prog/k" --list-params $prog
+cached cache_sweep kept "3,6.0" --sweep k=1,3 --reduce peak $prog
+cached cache_double compiled "0,2.0" --double $prog
+cached cache_option compiled "0,2.0" -vec $prog
+cached cache_opt_level compiled "0,2.0" --opt-level 0 $prog
+FAUST_OPT=FAUST_LLVM_NO_FM,x cached cache_environment compiled "0,2.0" $prog
+cached cache_eval compiled "0,2.0,4.0" --eval 'process' --eval 'process * 2' $prog
+cached cache_eval_again kept "0,2.0,4.0" --eval 'process' --eval 'process * 2' $prog
+cached cache_eval_other compiled "0,2.0,6.0" --eval 'process' --eval 'process * 3' $prog
+echo 'g = 3;' >$OUT/cache/lib/level.lib
+cached cache_library compiled "0,3.0" $prog
+cached cache_library_again kept "0,3.0" $prog
+# a library that is now found before the one it was compiled with: beside the program
+echo 'g = 5;' >$OUT/cache/level.lib
+cached cache_before compiled "0,5.0" $prog
+cached cache_before_again kept "0,5.0" $prog
+rm $OUT/cache/level.lib
+cached cache_removed compiled "0,3.0" $prog
+echo 'process = *(library("level.lib").g * 4);' >$OUT/cache/prog.dsp
+cached cache_source compiled "0,12.0" $prog
+# the current directory does not count, unless a library was found under it
+PROBE_PATH=$(cd "$(dirname "$PROBE")" && pwd)/$(basename "$PROBE")
+HERE=$PWD
+mkdir -p $OUT/cache/one $OUT/cache/two $OUT/cache/three
+echo 'process = library("near.lib").g;' >$OUT/cache/near.dsp
+echo 'g = 7;' >$OUT/cache/one/near.lib
+echo 'g = 8;' >$OUT/cache/two/near.lib
+# from_dir DIR NAME WHAT TEXT ARGS...: `cached`, run from DIR
+from_dir() {
+    local dir=$1 PROBE=$PROBE_PATH CACHE=$HERE/$CACHE
+    shift
+    cd $dir && cached "$@"
+    cd $HERE
+}
+from_dir $OUT/cache/one cache_no_longer_under compiled "0,12.0" -n 1 --in dc -I ../lib ../prog.dsp
+from_dir $OUT/cache/two cache_from_elsewhere kept "0,12.0" -n 1 --in dc -I ../lib ../prog.dsp
+from_dir $OUT/cache/one cache_near compiled "0,7.0" -n 1 ../near.dsp
+from_dir $OUT/cache/one cache_near_again kept "0,7.0" -n 1 ../near.dsp
+from_dir $OUT/cache/two cache_near_other compiled "0,8.0" -n 1 ../near.dsp
+from_dir $OUT/cache/three cache_near_lib compiled "0,8.0" -n 1 -I ../two ../near.dsp
+echo 'g = 9;' >$OUT/cache/three/near.lib
+from_dir $OUT/cache/three cache_near_new compiled "0,9.0" -n 1 -I ../two ../near.dsp
+# damaged entries: a byte of the code changed, the end missing, nothing left
+cached cache_whole compiled "0,0.5" -n 1 --in dc $DSP/gain.dsp
+for damage in 's/.$/!/' '$d' 'd'; do
+    for entry in $CACHE/*; do
+        LC_ALL=C sed "$damage" "$entry" >$OUT/cache/damaged && cat $OUT/cache/damaged >"$entry"
+    done
+    cached "cache_damaged_$damage" compiled "0,0.5" -n 1 --in dc $DSP/gain.dsp
+    cached "cache_repaired_$damage" kept "0,0.5" -n 1 --in dc $DSP/gain.dsp
+done
+cached cache_compare compiled "# compare out0: max_abs=0.5 at frame 0" --quiet -n 64 --tolerance 1 --compare $DSP/gain.dsp $DSP/key.dsp
+cached cache_poly compiled "finite=yes" --quiet -n 64 --nvoices 2 --note 60:100@0..32 $DSP/synth.dsp
+cached cache_poly_again kept "finite=yes" --quiet -n 64 --nvoices 2 --note 60:100@0..32 $DSP/synth.dsp
+# the second compilation is a real one, and has the key of the first
+cached cache_determinism kept "a second compilation gives the same program key" --quiet -n 64 --check determinism -n 1 $DSP/gain.dsp
+entries=$(ls -i $CACHE)
+check cache_error 1 "broken" --cache $CACHE $DSP/broken.dsp
+check cache_error_again 1 "broken" --cache $CACHE $DSP/broken.dsp
+check cache_time 1 "--cache cannot be combined with --time" --cache $CACHE --time $DSP/gain.dsp
+check cache_svg 1 "--cache cannot be combined with --svg" --cache $CACHE --svg $OUT/cache/svg $DSP/gain.dsp
+check cache_file 1 "is not a directory" --cache $DSP/gain.dsp $DSP/gain.dsp
+if [ "$entries" != "$(ls -i $CACHE)" ]; then
+    echo "FAIL cache_error: an entry was written"
+    failures=$((failures + 1))
+fi
+# a directory that cannot be written: said, and the result is there
+chmod a-w $CACHE
+check cache_read_only 0 "0,0.25" --cache $CACHE -n 1 --in dc --set gain=0.25 $DSP/gain.dsp
+if ! [ -w $CACHE ]; then
+    check cache_warning 0 "warning: --cache: cannot write" --cache $CACHE -mcd 7 -n 1 $DSP/gain.dsp
+fi
+chmod u+w $CACHE
+
 rm -rf $OUT
 if [ $failures -eq 0 ]; then
     echo "run: $checks checks passed"

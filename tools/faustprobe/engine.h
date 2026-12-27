@@ -281,7 +281,8 @@ class ControlMap {
 // A program compiled by LLVM, shared by every instance made from it.
 class Factory {
    public:
-    // Every program is compiled by one of these two, under the limit of --timeout.
+    // Every program is compiled by one of these two, under the limit of --timeout, or
+    // read back from the cache of --cache.
     //
     // Compiles a file: libfaust's message is the Failure of a program it refuses.
     static std::shared_ptr<Factory> compileFile(const std::string& path, const std::vector<std::string>& importDirs,
@@ -298,13 +299,24 @@ class Factory {
     // The width of the samples of every instance; the key of the compiled program, which
     // two compilations of one source share; the libfaust handle.
     bool              isDouble() const { return fDouble; }
-    std::string       shaKey() const;
+    std::string       shaKey() const { return fKey; }
     llvm_dsp_factory* handle() const { return fFactory; }
 
    private:
-    Factory(llvm_dsp_factory* factory, bool isDouble) : fFactory(factory), fDouble(isDouble) {}
+    Factory(llvm_dsp_factory* factory, bool isDouble, const std::string& key)
+        : fFactory(factory), fDouble(isDouble), fKey(key)
+    {
+    }
+    // What 'compile' makes of a source, kept in the cache, or what the cache kept of it.
+    // 'file' is the one 'compile' reads, "" when it has the text.
+    static std::shared_ptr<Factory> cached(const std::string& name, const std::string& source,
+                                           const std::string& file, const std::vector<std::string>& argv,
+                                           bool isDouble, int optLevel,
+                                           const std::function<llvm_dsp_factory*(std::string&)>& compile);
+
     llvm_dsp_factory* fFactory;
     bool              fDouble;
+    std::string       fKey;  // of the compilation: libfaust gives another one to a program read back
 };
 
 // ---------------------------------------------------------------- instance

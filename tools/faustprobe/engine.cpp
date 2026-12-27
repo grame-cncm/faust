@@ -21,6 +21,7 @@
 #include "faust/gui/Soundfile.h"
 #include "faust/gui/UI.h"
 
+#include "cache.h"
 #include "limit.h"
 
 // steady_clock: a render's cost must not move with the wall clock.
@@ -840,6 +841,30 @@ static std::vector<const char*> compilerArgv(const std::vector<std::string>& imp
 }
 
 // See engine.h.
+std::shared_ptr<Factory> Factory::cached(const std::string& name, const std::string& source, const std::string& file,
+                                         const std::vector<std::string>& argv, bool isDouble, int optLevel,
+                                         const std::function<llvm_dsp_factory*(std::string&)>& compile)
+{
+    std::unique_ptr<CacheEntry> entry;
+    if (compileCacheEnabled()) {
+        entry.reset(new CacheEntry(name, source, argv, optLevel));
+        std::string key;
+        if (llvm_dsp_factory* factory = entry->read(key)) {
+            return std::shared_ptr<Factory>(new Factory(factory, isDouble, key));
+        }
+    }
+    std::string       error;
+    llvm_dsp_factory* factory = compile(error);
+    if (factory == nullptr) {
+        throw Failure(trim(error));
+    }
+    if (entry != nullptr) {
+        entry->write(factory, file);
+    }
+    return std::shared_ptr<Factory>(new Factory(factory, isDouble, factory->getSHAKey()));
+}
+
+// See engine.h.
 std::shared_ptr<Factory> Factory::compileFile(const std::string& path, const std::vector<std::string>& importDirs,
                                               const std::vector<std::string>& extraArgs, bool isDouble, int optLevel)
 {
@@ -853,13 +878,11 @@ std::shared_ptr<Factory> Factory::compileFile(const std::string& path, const std
     dirs.push_back(directoryOf(path));
     std::vector<std::string> storage;
     std::vector<const char*> argv = compilerArgv(dirs, extraArgs, isDouble, storage);
-    std::string              error;
-    llvm_dsp_factory*        factory =
-        createDSPFactoryFromFile(path, static_cast<int>(argv.size()), argv.data(), "", error, optLevel);
-    if (factory == nullptr) {
-        throw Failure(trim(error));
-    }
-    return std::shared_ptr<Factory>(new Factory(factory, isDouble));
+    return cached(stemOf(path), compileCacheEnabled() ? readTextFile(path) : "", path, storage, isDouble, optLevel,
+                  [&](std::string& error) {
+                      return createDSPFactoryFromFile(path, static_cast<int>(argv.size()), argv.data(), "", error,
+                                                      optLevel);
+                  });
 }
 
 // See engine.h.
@@ -876,24 +899,16 @@ std::shared_ptr<Factory> Factory::compileString(const std::string& name, const s
     }
     std::vector<std::string> storage;
     std::vector<const char*> argv = compilerArgv(dirs, extraArgs, isDouble, storage);
-    std::string              error;
-    llvm_dsp_factory*        factory =
-        createDSPFactoryFromString(name, source, static_cast<int>(argv.size()), argv.data(), "", error, optLevel);
-    if (factory == nullptr) {
-        throw Failure(trim(error));
-    }
-    return std::shared_ptr<Factory>(new Factory(factory, isDouble));
+    return cached(name, source, "", storage, isDouble, optLevel, [&](std::string& error) {
+        return createDSPFactoryFromString(name, source, static_cast<int>(argv.size()), argv.data(), "", error,
+                                          optLevel);
+    });
 }
 
 // Instances are gone by now: they hold a shared_ptr to this factory.
 Factory::~Factory()
 {
     deleteDSPFactory(fFactory);
-}
-
-std::string Factory::shaKey() const
-{
-    return fFactory->getSHAKey();
 }
 
 // ---------------------------------------------------------------- segments
