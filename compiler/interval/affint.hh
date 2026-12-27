@@ -382,12 +382,17 @@ inline AffItv meetDrift(AffItv r, const AffItv& a, const AffItv& b, double T)
 
 /// r, a chord through the bounds of a result at 0 and T, with a bound that does not rise
 /// drifting where all, the result on the values of its operands for all time, goes beyond
-/// it : the chord bounds [0, T] only (a bound that rises leaves every value past T anyway)
+/// it : the chord bounds [0, T] only (a bound that rises leaves every value past T anyway).
+/// The bounds of all are values of the program's precision, rounded outward ; the
+/// coefficients of r are doubles (a limit guessed by the widening is any double). They are
+/// compared as intervals of the same precision : in float, the rounding of a bound that
+/// holds for all time is no motion.
 inline AffItv chordDrift(AffItv r, const interval& all, double T)
 {
     if (r.isEmpty() || all.isEmpty()) return r;
-    if (r.a1 >= 0 && all.lo() < std::min(r.lo(0), r.lo(T))) r.loDrifts = true;
-    if (r.b1 <= 0 && all.hi() > std::max(r.hi(0), r.hi(T))) r.hiDrifts = true;
+    const interval h(std::min(r.lo(0), r.lo(T)), std::max(r.hi(0), r.hi(T)), r.lsb);
+    if (r.a1 >= 0 && all.lo() < h.lo()) r.loDrifts = true;
+    if (r.b1 <= 0 && all.hi() > h.hi()) r.hiDrifts = true;
     return r;
 }
 

@@ -753,6 +753,18 @@ that doubled with each recursion).
 python3 tests/compile-tests/clock-propagation.py --faust build/bin/faust
 ```
 
+### Limits of the slow recursions
+
+`float-limits.py` checks the bounds of slowly contracting recursions, for all time : a
+smoother held by a max, a min or a flush to zero (`-ftz 1`) has bounds that do not move, in
+single precision as in double, and the counter modulo a period read from it stays below the
+largest period ; a counter of samples still moves. The metronome of smoothed tempo compiles
+under `-ftz 1` and counts.
+
+```sh
+python3 tests/compile-tests/float-limits.py --faust build/bin/faust
+```
+
 ### Empty letrec
 
 `empty-letrec.py` is the regression test of issue #416: `e letrec { }` is `e`,

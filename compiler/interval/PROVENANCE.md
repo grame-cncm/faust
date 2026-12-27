@@ -23,3 +23,5 @@ brought back to the library when the calculus is settled.
   `FaustCoreAlgebra.hh`), and the interval algebras follow (`interval_algebra.hh`,
   `intervalValidity.cpp`, `intervalKernel.cpp`, `intervalCompound.cpp`, `affine_ops.hh`).
   They do not read it yet.
+- `affint.hh` : `chordDrift` compares the bounds of a chord with those for all time in one
+  precision. Made and tested in the library too (`witness_tests.cpp`), local commit bda0f3b.

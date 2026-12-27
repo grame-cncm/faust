@@ -9,7 +9,8 @@
 FAUST ?= ../../build/bin/faust
 
 OPTION_SETS := "-lang cpp" "-lang ocpp" "-lang c" "-lang cpp -double" \
-               "-lang cpp -mcd 2000" "-lang cpp -dlt 0" "-lang rust -dlt 0" "-lang ocpp -ls"
+               "-lang cpp -mcd 2000" "-lang cpp -dlt 0" "-lang rust -dlt 0" "-lang ocpp -ls" \
+               "-lang c -ftz 1"
 
 .PHONY: check check-nocert check-mcs
 check:

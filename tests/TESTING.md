@@ -961,8 +961,8 @@ property per program.
 | `mcs/` | programs certified for a duration between 10 and 60 seconds | accepted by default, refused under `-mcs 60`, accepted under `-mcs 60 -nocert` |
 
 `make check` compiles every program of `accepted/` and `refused/` under
-eight option sets (`cpp`, `ocpp`, `c`, `-double`, `-mcd 2000`, `-dlt 0`,
-`rust -dlt 0`, `ocpp -ls`). `make check-nocert` compiles every program of
+nine option sets (`cpp`, `ocpp`, `c`, `-double`, `-mcd 2000`, `-dlt 0`,
+`rust -dlt 0`, `ocpp -ls`, `c -ftz 1`). `make check-nocert` compiles every program of
 `refused/` and `nocert/` without and with `-nocert` : without, all are
 refused ; with it, the programs of `nocert/` and the delay whose lower
 bound only may be negative (`refused/delay-slider-negative.dsp`) are
@@ -994,7 +994,7 @@ directory of its expected verdict, with a first comment line that says why.
 
 To check the gate, move one program of `refused/` into `accepted/` in a
 copy of the directory : `check` must report a mismatch for each of the
-eight option sets, and fail. A program with a syntax error placed in
+nine option sets, and fail. A program with a syntax error placed in
 `refused/` must fail the gate too.
 
 ## Gate 8 — the compile-time budget
