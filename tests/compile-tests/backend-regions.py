@@ -17,6 +17,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 import importlib.util
 from pathlib import Path
+import shutil
 import struct
 import subprocess
 import sys
@@ -58,7 +59,7 @@ MAIN_LIB = r"""#include <cstdio>
 """ + LOOP + r"""int main(int argc, char** argv){ std::string e; const char* a[]={argv[3]}; dsp* d=nullptr;
 if(argv[1][0]=='i'){ auto* f=createInterpreterDSPFactoryFromFile(argv[2],1,a,e); if(f) d=f->createDSPInstance(); }
 else { auto* f=createDSPFactoryFromFile(argv[2],1,a,"",e,-1); if(f) d=f->createDSPInstance(); }
-if(!d){std::cerr<<e; return 1;} d->init(44100); run(*d,d->getNumInputs(),d->getNumOutputs(),atoi(argv[4])); }
+if(!d){std::cerr<<e; return 1;} d->init(44100); run(*d,d->getNumInputs(),d->getNumOutputs(),atoi(argv[4])); delete d; deleteAllDSPFactories(); }
 """
 WASM = r"""
 const fs = require("fs"), [file, count] = [process.argv[2], +process.argv[3]], json = JSON.parse(fs.readFileSync(file + ".json"));
@@ -102,6 +103,9 @@ def main():
     print(version[0], "|", version[1])
     jobs = [(f"seed {s}", s) for s in range(args.first, args.first + args.count)] + [(str(f), f) for f in args.files]
     langs = args.langs.split(",")
+    if "wasm" in langs and not shutil.which("node"):
+        print("wasm is left out : no Node.js")
+        langs.remove("wasm")
 
     with tempfile.TemporaryDirectory(prefix="faust-backend-regions-") as temp:
         temp = Path(temp)

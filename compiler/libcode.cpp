@@ -1385,6 +1385,11 @@ static void generateCode(Tree signals, int numInputs, int numOutputs, bool gener
         }
         if (gGlobal->gOutputLang != "ocpp") {
             // the scalar code : the other modes split the loop, and the regions are not split
+            if (gGlobal->gVectorSwitch || gGlobal->gSchedulerSwitch || gGlobal->gOpenMPSwitch) {
+                cerr << "NOTE : a program with clock regions is compiled by the scalar code (-vec, -sch and -omp "
+                        "have no effect on it)"
+                     << endl;
+            }
             gGlobal->gVectorSwitch    = false;
             gGlobal->gSchedulerSwitch = false;
             gGlobal->gOpenMPSwitch    = false;

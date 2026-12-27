@@ -136,6 +136,14 @@ everywhere, so running a subset is normal — but choose it knowingly:
   precision, at the default threshold and at `-cut-min 20` (12 and 14 of
   the 115 programs are cut, `long_fir` around its FIR). Required for a change to `-cut`
   (`planCut` and the cut loops of `compile_scal.cpp`, `Klass::printCutLoops`).
+- `ondemand` and `resampling` wrap every program of the suite in a clock
+  region compiled by `ocpp`, `ondemand-fir` and `resampling-fir` by `cpp`,
+  that is, by the FIR (`Make.od`). `backend-regions.py` (`check-scripts`)
+  compares the random regions of `cpp`, `c` and `wasm` with those of `ocpp` ;
+  `interp` and `llvm` need `--libfaust`. All are required for a change to
+  `zones.cpp` or `instructions_zones.cpp`. With `-dlt 0`, `wasm` fails on
+  some programs whose table generator holds a delay, with or without a
+  region : it reads the delay's index before setting it.
 
 **OpenMP (`-omp`) and the scheduler (`-sch`) are optional.** Neither is
 required for routine compiler validation or integration into `master-dev`;

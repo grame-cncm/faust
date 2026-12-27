@@ -15,7 +15,7 @@ Type `make help` for details on the available targets.
 
 Each script below checks one defect once fixed. `make check-scripts
 FAUST=<binary>` runs those that need only faust and a C/C++ compiler
-(`clock-regions`, `dead-recursion-members`, `directed-rounding`, `display-contexts`, `display-tail-sharing`, `division-by-zero`, `exe-path`,
+(`backend-regions`, `clock-regions`, `dead-recursion-members`, `directed-rounding`, `display-contexts`, `display-tail-sharing`, `division-by-zero`, `exe-path`,
 `family-writable`, `filter-gain`, `hoist-negation`, `llvm-foreign-functions`,
 `mapp-remainders`, `multiplicative-algebra`, `phase-decisions`,
 `infinite-coefficients`, `integer-pow`, `defined-integer-operations`, `power-nature`,
@@ -799,6 +799,18 @@ python3 tests/compile-tests/llvm-foreign-functions.py --faust build/bin/faust
 ```
 
 ### Random programs of nested clock regions
+
+`backend-regions.py` runs the random programs of `random-regions.py`, and the files
+given with `--files`, by the backends of the FIR, and compares their outputs with those
+of `-lang ocpp` : `cpp`, `c` and `wasm` (by Node.js) by default, `interp` and `llvm`
+with the static library given by `--libfaust`. `--single`, `--options` (more options of
+the compiler) and `--first`, `--count` (the seeds) choose the run.
+
+```bash
+python3 tests/compile-tests/backend-regions.py --faust build/bin/faust --count 100
+python3 tests/compile-tests/backend-regions.py --faust build/bin/faust --langs interp,llvm \
+    --libfaust build/lib/libfaustwithllvm.a --libs "-lz -lcurses"
+```
 
 `random-regions.py` nests `ondemand`, `upsampling`, `downsampling`,
 `interleaved`, `oneof` and `spectral` at random. Each program is written with

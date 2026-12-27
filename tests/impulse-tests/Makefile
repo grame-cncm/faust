@@ -473,10 +473,19 @@ $(eval $(call ODLEG, ocpp, half))
 $(eval $(call ODLEG, ocpp, down))
 $(eval $(call ODLEG, ocpp, up))
 $(eval $(call ODLEG, ocpp, updown))
+# the same wrappers by the FIR, whose code containers c, llvm, interp and wasm share
+$(eval $(call ODLEG, cpp, twin))
+$(eval $(call ODLEG, cpp, one))
+$(eval $(call ODLEG, cpp, half))
+$(eval $(call ODLEG, cpp, down))
+$(eval $(call ODLEG, cpp, up))
+$(eval $(call ODLEG, cpp, updown))
 
-.PHONY: ondemand resampling
+.PHONY: ondemand resampling ondemand-fir resampling-fir
 ondemand: leg/ocpp/od/twin leg/ocpp/od/one leg/ocpp/od/half
 resampling: leg/ocpp/od/down leg/ocpp/od/up leg/ocpp/od/updown
+ondemand-fir: leg/cpp/od/twin leg/cpp/od/one leg/cpp/od/half
+resampling-fir: leg/cpp/od/down leg/cpp/od/up leg/cpp/od/updown
 
 # The controls legs (rule 6 of "The contract of a gate", tests/TESTING.md) : the controls
 # driver sets every slider, numerical entry and checkbox to a value drawn inside its range,

@@ -153,15 +153,19 @@ def main():
                 errors.append(f"ondemand({body})(1) is not compiled as {body}")
         verdict("cadence 1", errors, "ondemand(C)(1) is compiled as C, the same code")
 
-        # the scalar code of -lang ocpp compiles a region (clock-code.py runs it) ; the other
-        # backends, and the vector modes, refuse it with a message that names ondemand
+        # -lang ocpp and the backends of the FIR below compile a region (clock-code.py and
+        # backend-regions.py run it) ; the others refuse it with a message that names ondemand
         errors  = []
         program = "process = ondemand(+(1)~_)(_ > 0);"
         cwd = fresh()
         r = run(faust, ["-lang", "ocpp", "-o", "t.cpp"], program, cwd)
         if r.returncode != 0 or "if (iGuard0) {" not in (cwd / "t.cpp").read_text():
             errors.append(f"-lang ocpp : expected the body of the region under its guard, got {r.stderr.strip()[:120]!r}")
-        for options in (["-lang", "cpp"], ["-lang", "c"]):
+        for options in (["-lang", "cpp"], ["-lang", "c"], ["-lang", "wast"]):
+            r = run(faust, options, program, fresh())
+            if r.returncode != 0:
+                errors.append(f"{' '.join(options)} : refused, {r.stderr.strip()[:120]!r}")
+        for options in (["-lang", "rust"], ["-lang", "jsfx"]):
             r = run(faust, options, program, fresh())
             if r.returncode == 0 or NOT_COMPILED not in r.stderr:
                 errors.append(f"{' '.join(options)} : expected the refusal of the backend, got {r.stderr.strip()[:120]!r}")

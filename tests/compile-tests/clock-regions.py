@@ -28,10 +28,11 @@ import tempfile
 
 REGIONS = ("ondemand", "upsampling", "downsampling")
 NOT_YET = "is not supported yet"
-# ondemand is propagated, and refused by the code generation ; the others by the propagation
-# The regions are propagated, and refused by the default backend, -lang cpp. The first input
+# The regions are propagated, compiled by the default backend, -lang cpp, and refused by a backend
+# whose code generator does not know them (OTHER). The first input
 # of an ondemand is its demand, a signal ; the one of an upsampling or of a downsampling is
 # its factor, a constant integer : a signal is refused there by the propagation.
+OTHER = ["-lang", "rust"]
 NOT_BACKEND = "is not compiled yet by this backend"
 REFUSAL = {"ondemand": NOT_BACKEND,
            "upsampling": "the factor of an 'upsampling' must be a constant integer",
@@ -78,12 +79,15 @@ def main():
         for region in REGIONS:
             # P = + has 2 inputs and 1 output : the region has 3 inputs and 1 output (the
             # first one is its cadence, written as a comparison : an integer, 0 or 1)
-            good = run(faust, [], f"process = ((_ > 0),_,_) : {region}(+) : _;", fresh(f"{region}-good"))
+            good = run(faust, OTHER, f"process = ((_ > 0),_,_) : {region}(+) : _;", fresh(f"{region}-good"))
             bad = run(faust, [], f"process = (_,_) : {region}(+);", fresh(f"{region}-bad"))
             errors = []
-            constant = run(faust, [], f"process = (_,_) : {region}(+)(3) : _;", fresh(f"{region}-constant"))
+            constant = run(faust, OTHER, f"process = (_,_) : {region}(+)(3) : _;", fresh(f"{region}-constant"))
+            default = run(faust, [], f"process = (_,_) : {region}(+)(3) : _;", fresh(f"{region}-default"))
+            if default.returncode != 0:
+                errors.append(f"refused by the default backend : {default.stderr.strip()[:120]!r}")
             if region != "ondemand" and (constant.returncode == 0 or NOT_BACKEND not in constant.stderr):
-                errors.append(f"a constant first input : expected the refusal of the default backend, got "
+                errors.append(f"a constant first input : expected the refusal of {' '.join(OTHER)}, got "
                               f"{constant.stderr.strip()[:120]!r}")
             if good.returncode == 0 or REFUSAL[region] not in good.stderr:
                 errors.append(f"3 inputs, 1 output : expected the refusal of the region, got "
@@ -101,14 +105,14 @@ def main():
 
         # C = (_,_,_,_) has 4 inputs and 4 outputs : interleaved(1, 1, C) has 1 input and 1 output
         four = "(_,_,_,_)"
-        good = run(faust, [], f"process = _ : interleaved(1, 1, {four}) : _;", fresh("interleaved-good"))
+        good = run(faust, OTHER, f"process = _ : interleaved(1, 1, {four}) : _;", fresh("interleaved-good"))
         bad = run(faust, [], f"process = (_,_) : interleaved(1, 1, {four});", fresh("interleaved-bad"))
-        two = run(faust, [], f"N = 3; process = (_,_) : interleaved(N-1, 1, ({four} :> _,_)) : _;",
+        two = run(faust, OTHER, f"N = 3; process = (_,_) : interleaved(N-1, 1, ({four} :> _,_)) : _;",
                   fresh("interleaved-two"))
         errors = []
         for name, r in (("1 input, 1 output", good), ("2 inputs, 1 output", two)):
             if r.returncode == 0 or NOT_BACKEND not in r.stderr:
-                errors.append(f"{name} : expected the refusal of the default backend, got {r.stderr.strip()[:120]!r}")
+                errors.append(f"{name} : expected the refusal of {' '.join(OTHER)}, got {r.stderr.strip()[:120]!r}")
         if "outputs [2] of A must be equal to the number of inputs [1] of B" not in bad.stderr:
             errors.append(f"2 signals into the interleaved circuit : expected 1 input, got {bad.stderr.strip()[:160]!r}")
         if "B = interleaved(1,1," not in bad.stderr:
