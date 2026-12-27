@@ -30,6 +30,9 @@ regions = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(regions)
 
 COUNT = 1500
+# always run, whatever the seeds : an integer kept with real numbers, in a frame and in a selection
+CASES = {"integers in a frame": "process = x1 : IL(1,2,\\(a,b).(a, 3, b, 7));",
+         "integers in a selection": "process = (ramp%3, x1) : ONE(1,1,(\\(a).(a), \\(a).(5), \\(a).(ramp)));"}
 # the blocks, the input (a noise that any language computes the same way), the outputs written in double
 LOOP = r"""
 static double noise(){static unsigned s=1; s=s*1103515245u+12345u; return int(s)*0.25/2147483648.0;}
@@ -101,7 +104,7 @@ def main():
     real, precision = ("float", "-single") if args.single else ("double", "-double")
     version = subprocess.run([str(faust), "--version"], capture_output=True, text=True).stdout.splitlines()
     print(version[0], "|", version[1])
-    jobs = [(f"seed {s}", s) for s in range(args.first, args.first + args.count)] + [(str(f), f) for f in args.files]
+    jobs = [(f"seed {s}", s) for s in range(args.first, args.first + args.count)] + [(str(f), f) for f in args.files] + list(CASES.items())
     langs = args.langs.split(",")
     if "wasm" in langs and not shutil.which("node"):
         print("wasm is left out : no Node.js")
@@ -146,6 +149,9 @@ def main():
                 p = regions.Program(what, args.kinds.split(","))
                 text, used, dsp, count = p.text(), p.used, work / "p.dsp", COUNT
                 dsp.write_text(regions.PRE + regions.PRIM + text)
+            elif isinstance(what, str):
+                text, used, dsp, count = what, Counter(), work / "p.dsp", COUNT
+                dsp.write_text(regions.PRE + regions.PRIM + text + "\n")
             else:
                 text, used, dsp, count = "", Counter(), what.resolve(), 20 * COUNT
             results = []

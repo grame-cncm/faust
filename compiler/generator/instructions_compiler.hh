@@ -129,6 +129,7 @@ class InstructionsCompiler : public virtual Garbageable {
     StatementInst* pushZoneMethod(StatementInst* inst, bool post);
     std::string    iotaName();
     std::string    reserveLine(Tree exp);
+    ValueInst*     zoneValue(Tree sig, Tree as);
     std::string    zoneVariable(Tree sig, const std::string& prefix);
     std::string    zoneArray(Tree sig, const std::string& prefix, int size);
     std::string    generateExit(Tree up);

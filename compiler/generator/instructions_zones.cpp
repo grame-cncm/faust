@@ -91,7 +91,7 @@ void InstructionsCompiler::compileZoneNode(Tree node)
     if (Zones::isExitKey(node, sig)) {
         generateExit(sig);
     } else if (Zones::isCaseKey(node, sig, i)) {
-        ValueInst* value = CS(sig->branch(2 + 2 * i));
+        ValueInst* value = zoneValue(sig->branch(2 + 2 * i), sig);
         pushComputeDSPMethod(IB::genStoreStructVar(oneOfName(sig), value));
     } else if (Zones::isEntryKey(node, clk, phase, x)) {
         generateEntry(node);
@@ -294,6 +294,16 @@ ValueInst* InstructionsCompiler::generateZoneProj(Tree sig, Tree group, int i)
 ************************** ENTRIES AND EXITS *************************
 ********************************************************************/
 
+/// The value of a signal that is kept as a value of the signal 'as' : an integer kept with the real
+/// numbers of the other circuits, or of the other places of a frame, becomes a real number
+ValueInst* InstructionsCompiler::zoneValue(Tree sig, Tree as)
+{
+    ValueInst* value = CS(sig);
+    return (getCertifiedSigType(sig)->nature() == kInt && getCertifiedSigType(as)->nature() == kReal)
+               ? IB::genCastRealInst(value)
+               : value;
+}
+
 /// A variable of the object, 0 at the start
 string InstructionsCompiler::zoneVariable(Tree sig, const string& prefix)
 {
@@ -332,7 +342,7 @@ string InstructionsCompiler::generateExit(Tree up)
         const string vname = zoneArray(up, "Frame", int(ys.size()));
         fExitNames[up]     = vname;
         for (size_t j = 0; j < ys.size(); j++) {
-            ValueInst* value = CS(ys[j]);
+            ValueInst* value = zoneValue(ys[j], up);
             pushComputeDSPMethod(IB::genStoreArrayStructVar(vname, IB::genInt32NumInst(int(j)), value));
         }
         return vname;
