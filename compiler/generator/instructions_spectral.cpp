@@ -411,6 +411,12 @@ void InstructionsCompiler::generateSpectralLoop(const SpectralLoop& loop, Spectr
             }
         }
     };
+    // an output of P may be such a value itself, a control for example
+    for (Tree x : {loop.re, loop.im}) {
+        if (!loop.priv.count(x) && !loop.bins.count(x) && fZones->hasZone(x)) {
+            CS(x);
+        }
+    }
     for (Tree t : loop.priv) {
         Tree var, body;
         if (isRec(t, var, body) && body) {

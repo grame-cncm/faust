@@ -40,7 +40,8 @@ CASES = {"integers in a frame": "process = x1 : IL(1,2,\\(a,b).(a, 3, b, 7));",
          "integers in a selection": "process = (ramp%3, x1) : ONE(1,1,(\\(a).(a), \\(a).(5), \\(a).(ramp)));",
          "the bins of the previous frame": "process = x1 : SP(16,2,8,par(i,18,(_ <: _',*(0.5) :> _)));",
          "bins read twice": "process = x1 <: SP(32,4,8,par(i,34,(_ <: _,(_@2 : *(0.25)) :> _))), SP(32,4,8,(par(i,34,_') <: par(i,34,_), !, par(i,33,!)));",
-         "a region in the bins": "process = x1 : SP(16,2,8,par(i,18,\\(x).((h0,x) : od(+(1)))));"}
+         "a region in the bins": "process = x1 : SP(16,2,8,par(i,18,\\(x).((h0,x) : od(+(1)))));",
+         "a control as a part of the bins": "process = x1 : SP(16,1,9,par(ib,9,\\(a,b).(a, c1)));"}
 spec = importlib.util.spec_from_file_location("convolve_regions", REPO / "tests/convolve-tests/convolve-regions.py")
 convolutions = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(convolutions)
