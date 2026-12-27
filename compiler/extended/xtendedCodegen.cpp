@@ -20,6 +20,7 @@
  ************************************************************************/
 
 #include <cmath>
+#include <cstring>
 
 #include "xtendedCodegen.hh"
 #include "Text.hh"
@@ -301,52 +302,108 @@ void xtendedCodegen::printMinMaxHelpers(std::ostream& out, bool byRef)
         fNeedFirColumns.clear();
         out << "#ifndef " << guard << "\n";
         out << "#define " << guard << "\n";
-        out << "/* H * 8 outputs of a FIR of N coefficients, a coefficient after the other :\n"
-               "   y[r] = c[0] * x[r] + c[1] * x[r+1] + ... for r in [0, H * 8). The even and the odd\n"
-               "   coefficients have their own sums, half the additions wait for each other. */\n";
-        out << "template <int H, int N>\n";
-        out << "static inline void faustfircolumns(const " << t << "* c, const " << t << "* x, " << t << "* y)\n{\n";
-        out << "#if defined(__GNUC__) || defined(__clang__)\n";
-        out << "\ttypedef " << t << " V __attribute__((vector_size(8 * sizeof(" << t << ")), aligned(sizeof(" << t
-            << ")), may_alias));\n";
-        out << "\tV a[H] = {}, b[H] = {};\n";
-        out << "\tint j = 0;\n";
-        out << "\tfor (; j + 1 < N; j += 2) {\n";
-        out << "\t\tfor (int h = 0; h < H; h++) { a[h] += c[j] * *(const V*)(x + j + 8 * h); }\n";
-        out << "\t\tfor (int h = 0; h < H; h++) { b[h] += c[j + 1] * *(const V*)(x + j + 1 + 8 * h); }\n";
-        out << "\t}\n";
-        out << "\tif (j < N) { for (int h = 0; h < H; h++) { a[h] += c[j] * *(const V*)(x + j + 8 * h); } }\n";
-        out << "\tfor (int h = 0; h < H; h++) { *(V*)(y + 8 * h) = a[h] + b[h]; }\n";
-        out << "#else\n";
-        out << "\t" << t << " a[8 * H] = {}, b[8 * H] = {};\n";
-        out << "\tint j = 0;\n";
-        out << "\tfor (; j + 1 < N; j += 2) {\n";
-        out << "\t\tfor (int r = 0; r < 8 * H; r++) { a[r] += c[j] * x[j + r]; b[r] += c[j + 1] * x[j + 1 + r]; }\n";
-        out << "\t}\n";
-        out << "\tif (j < N) { for (int r = 0; r < 8 * H; r++) { a[r] += c[j] * x[j + r]; } }\n";
-        out << "\tfor (int r = 0; r < 8 * H; r++) { y[r] = a[r] + b[r]; }\n";
-        out << "#endif\n}\n";
-        out << "/* One output of the same FIR, c[0] * x[0] + c[1] * x[1] + ..., in sixteen partial sums. */\n";
-        out << "template <int N>\n";
-        out << "static inline " << t << " faustfirrow(const " << t << "* c, const " << t << "* x)\n{\n";
-        out << "\tint j = 0;\n";
-        out << "#if defined(__GNUC__) || defined(__clang__)\n";
-        out << "\ttypedef " << t << " V __attribute__((vector_size(8 * sizeof(" << t << ")), aligned(sizeof(" << t
-            << ")), may_alias));\n";
-        out << "\tV a = {}, b = {};\n";
-        out << "\tfor (; j + 15 < N; j += 16) {\n";
-        out << "\t\ta += *(const V*)(c + j) * *(const V*)(x + j);\n";
-        out << "\t\tb += *(const V*)(c + j + 8) * *(const V*)(x + j + 8);\n";
-        out << "\t}\n";
-        out << "\tif (j + 7 < N) { a += *(const V*)(c + j) * *(const V*)(x + j); j += 8; }\n";
-        out << "\tconst V s = a + b;\n";
-        out << "#else\n";
-        out << "\t" << t << " s[8] = {};\n";
-        out << "\tfor (; j + 7 < N; j += 8) { for (int r = 0; r < 8; r++) { s[r] += c[j + r] * x[j + r]; } }\n";
-        out << "#endif\n";
-        out << "\t" << t << " t = 0;\n";
-        out << "\tfor (; j < N; j++) { t += c[j] * x[j]; }\n";
-        out << "\treturn (((s[0] + s[1]) + (s[2] + s[3])) + ((s[4] + s[5]) + (s[6] + s[7]))) + t;\n}\n";
+        static const char* text = R"KERNEL(/* A FIR of N coefficients, c[0] * x[0] + c[1] * x[1] + ... : H * 8 outputs at once, y[r] from
+   x[r], and one output. Both add the products in the same order, so that an output has the same
+   bits whichever computes it : sixteen partial sums, p[k] = c[k] * x[k] + c[k+16] * x[k+16] + ...,
+   then s[r] = p[r] + p[r+8], then ((s0 + s1) + (s2 + s3)) + ((s4 + s5) + (s6 + s7)).
+   G of the partial sums are computed at once, 2 or 4 : what the registers hold. */
+#if defined(__GNUC__) || defined(__clang__)
+template <int G, int H, int N>
+static inline void faustfirgrain_REAL(const REAL* c, const REAL* x, REAL* y)
+{
+	typedef REAL V __attribute__((vector_size(8 * sizeof(REAL)), aligned(sizeof(REAL)), may_alias));
+	V q[8][H];
+	for (int r = 0; r < 8; r += G / 2) {
+		V a[H] = {}, b[H] = {}, d[H] = {}, e[H] = {};
+		int j = r;
+		for (; j + 7 + G / 2 < N; j += 16) {
+			for (int h = 0; h < H; h++) { a[h] += c[j] * *(const V*)(x + j + 8 * h); }
+			for (int h = 0; h < H; h++) { b[h] += c[j + 8] * *(const V*)(x + j + 8 + 8 * h); }
+			if (G == 4) {
+				for (int h = 0; h < H; h++) { d[h] += c[j + 1] * *(const V*)(x + j + 1 + 8 * h); }
+				for (int h = 0; h < H; h++) { e[h] += c[j + 9] * *(const V*)(x + j + 9 + 8 * h); }
+			}
+		}
+		if (j < N) { for (int h = 0; h < H; h++) { a[h] += c[j] * *(const V*)(x + j + 8 * h); } }
+		if (G == 4 && j + 1 < N) { for (int h = 0; h < H; h++) { d[h] += c[j + 1] * *(const V*)(x + j + 1 + 8 * h); } }
+		if (j + 8 < N) { for (int h = 0; h < H; h++) { b[h] += c[j + 8] * *(const V*)(x + j + 8 + 8 * h); } }
+		for (int h = 0; h < H; h++) {
+			if (G == 4) { q[r / 2][h] = (a[h] + b[h]) + (d[h] + e[h]); } else { q[r][h] = a[h] + b[h]; }
+		}
+	}
+	for (int h = 0; h < H; h++) {
+		if (G == 4) {
+			*(V*)(y + 8 * h) = (q[0][h] + q[1][h]) + (q[2][h] + q[3][h]);
+		} else {
+			*(V*)(y + 8 * h) = ((q[0][h] + q[1][h]) + (q[2][h] + q[3][h])) + ((q[4][h] + q[5][h]) + (q[6][h] + q[7][h]));
+		}
+	}
+}
+#endif
+template <int H, int N>
+static inline void faustfircolumns(const REAL* c, const REAL* x, REAL* y)
+{
+#if defined(__GNUC__) || defined(__clang__)
+#if defined(__AVX512F__)
+	enum { kWidth = 32, kRegisters = 32 };
+#elif defined(__AVX__)
+	enum { kWidth = 32, kRegisters = 16 };
+#elif defined(__aarch64__)
+	enum { kWidth = 16, kRegisters = 32 };
+#else
+	enum { kWidth = 16, kRegisters = 16 };
+#endif
+	faustfirgrain_REAL<(4 * H * 8 * int(sizeof(REAL)) / kWidth <= kRegisters / 2) ? 4 : 2, H, N>(c, x, y);
+#else
+	REAL p[16][8 * H] = {};
+	for (int k = 0; k < 16; k++) {
+		for (int j = k; j < N; j += 16) { for (int r = 0; r < 8 * H; r++) { p[k][r] += c[j] * x[j + r]; } }
+	}
+	for (int k = 0; k < 8; k++) { for (int r = 0; r < 8 * H; r++) { p[k][r] += p[k + 8][r]; } }
+	for (int r = 0; r < 8 * H; r++) {
+		y[r] = ((p[0][r] + p[1][r]) + (p[2][r] + p[3][r])) + ((p[4][r] + p[5][r]) + (p[6][r] + p[7][r]));
+	}
+#endif
+}
+template <int N>
+static inline REAL faustfirrow(const REAL* c, const REAL* x)
+{
+#if defined(__GNUC__) || defined(__clang__)
+	typedef REAL V __attribute__((vector_size(8 * sizeof(REAL)), aligned(sizeof(REAL)), may_alias));
+	enum { R = N % 8 };
+	int j = 0;
+	V a = {}, b = {};
+	for (; j + 15 < N; j += 16) {
+		a += *(const V*)(c + j) * *(const V*)(x + j);
+		b += *(const V*)(c + j + 8) * *(const V*)(x + j + 8);
+	}
+	if (j + 7 < N) { a += *(const V*)(c + j) * *(const V*)(x + j); j += 8; }
+	if (R > 0) {
+		// the last products, the lanes beyond at 0 ; (R > n) * n keeps the index within the N coefficients
+		const V u = {c[j - (R == 0)], R > 1 ? c[j + (R > 1)] : 0, R > 2 ? c[j + (R > 2) * 2] : 0, R > 3 ? c[j + (R > 3) * 3] : 0,
+		             R > 4 ? c[j + (R > 4) * 4] : 0, R > 5 ? c[j + (R > 5) * 5] : 0, R > 6 ? c[j + (R > 6) * 6] : 0, 0};
+		const V v = {x[j - (R == 0)], R > 1 ? x[j + (R > 1)] : 0, R > 2 ? x[j + (R > 2) * 2] : 0, R > 3 ? x[j + (R > 3) * 3] : 0,
+		             R > 4 ? x[j + (R > 4) * 4] : 0, R > 5 ? x[j + (R > 5) * 5] : 0, R > 6 ? x[j + (R > 6) * 6] : 0, 0};
+		if (N % 16 > 8) { b += u * v; } else { a += u * v; }
+	}
+	const V s = a + b;
+#else
+	REAL s[16] = {};
+	for (int j = 0; j < N; j++) { s[j % 16] += c[j] * x[j]; }
+	for (int k = 0; k < 8; k++) { s[k] += s[k + 8]; }
+#endif
+	return ((s[0] + s[1]) + (s[2] + s[3])) + ((s[4] + s[5]) + (s[6] + s[7]));
+}
+)KERNEL";
+        for (const char* p = text; *p;) {
+            // REAL is the real type of the program
+            if (strncmp(p, "REAL", 4) == 0) {
+                out << t;
+                p += 4;
+            } else {
+                out << *p++;
+            }
+        }
         out << "#endif\n";
     }
     if (fNeedMemoHelpers) {

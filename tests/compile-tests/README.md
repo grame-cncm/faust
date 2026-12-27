@@ -753,6 +753,21 @@ that doubled with each recursion).
 python3 tests/compile-tests/clock-propagation.py --faust build/bin/faust
 ```
 
+### The cut of the time into blocks
+
+`block-partition.py` checks that the samples do not depend on the lengths of the blocks the
+host gives to `compute`. The controls are read once per block : they change at the same frames
+in every cut, and between two changes the blocks have 64 frames, 1, 127, all of them, or a
+random number. Each program (the impulse suite, the examples of the clock regions, of
+`spectral` and of `convolve`, random programs that nest them) is compared with itself, bit
+for bit, in `cpp` and `ocpp`, single and double precision. The only programs left out read the
+length of the block. `--plant` clears the state at each block, to see the script fail ;
+`--random N`, `--dsp` and `--options` choose other programs and options.
+
+```sh
+python3 tests/compile-tests/block-partition.py --faust build/bin/faust
+```
+
 ### Limits of the slow recursions
 
 `float-limits.py` checks the bounds of slowly contracting recursions, for all time : a
