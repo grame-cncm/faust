@@ -1348,6 +1348,13 @@ static bool hasConvolve(Tree L)
     return false;
 }
 
+/// The languages whose code generator compiles the clock regions
+static bool compilesRegions(const string& lang)
+{
+    static const set<string> langs = {"ocpp", "c", "cpp", "llvm", "cllvm", "interp", "wasm", "wast", "fir"};
+    return langs.count(lang) > 0 || startWith(lang, "wasm") || startWith(lang, "wast");
+}
+
 static void generateCode(Tree signals, int numInputs, int numOutputs, bool generate)
 {
     startTiming("generateCode");
@@ -1371,10 +1378,16 @@ static void generateCode(Tree signals, int numInputs, int numOutputs, bool gener
         }
         typeAnnotation(L1, true);
         checkCadences(L1);
-        if (gGlobal->gOutputLang != "ocpp") {
+        if (!compilesRegions(gGlobal->gOutputLang)) {
             throw faustexception("ERROR : a clock region (ondemand, upsampling, downsampling, interleaved, oneof, spectral) is not "
                                  "compiled yet by this backend : its signals are propagated, in normal form "
-                                 "and typed, but only the scalar code of -lang ocpp knows the clock regions\n");
+                                 "and typed, but only some of the backends know the clock regions\n");
+        }
+        if (gGlobal->gOutputLang != "ocpp") {
+            // the scalar code : the other modes split the loop, and the regions are not split
+            gGlobal->gVectorSwitch    = false;
+            gGlobal->gSchedulerSwitch = false;
+            gGlobal->gOpenMPSwitch    = false;
         }
     }
 

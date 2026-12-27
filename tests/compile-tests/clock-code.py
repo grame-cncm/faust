@@ -529,6 +529,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--faust", type=Path, default=repo / "build/bin/faust")
     parser.add_argument("--cxx", default="g++")
+    parser.add_argument("--lang", default="ocpp", choices=("ocpp", "cpp"), help="the code generator")
     args = parser.parse_args()
     faust = args.faust.resolve()
 
@@ -544,7 +545,7 @@ def main():
             (cwd / "t.dsp").write_text(PRELUDE + program)
             (cwd / "main.cpp").write_text(HARNESS)
             errors = []
-            command = [str(faust), "-lang", "ocpp", "-double", *([mode] if mode else []), "t.dsp", "-o", "generated.cpp"]
+            command = [str(faust), "-lang", args.lang, "-double", *([mode] if mode else []), "t.dsp", "-o", "generated.cpp"]
             try:
                 r = subprocess.run(command, cwd=cwd, capture_output=True, text=True, timeout=60)
             except subprocess.TimeoutExpired:

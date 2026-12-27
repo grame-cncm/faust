@@ -24,6 +24,7 @@
 
 #include <list>
 #include <map>
+#include <memory>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -41,6 +42,7 @@
 #include "occurrences.hh"
 #include "property.hh"
 #include "selectGuards.hh"
+#include "zones.hh"
 
 #define _DNF_ 1
 
@@ -88,6 +90,52 @@ class InstructionsCompiler : public virtual Garbageable {
     StatementInst*                 pushConeMethod(StatementInst* inst);
     void                           addConeTest(ValueInst* now, ValueInst* before, Typed::VarType type);
     void                           finishSettledRegime();
+
+    // The clock regions (instructions_zones.cpp) : the zones of the program, nullptr without a region
+    std::unique_ptr<digraph<Tree>> fZoneGraph;
+    std::unique_ptr<Zones>         fZones;
+    /// A zone being compiled : its block, what ends an instant of its clock, and what executes it, a
+    /// test, a number of turns, or a number among the circuits of a selection, whose cases it holds
+    struct ZoneBlock {
+        Tree                                    fZone;
+        BlockInst*                              fCode;
+        BlockInst*                              fPost;
+        std::string                             fTest;   ///< the variable of the test, or of the selector
+        int                                     fTurns;
+        int                                     fCase;
+        std::vector<std::pair<int, BlockInst*>> fCases;
+    };
+    std::vector<ZoneBlock>                 fZoneBlocks;  ///< from the outermost to the innermost
+    Tree                                   fEmitZone;    ///< the zone of the signal that is compiled
+    std::map<Tree, std::string, treeorder> fZoneIotas;
+    std::map<Tree, std::string, treeorder> fExitNames;
+    /// The compilation of a computation of a zone, until the end of the scope
+    struct ZoneScope {
+        InstructionsCompiler* fComp;
+        Tree                  fFormer;
+        ZoneScope(InstructionsCompiler* comp, Tree zone) : fComp(comp), fFormer(comp->fEmitZone)
+        {
+            fComp->fEmitZone = zone;
+        }
+        ~ZoneScope() { fComp->fEmitZone = fFormer; }
+    };
+    void           buildZones(Tree L);
+    void           compileZones();
+    void           compileZoneNode(Tree node);
+    void           enterZone(Tree zone);
+    void           openZone(Tree zone);
+    void           closeZone();
+    std::string    zoneTest(const std::string& prefix, ValueInst* value);
+    StatementInst* pushZoneMethod(StatementInst* inst, bool post);
+    std::string    iotaName();
+    std::string    reserveLine(Tree exp);
+    std::string    zoneVariable(Tree sig, const std::string& prefix);
+    std::string    zoneArray(Tree sig, const std::string& prefix, int size);
+    std::string    generateExit(Tree up);
+    std::string    generateEntry(Tree key);
+    std::string    oneOfName(Tree sig);
+    ValueInst*     generateZoneProj(Tree sig, Tree group, int i);
+    ValueInst*     generateZoneSignal(Tree sig);
 
     // Ensure IOTA base fixed delays are computed once
     std::map<int, std::string> fIOTATable;
@@ -209,11 +257,14 @@ class InstructionsCompiler : public virtual Garbageable {
     }
     StatementInst* pushComputeDSPMethod(StatementInst* inst)
     {
+        if (fZones) {
+            return pushZoneMethod(inst, false);
+        }
         return fInCone ? pushConeMethod(inst) : fContainer->pushComputeDSPMethod(inst);
     }
     StatementInst* pushPostComputeDSPMethod(StatementInst* inst)
     {
-        return fContainer->pushPostComputeDSPMethod(inst);
+        return fZones ? pushZoneMethod(inst, true) : fContainer->pushPostComputeDSPMethod(inst);
     }
 
     void ensureIotaCode();
@@ -250,7 +301,7 @@ class InstructionsCompiler : public virtual Garbageable {
    public:
     InstructionsCompiler(CodeContainer* container);
 
-    virtual ~InstructionsCompiler() {}
+    virtual ~InstructionsCompiler();
 
     virtual void compileMultiSignal(Tree sig);
     virtual void compileSingleSignal(Tree sig);

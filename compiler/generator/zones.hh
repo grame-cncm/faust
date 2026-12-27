@@ -159,6 +159,8 @@ class Zones {
 
     /// The zone where a signal is executed, nil for the zone of the clock of the samples
     Tree zoneOf(Tree sig);
+    /// true for a node that has a zone : an operand made by a code generator has none
+    bool hasZone(Tree node) const { return fZones.count(node) > 0; }
 
     /// true for an operation without memory read in the loop of a subdivision and computed
     /// outside of it : it needs a variable

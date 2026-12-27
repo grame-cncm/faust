@@ -95,7 +95,7 @@ ValueInst* InstructionsCompiler::genCastedInput(ValueInst* value)
 }
 
 InstructionsCompiler::InstructionsCompiler(CodeContainer* container)
-    : fContainer(container), fSharingKey(nullptr), fOccMarkup(nullptr), fDescription(nullptr)
+    : fContainer(container), fSharingKey(nullptr), fOccMarkup(nullptr), fEmitZone(gGlobal->nil), fDescription(nullptr)
 {
 }
 
@@ -138,6 +138,13 @@ Tree InstructionsCompiler::prepare(Tree LS)
         typeAnnotation(L1, true);
     }
     Tree L2 = newConstantPropagation(L1);
+    if (hasClockRegion(L2)) {
+        // the exits of the regions, and the views that the delay lines need (zones.hh)
+        typeAnnotation(L2, true);
+        L2 = settleExits(L2);
+        L2 = insertViews(L2);
+        typeAnnotation(L2, true);
+    }
 
     startTiming("conditionAnnotation");
     conditionAnnotation(L2);
@@ -525,7 +532,11 @@ ValueInst* InstructionsCompiler::CS(Tree sig)
     ValueInst* code;
 
     if (!getCompiledExpression(sig, code)) {
-        if (fSettled && !fInCone && inCone(sig)) {
+        if (fZones) {
+            // the statements of a signal in the block of its zone (instructions_zones.cpp)
+            ZoneScope scope(this, fZones->hasZone(sig) ? fZones->zoneOf(sig) : fEmitZone);
+            code = generateCode(sig);
+        } else if (fSettled && !fInCone && inCone(sig)) {
             // a root of the cone read outside it : its value in a temporary declared before the
             // loop, written by the cone (the settled regime, finishSettledRegime)
             fInCone = true;
@@ -772,7 +783,8 @@ void InstructionsCompiler::compileMultiSignal(Tree L)
 
     // the settled regime : C and C++, one scalar loop, real numbers in float, double or quad
     // (kScopedOptions, global.cpp)
-    fSettled = gGlobal->optionApplies(global::ScopedOption::kSettledRegime);
+    buildZones(L);
+    fSettled = gGlobal->optionApplies(global::ScopedOption::kSettledRegime) && !fZones;
     if (fSettled) {
         fConeBlock   = IB::genBlockInst();
         fConeUpdates = IB::genBlockInst();
@@ -857,6 +869,10 @@ void InstructionsCompiler::compileMultiSignal(Tree L)
                 }
             }
         }
+    }
+
+    if (fZones) {
+        compileZones();
     }
 
     // These two vars are only used for NNX/Linen
@@ -949,6 +965,10 @@ void InstructionsCompiler::compileSingleSignal(Tree sig)
 {
     sig         = prepare2(sig);  // Optimize and annotate expression
     string name = fContainer->getTableName();
+    buildZones(cons(sig, gGlobal->nil));  // the generator of a table may have clock regions too
+    if (fZones) {
+        compileZones();
+    }
 
     pushComputeDSPMethod(IB::genStoreArrayFunArgsVar(name, getCurrentLoopIndex(), CS(sig)));
 
@@ -989,6 +1009,12 @@ ValueInst* InstructionsCompiler::generateCode(Tree sig)
     Tree    size, gen, wi, ws, ri, c, sel, x, y, z, label, tb, ff, largs, type, name, file, sf;
 
     // printf("compilation of %p : ", sig); print(sig); printf("\n");
+
+    if (fZones) {
+        if (ValueInst* value = generateZoneSignal(sig)) {
+            return value;
+        }
+    }
 
     if (sigXtendedData(sig)) {
         return generateXtended(sig);
@@ -1641,7 +1667,7 @@ ValueInst* InstructionsCompiler::generateCacheCode(Tree sig, ValueInst* exp)
             return generateDelayVec(sig, exp, ctype, vname, o->getMaxDelay());
         }
 
-    } else if (sharing > 1 || (o->hasMultiOccurrences())) {
+    } else if (sharing > 1 || (o->hasMultiOccurrences()) || (fZones && fZones->hoisted(sig))) {
         return generateVariableStore(sig, exp);
 
     } else if (sharing == 1) {
@@ -1740,7 +1766,8 @@ ValueInst* InstructionsCompiler::generateVariableStore(Tree sig, ValueInst* exp)
         case kSamp:
             getTypedNames(t, "Temp", ctype, vname);
             // Only generated for the DSP loop
-            if (gGlobal->gHasTeeLocal) {
+            // (not with clock regions : the first read may be in a region that does not run)
+            if (gGlobal->gHasTeeLocal && !fZones) {
                 if (dynamic_cast<NullValueInst*>(getConditionCode(sig))) {
                     pushComputeDSPMethod(IB::genDecStackVar(vname, ctype));
                 } else {
@@ -2506,6 +2533,9 @@ ValueInst* InstructionsCompiler::generateRecProj(Tree sig, Tree r, int i)
     Tree       var, le;
     ValueInst* res;
 
+    if (fZones) {
+        return generateZoneProj(sig, r, i);
+    }
     if (!getVectorNameProperty(sig, vname)) {
         faustassert(isRec(r, var, le));
         res = generateRec(r, var, le, i);
@@ -3004,6 +3034,9 @@ std::string InstructionsCompiler::delayLineName(Tree exp, int mxd, const char* p
 {
     string vname;
     immediate = nullptr;
+    if (fZones && mxd > 0) {
+        return reserveLine(exp);  // compiled at its place in the order of the zones
+    }
     if (std::find(fPendingDelayWrites.begin(), fPendingDelayWrites.end(), exp) !=
         fPendingDelayWrites.end()) {
         getVectorNameProperty(exp, vname);
@@ -3055,8 +3088,7 @@ ValueInst* InstructionsCompiler::lineRead(const string& vname, int mxd, int dela
         return IB::genLoadArrayStructVar(vname, IB::genInt32NumInst(delay));
     } else if (mxd < gGlobal->gMaskDelayLineThreshold) {
         int N = pow2limit(mxd + 1);
-        ensureIotaCode();
-        FIRIndex index = (FIRIndex(IB::genLoadStructVar(fCurrentIOTA)) - delay) & FIRIndex(N - 1);
+        FIRIndex index = (FIRIndex(IB::genLoadStructVar(iotaName())) - delay) & FIRIndex(N - 1);
         return IB::genLoadArrayStructVar(vname, index);
     } else {
         string   ridx_name = gGlobal->getFreshID(vname + "_ridx_tmp");
@@ -3472,7 +3504,9 @@ ValueInst* InstructionsCompiler::generateDelayAccess(Tree sig, Tree exp, Tree de
     int    mxd = fOccMarkup->retrieve(exp)->getMaxDelay();
     string vname;
 
-    if (std::find(fPendingDelayWrites.begin(), fPendingDelayWrites.end(), exp) !=
+    if (fZones && mxd > 0) {
+        vname = reserveLine(exp);  // compiled at its place in the order of the zones
+    } else if (std::find(fPendingDelayWrites.begin(), fPendingDelayWrites.end(), exp) !=
         fPendingDelayWrites.end()) {
         // A further access to a line whose write is still deferred : the
         // name is known, nothing is compiled here. Without this test the
@@ -3504,7 +3538,8 @@ ValueInst* InstructionsCompiler::generateDelayAccess(Tree sig, Tree exp, Tree de
         if (!getVectorNameProperty(exp, vname)) {
             if (mxd == 0) {
                 // cerr << "it is a pure zero delay : " << code << endl;
-                return code;
+                // (a view of a signal, insertViews, may have a delay line of its own)
+                return (fOccMarkup->retrieve(sig)->getMaxDelay() > 0) ? generateCacheCode(sig, code) : code;
             } else {
                 cerr << "ASSERT : no vector name for : " << ppsig(exp, MAX_ERROR_SIZE) << endl;
                 faustassert(false);
@@ -3527,10 +3562,10 @@ ValueInst* InstructionsCompiler::generateDelayAccess(Tree sig, Tree exp, Tree de
     } else {
         if (mxd < gGlobal->gMaskDelayLineThreshold) {
             int N = pow2limit(mxd + 1);
-            ensureIotaCode();
+            const string iota = iotaName();
 
             FIRIndex value2 =
-                (FIRIndex(IB::genLoadStructVar(fCurrentIOTA)) - CS(delay)) & FIRIndex(N - 1);
+                (FIRIndex(IB::genLoadStructVar(iota)) - CS(delay)) & FIRIndex(N - 1);
             return generateCacheCode(sig, IB::genLoadArrayStructVar(vname, value2));
         } else {
             string ridx_name = gGlobal->getFreshID(vname + "_ridx_tmp");
@@ -3555,8 +3590,12 @@ ValueInst* InstructionsCompiler::generateDelayAccess(Tree sig, Tree exp, Tree de
 ValueInst* InstructionsCompiler::generateDelayVec(Tree sig, ValueInst* exp, BasicTyped* ctype,
                                                   const string& vname, int mxd)
 {
-    setVectorNameProperty(sig, vname);
     Address::AccessType access;
+    if (string reserved; fZones && getVectorNameProperty(sig, reserved)) {
+        // named by a reader compiled before it (reserveLine)
+        return generateDelayLine(exp, ctype, reserved, mxd, access, getConditionCode(sig));
+    }
+    setVectorNameProperty(sig, vname);
     return generateDelayLine(exp, ctype, vname, mxd, access, getConditionCode(sig));
 }
 
@@ -3682,13 +3721,13 @@ ValueInst* InstructionsCompiler::generateDelayLine(ValueInst* exp, BasicTyped* c
     } else {
         if (mxd < gGlobal->gMaskDelayLineThreshold) {
             int N = pow2limit(mxd + 1);
-            ensureIotaCode();
+            const string iota = iotaName();
 
             // Generates table init
             pushClearMethod(generateInitArray(vname, ctype, N));
 
             // Generate table use
-            if (gGlobal->gComputeIOTA) {  // Ensure IOTA base fixed delays are computed once
+            if (gGlobal->gComputeIOTA && !fZones) {  // Ensure IOTA base fixed delays are computed once
                 if (fIOTATable.find(N) == fIOTATable.end()) {
                     string   iota_name = subst("i$0", gGlobal->getFreshID(fCurrentIOTA + "_temp"));
                     FIRIndex value2 =
@@ -3707,7 +3746,7 @@ ValueInst* InstructionsCompiler::generateDelayLine(ValueInst* exp, BasicTyped* c
                     IB::genStoreArrayStructVar(vname, IB::genLoadStackVar(fIOTATable[N]), exp)));
 
             } else {
-                FIRIndex value2 = FIRIndex(IB::genLoadStructVar(fCurrentIOTA)) & FIRIndex(N - 1);
+                FIRIndex value2 = FIRIndex(IB::genLoadStructVar(iota)) & FIRIndex(N - 1);
                 pushComputeDSPMethod(
                     IB::genControlInst(ccs, IB::genStoreArrayStructVar(vname, value2, exp)));
             }
