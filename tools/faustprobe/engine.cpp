@@ -821,6 +821,17 @@ class ControlWalker : public UIReal<REAL>, public PathBuilder {
 
 // ---------------------------------------------------------------- factory
 
+// See engine.h.
+std::vector<std::string> importDirsOf(const std::string& file, const std::vector<std::string>& importDirs)
+{
+    std::vector<std::string> dirs;
+    if (!file.empty()) {
+        dirs.push_back(directoryOf(file));
+    }
+    dirs.insert(dirs.end(), importDirs.begin(), importDirs.end());
+    return dirs;
+}
+
 // The argv of libfaust: -I DIR..., the precision, the other options. The returned
 // pointers live in 'storage'.
 static std::vector<const char*> compilerArgv(const std::vector<std::string>& importDirs,
@@ -873,11 +884,8 @@ std::shared_ptr<Factory> Factory::compileFile(const std::string& path, const std
     if (!std::ifstream(path).good()) {
         throw Failure("cannot read '" + path + "': " + strerror(errno));
     }
-    // the files beside it come after the -I directories, as for the compiler
-    std::vector<std::string> dirs = importDirs;
-    dirs.push_back(directoryOf(path));
     std::vector<std::string> storage;
-    std::vector<const char*> argv = compilerArgv(dirs, extraArgs, isDouble, storage);
+    std::vector<const char*> argv = compilerArgv(importDirsOf(path, importDirs), extraArgs, isDouble, storage);
     return cached(stemOf(path), compileCacheEnabled() ? readTextFile(path) : "", path, storage, isDouble, optLevel,
                   [&](std::string& error) {
                       return createDSPFactoryFromFile(path, static_cast<int>(argv.size()), argv.data(), "", error,
@@ -893,12 +901,8 @@ std::shared_ptr<Factory> Factory::compileString(const std::string& name, const s
     // the text of a file under --eval has the name of the file: it is said by its path
     std::unique_ptr<Watchdog> limit = watchCompilation(name == stemOf(file) ? file : name);
     // a file compiled from its path sees the files beside it; so must its text
-    std::vector<std::string> dirs = importDirs;
-    if (!file.empty()) {
-        dirs.push_back(directoryOf(file));
-    }
     std::vector<std::string> storage;
-    std::vector<const char*> argv = compilerArgv(dirs, extraArgs, isDouble, storage);
+    std::vector<const char*> argv = compilerArgv(importDirsOf(file, importDirs), extraArgs, isDouble, storage);
     return cached(name, source, "", storage, isDouble, optLevel, [&](std::string& error) {
         return createDSPFactoryFromString(name, source, static_cast<int>(argv.size()), argv.data(), "", error,
                                           optLevel);

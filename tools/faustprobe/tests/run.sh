@@ -292,6 +292,26 @@ if ! [ -f $OUT/svg/process.svg ] || ls $OUT/svg | grep -qE -- '-[0-9]{3,}\.svg|^
     failures=$((failures + 1))
 fi
 
+# a library found in several places: the last -I directory first, then the others, then
+# beside the program, as for faust
+mkdir -p $OUT/order/first $OUT/order/last
+echo 'g = 1;' >$OUT/order/first/level.lib
+echo 'g = 2;' >$OUT/order/last/level.lib
+echo 'g = 3;' >$OUT/order/level.lib
+echo 'process = library("level.lib").g;' >$OUT/order/prog.dsp
+order="-I $OUT/order/first -I $OUT/order/last"
+check order_last 0 "0,2.0" -n 1 $order $OUT/order/prog.dsp
+check order_one 0 "0,1.0" -n 1 -I $OUT/order/first $OUT/order/prog.dsp
+check order_beside 0 "0,3.0" -n 1 $OUT/order/prog.dsp
+check order_eval 0 "0,2.0,4.0" -n 1 $order --eval process --eval 'process * 2' $OUT/order/prog.dsp
+check order_poly 0 "peak=2.0" --quiet -n 64 --nvoices 1 --note 60:100@0..64 $order $OUT/order/prog.dsp
+check order_svg 0 "process.svg" --svg $OUT/order/svg $order $OUT/order/prog.dsp
+checks=$((checks + 1))
+if ! grep -q '>2<' $OUT/order/svg/process.svg; then
+    echo "FAIL order_svg_drawn: $(grep -o '<text[^/]*' $OUT/order/svg/process.svg | tr '\n' ' ')"
+    failures=$((failures + 1))
+fi
+
 # --timeout: a compilation that does not end is a compile error, wherever it is in the
 # compiler and whichever program of the command it is
 # stopped NAME PROGRAM ARGS...: the three lines on stderr, naming PROGRAM, nothing on
@@ -352,7 +372,7 @@ done
 # --cache: a program is compiled once, and again as soon as something it is made of
 # has changed
 CACHE=$OUT/cache/entries
-mkdir -p $OUT/cache/lib
+mkdir -p $OUT/cache/lib $OUT/cache/before
 # cached NAME WHAT TEXT ARGS...: exit status 0, TEXT printed, and the entries of the
 # cache unchanged (WHAT is `kept`) or not (`compiled`). An entry written again is
 # another file.
@@ -370,7 +390,7 @@ cached() {
 }
 echo 'g = 2;' >$OUT/cache/lib/level.lib
 echo 'process = *(library("level.lib").g * hslider("k", 1, 0, 4, 0.1));' >$OUT/cache/prog.dsp
-prog="-n 1 --in dc -I $OUT/cache/lib $OUT/cache/prog.dsp"
+prog="-n 1 --in dc -I $OUT/cache/lib -I $OUT/cache/before $OUT/cache/prog.dsp"
 cached cache_first compiled "0,2.0" $prog
 cached cache_again kept "0,2.0" $prog
 cached cache_set kept "0,6.0" --set k=3 $prog
@@ -386,12 +406,16 @@ cached cache_eval_other compiled "0,2.0,6.0" --eval 'process' --eval 'process * 
 echo 'g = 3;' >$OUT/cache/lib/level.lib
 cached cache_library compiled "0,3.0" $prog
 cached cache_library_again kept "0,3.0" $prog
-# a library that is now found before the one it was compiled with: beside the program
-echo 'g = 5;' >$OUT/cache/level.lib
+# a library that is now found before the one it was compiled with
+echo 'g = 5;' >$OUT/cache/before/level.lib
 cached cache_before compiled "0,5.0" $prog
 cached cache_before_again kept "0,5.0" $prog
-rm $OUT/cache/level.lib
+rm $OUT/cache/before/level.lib
 cached cache_removed compiled "0,3.0" $prog
+# one that is found after it changes nothing: beside the program
+echo 'g = 6;' >$OUT/cache/level.lib
+cached cache_after kept "0,3.0" $prog
+rm $OUT/cache/level.lib
 echo 'process = *(library("level.lib").g * 4);' >$OUT/cache/prog.dsp
 cached cache_source compiled "0,12.0" $prog
 # the current directory does not count, unless a library was found under it

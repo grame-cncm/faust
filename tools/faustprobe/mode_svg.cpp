@@ -90,12 +90,10 @@ static std::vector<std::string> drawArgv(const Args& args, const std::string& di
 {
     // the -o is the compiler's generated code, which would otherwise go to stdout
     std::vector<std::string> argv = {"-svg", "-O", directory, "-o", "faustprobe-unused.cpp"};
-    for (const std::string& dir : args.importDirs) {
+    for (const std::string& dir : importDirsOf(args.file, args.importDirs)) {
         argv.push_back("-I");
         argv.push_back(dir);
     }
-    argv.push_back("-I");
-    argv.push_back(directoryOf(args.file));
     if (args.compile.isDouble) {
         argv.push_back("-double");
     }

@@ -278,6 +278,11 @@ class ControlMap {
 
 // ---------------------------------------------------------------- factory
 
+// The import directories of the program of 'file', to be given to libfaust in this order:
+// it searches the last one first. The files beside the program come after those of every
+// -I directory, as for the compiler. "" is a program without a file.
+std::vector<std::string> importDirsOf(const std::string& file, const std::vector<std::string>& importDirs);
+
 // A program compiled by LLVM, shared by every instance made from it.
 class Factory {
    public:
