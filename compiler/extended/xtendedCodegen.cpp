@@ -316,6 +316,10 @@ static inline void faustfirgrain_REAL(const REAL* c, const REAL* x, REAL* y)
 	for (int r = 0; r < 8; r += G / 2) {
 		V a[H] = {}, b[H] = {}, d[H] = {}, e[H] = {};
 		int j = r;
+#if defined(__clang__) && defined(__aarch64__)
+// unrolled over constant coefficients, the loop loads each of them from memory
+#pragma clang loop unroll(disable)
+#endif
 		for (; j + 7 + G / 2 < N; j += 16) {
 			for (int h = 0; h < H; h++) { a[h] += c[j] * *(const V*)(x + j + 8 * h); }
 			for (int h = 0; h < H; h++) { b[h] += c[j + 8] * *(const V*)(x + j + 8 + 8 * h); }
