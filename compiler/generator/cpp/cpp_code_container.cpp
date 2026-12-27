@@ -724,7 +724,18 @@ void CPPCodeContainer::produceClass()
         *fOut << ((gGlobal->gIntZone->getSize() > 0) ? "iZone, " : "nullptr, ");
         *fOut << ((gGlobal->gRealZone->getSize() > 0) ? "fZone);" : "nullptr);");
     } else {
-        *fOut << "return new " << fKlassName << "(*this);";
+        if (fConvolvePreparations.empty()) {
+            *fOut << "return new " << fKlassName << "(*this);";
+        } else {
+            // the responses belong to the architecture : it gives those of the new object
+            *fOut << fKlassName << "* dsp = new " << fKlassName << "(*this);";
+            for (const auto& element : fConvolvePreparations) {
+                tab(n + 2, *fOut);
+                *fOut << "dsp->" << element.first << " = {0, 0, nullptr};";
+            }
+            tab(n + 2, *fOut);
+            *fOut << "return dsp;";
+        }
     }
     tab(n + 1, *fOut);
     *fOut << "}";
@@ -744,6 +755,29 @@ void CPPCodeContainer::produceClass()
     generateUserInterface(fCodeProducer);
     back(1, *fOut);
     *fOut << "}";
+
+    // The preparation of the responses of the convolutions
+    if (!fConvolvePreparations.empty()) {
+        tab(n + 1, *fOut);
+        tab(n + 1, *fOut);
+        *fOut << genVirtual() << "bool prepare(Convolve* zone, const double* coefficients, void* block) {";
+        tab(n + 2, *fOut);
+        *fOut << ifloat() << "* data = static_cast<" << ifloat() << "*>(block);";
+        for (const auto& element : fConvolvePreparations) {
+            tab(n + 2, *fOut);
+            *fOut << "if (zone == &" << element.first << ") {";
+            tab(n + 3, *fOut);
+            fCodeProducer->Tab(n + 3);
+            element.second->accept(fCodeProducer);
+            *fOut << "return true;";
+            tab(n + 2, *fOut);
+            *fOut << "}";
+        }
+        tab(n + 2, *fOut);
+        *fOut << "return false;";
+        tab(n + 1, *fOut);
+        *fOut << "}";
+    }
 
     // Control
     if (gGlobal->gExtControl) {

@@ -271,6 +271,12 @@ void WASMCodeContainer::produceClass()
     // 'generateGlobalDeclarations' in the separated visitor
     gGlobal->gWASMVisitor->updateStructOffsetAndFieldTable();
 
+    // The preparation of the responses of the convolutions
+    if (!fConvolvePreparations.empty()) {
+        gGlobal->gWASMVisitor->getFunAndTypeCounter()->addPrepare();
+        clearConvolveZones();
+    }
+
     // Functions types
     gGlobal->gWASMVisitor->generateFunTypes();
 
@@ -296,7 +302,8 @@ void WASMCodeContainer::produceClass()
 
     // Functions
     int32_t functions_start = gGlobal->gWASMVisitor->startSection(BinaryConsts::Section::Code);
-    fBinaryOut << U32LEB(14);  // num functions
+    const bool prepare = !fConvolvePreparations.empty();
+    fBinaryOut << U32LEB(prepare ? 15 : 14);  // num functions
 
     // Internal functions in alphabetical order
 
@@ -346,6 +353,15 @@ void WASMCodeContainer::produceClass()
     // 13) min_i
     WASInst::generateIntMin()->accept(gGlobal->gWASMVisitor);
 
+    // prepare, when the program has convolutions
+    if (prepare) {
+        DeclareFunInst* fun = generatePrepare("prepare", "dsp", [](const string& zone) {
+            return gGlobal->gWASMVisitor->getFieldTable()[zone].fOffset;
+        });
+        BlockInst* block = MoveVariablesInFront3().getCode(inlineFaustPowerFunCalls(fun->fCode));
+        IB::genDeclareFunInst(fun->fName, fun->fType, block)->accept(gGlobal->gWASMVisitor);
+    }
+
     // 14) setParamValue (adhoc generation for now since currently FIR cannot be generated to handle
     // this case)
     gGlobal->gWASMVisitor->generateSetParamValue();
@@ -370,8 +386,9 @@ void WASMCodeContainer::produceClass()
         // Since JSON is written in data segment at offset 0, the memory size
         // must be computed taking account JSON size and DSP + audio buffer size
         fBinaryOut.writeAt(begin_memory, U32LEB(memory_size));
-        // maximum memory pages number, minimum value is to be extended on JS side for soundfiles
-        fBinaryOut.writeAt(begin_memory + 5, U32LEB(memory_size + 1000));
+        // maximum memory pages number, minimum value is to be extended on JS side for soundfiles, and for
+        // the responses of the convolutions
+        fBinaryOut.writeAt(begin_memory + 5, U32LEB(memory_size + 1000 + convolvePages()));
     }
 
     // Data segment contains the JSON string starting at offset 0,

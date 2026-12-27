@@ -662,6 +662,13 @@ class FBCInterpreter : public FBCExecutor<REAL> {
                                        &this->fSoundTable[it->fLabel]);
                     break;
 
+                case FBCInstruction::kAddConvolve: {
+                    const FBCConvolve& c = *this->fConvolves[it->fOffset];
+                    glue->addConvolve(it->fLabel.c_str(), it->fValue.c_str(), c.fChannels, c.fLength, c.fBytes,
+                                      &this->fConvolves[it->fOffset]->fZone);
+                    break;
+                }
+
                 case FBCInstruction::kAddHorizontalBargraph:
                     if (need_proxy) {
                         ZoneParam* param = getZoneParam(fPathOutputTable, cur_param, it->fOffset);
@@ -693,6 +700,8 @@ class FBCInterpreter : public FBCExecutor<REAL> {
                     if (it->fOffset == -1) {
                         glue->declare(static_cast<REAL*>(nullptr), it->fKey.c_str(),
                                       it->fValue.c_str());
+                    } else if (it->fOffset <= -2) {
+                        glue->declare(this->convolveZone(-2 - it->fOffset), it->fKey.c_str(), it->fValue.c_str());
                     } else {
                         if (need_proxy) {
                             if (!cur_param) {
@@ -5014,6 +5023,8 @@ class FBCInterpreter : public FBCExecutor<REAL> {
 
     void setIntValue(int offset, int value) { fIntHeap[offset] = value; }
     int  getIntValue(int offset) { return fIntHeap[offset]; }
+
+    REAL* getRealHeap() { return fRealHeap; }
 
     virtual void setInput(int input, REAL* buffer) { fInputs[input] = buffer; }
     virtual void setOutput(int output, REAL* buffer) { fOutputs[output] = buffer; }

@@ -73,6 +73,21 @@ struct CheckSoundfilesVisitor : public DispatchVisitor {
     void visit(AddSoundfileInst* inst) { fHasSoundfiles = true; }
 };
 
+// The bytes of a field that is not an array : always at least the biggest size, so that int/real access
+// are correctly aligned
+inline int wasFieldSize(Typed* type)
+{
+    const int item = gGlobal->audioSampleSize();
+    return std::max(item, (type->getType() == Typed::kConvolve) ? (type->getSizeBytes() + item - 1) / item * item : 0);
+}
+
+// The place of an item of an array of the DSP struct, or of a field of a structure of the DSP struct
+inline int wasItemOffset(const std::string& name, int item)
+{
+    DeclareStructTypeInst* struct_type = isStructType(name);
+    return struct_type ? struct_type->fType->getOffset(item) : (item << offStrNum);
+}
+
 // Base class for textual 'wast' and binary 'wasm' visitors
 struct WASInst {
     // Description of math functions
@@ -309,7 +324,7 @@ struct WASInst {
             } else if (indexed) {
                 Int32NumInst* num;
                 if ((num = dynamic_cast<Int32NumInst*>(indexed->getIndex()))) {
-                    return tmp.fOffset + (num->fNum << offStrNum);
+                    return tmp.fOffset + wasItemOffset(name, num->fNum);
                 }
             }
         }

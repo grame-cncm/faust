@@ -222,6 +222,11 @@ void WASTCodeContainer::produceClass()
     fOutAux << "(export \"getParamValue\" (func $getParamValue))";
     tab(n + 1, fOutAux);
     fOutAux << "(export \"compute\" (func $compute))";
+    if (!fConvolvePreparations.empty()) {
+        tab(n + 1, fOutAux);
+        fOutAux << "(export \"prepare\" (func $prepare))";
+        clearConvolveZones();
+    }
 
     // General imports
     tab(n + 1, fOutAux);
@@ -327,6 +332,15 @@ void WASTCodeContainer::produceClass()
     tab(n + 1, fOutAux);
     fOutAux << ")";
 
+    // prepare, when the program has convolutions
+    if (!fConvolvePreparations.empty()) {
+        DeclareFunInst* fun = generatePrepare("prepare", "dsp", [](const string& zone) {
+            return gGlobal->gWASTVisitor->getFieldTable()[zone].fOffset;
+        });
+        BlockInst* block = MoveVariablesInFront3().getCode(inlineFaustPowerFunCalls(fun->fCode));
+        IB::genDeclareFunInst(fun->fName, fun->fType, block)->accept(gGlobal->gWASTVisitor);
+    }
+
     // compute
     generateCompute(n);
 
@@ -365,7 +379,7 @@ void WASTCodeContainer::produceClass()
         // Since JSON is written in data segment at offset 0, the memory size
         // must be computed taking account JSON size and DSP + audio buffer size
         *fOut << memory_size                          // initial memory pages
-              << " " << (memory_size + 1000) << ")";  // maximum memory pages number, minimum value
+              << " " << (memory_size + 1000 + convolvePages()) << ")";  // maximum memory pages number, minimum value
                                                       // is to be extended on JS side for soundfiles
     } else {
         // Memory size set by JS code, so use a minimum value that contains

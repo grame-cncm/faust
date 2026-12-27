@@ -262,6 +262,13 @@ dsp_factory_base* LLVMCodeContainer::produceFactory()
         generateGetJSON<double>();
     }
 
+    // The preparation of the responses of the convolutions
+    if (!fConvolvePreparations.empty()) {
+        generatePrepare("prepare" + fKlassName, "dsp", [this](const string& zone) {
+            return fStructVisitor.getFieldOffset(zone);
+        })->accept(fCodeProducer);
+    }
+
     // Compute
     generateCompute();
 

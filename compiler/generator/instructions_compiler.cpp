@@ -20,6 +20,8 @@
  ************************************************************************/
 
 #include <algorithm>
+#include <iomanip>
+#include <locale>
 #include <string>
 
 #include "mixForm.hh"
@@ -943,6 +945,7 @@ void InstructionsCompiler::compileMultiSignal(Tree L)
     }
 
     finishSettledRegime();
+    finishConvolves();
 
     Tree ui = fUITree.prepareUserInterfaceTree();
     generateUserInterfaceTree(ui, true);
@@ -1124,6 +1127,8 @@ ValueInst* InstructionsCompiler::generateCode(Tree sig)
 
     else if (isSigSoundfile(sig, label)) {
         return generateSoundfile(sig, label);
+    } else if (isSigConvolve(sig)) {
+        return generateConvolve(sig);
     } else if (isSigSoundfileLength(sig, sf, x)) {
         ValueInst* vsf = CS(sf);
         ValueInst* vx  = CS(x);
@@ -4021,14 +4026,18 @@ void InstructionsCompiler::generateWidgetCode(Tree fulllabel, Tree varname, Tree
 
     extractMetadata(tree2str(fulllabel), label, metadata);
 
-    // Extract "url" metadata to be given as parameter to 'addSoundfile' function
-    if (isSigSoundfile(sig, path)) {
+    // Extract "url" metadata to be given as parameter to 'addSoundfile' or 'addConvolve'
+    if (isSigSoundfile(sig, path) || isSigConvolve(sig)) {
         for (const auto& i : metadata) {
             const string&      key    = i.first;
             const set<string>& values = i.second;
             for (const auto& j : values) {
                 if (key == "url") {
                     url = prepareURL(j);
+                } else if (isSigConvolve(sig)) {
+                    // for the menu of the responses that the architecture puts in its place
+                    pushUserInterfaceMethod(IB::genAddMetaDeclareInst(
+                        tree2str(varname), rmWhiteSpaces(key), rmWhiteSpaces(j)));
                 } else if (gGlobal->isPythonBackend()) {
                     // The NNX/Linen backends forward widget metadata (e.g.
                     // [param:1]) to the generated add_soundfile call; other
@@ -4096,6 +4105,21 @@ void InstructionsCompiler::generateWidgetCode(Tree fulllabel, Tree varname, Tree
         pushUserInterfaceMethod(IB::genAddSoundfileInst(checkNullLabel(varname, label),
                                                         ((url == "") ? prepareURL(label) : url),
                                                         tree2str(varname)));
+
+    } else if (int cc, cn, cm; isSigConvolve(sig, path, cc, cn, cm, x)) {
+        // the element of a convolution : its channels, its length, the bytes of a response, its zone
+        fContainer->incUIActiveCount();
+        if (const double ratio = sigConvolveRatio(sig); ratio != 1) {
+            // in an upsampling or a downsampling, the rate for which the architecture adapts the
+            // coefficients, as a factor of the rate of the host
+            stringstream number;
+            number.imbue(std::locale::classic());
+            number << std::setprecision(17) << ratio;
+            pushUserInterfaceMethod(IB::genAddMetaDeclareInst(tree2str(varname), "clock_ratio", number.str()));
+        }
+        pushUserInterfaceMethod(IB::genAddConvolveInst(checkNullLabel(varname, label),
+                                                       ((url == "") ? prepareURL(label) : url), cn, cm,
+                                                       convolveDataBytes(cn, cm), tree2str(varname)));
 
     } else {
         cerr << "ASSERT : generating widget code\n";
@@ -4207,6 +4231,9 @@ void InstructionsCompiler::generateWidgetMacro(const string& pathname, Tree full
         fContainer->addUIMacroPassives(
             subst("p(HORIZONTALBARGRAPH, $0, \"$1\", $2, 0.0, $3, $4, 0.0) \\", rawlabel, pathlabel,
                   tree2str(varname), T(tree2double(x)), T(tree2double(y))));
+
+    } else if (isSigConvolve(sig)) {
+        // no macro : the architecture reaches a convolution through addConvolve
 
     } else if (isSigSoundfile(sig, path)) {
         fContainer->addUIMacro(

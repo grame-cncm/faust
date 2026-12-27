@@ -196,7 +196,8 @@ class CInstVisitor : public TextInstVisitor {
             *fOut << "ui_interface->declare(ui_interface->uiInterface, " << inst->fZone << ", "
                   << quote(inst->fKey) << ", " << quote(inst->fValue) << ")";
         } else {
-            *fOut << "ui_interface->declare(ui_interface->uiInterface, &dsp->" << inst->fZone
+            *fOut << "ui_interface->declare(ui_interface->uiInterface, " << (isStructType(inst->fZone) ? "(FAUSTFLOAT*)" : "")
+                  << "&dsp->" << inst->fZone
                   << ", " << quote(inst->fKey) << ", " << quote(inst->fValue) << ")";
         }
         EndLine();
@@ -282,6 +283,15 @@ class CInstVisitor : public TextInstVisitor {
     {
         *fOut << "ui_interface->addSoundfile(ui_interface->uiInterface, " << quote(inst->fLabel)
               << ", " << quote(inst->fURL) << ", &dsp->" << inst->fSFZone << ")";
+        EndLine();
+    }
+
+    virtual void visit(AddConvolveInst* inst)
+    {
+        // the function comes last in the glue, and an older one does not have it
+        *fOut << "if (ui_interface->addConvolve) ui_interface->addConvolve(ui_interface->uiInterface, "
+              << quote(inst->fLabel) << ", " << quote(inst->fURL) << ", " << inst->fChannels << ", " << inst->fLength
+              << ", " << inst->fBytes << ", &dsp->" << inst->fZone << ")";
         EndLine();
     }
 

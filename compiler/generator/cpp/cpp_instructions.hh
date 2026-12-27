@@ -314,6 +314,9 @@ class CPPInstVisitor : public TextInstVisitor {
         if (inst->fZone == "0") {
             *fOut << "ui_interface->declare(" << inst->fZone << ", " << quote(inst->fKey) << ", "
                   << quote(inst->fValue) << ")";
+        } else if (isStructType(inst->fZone)) {
+            *fOut << "ui_interface->declare((FAUSTFLOAT*)&" << inst->fZone << ", " << quote(inst->fKey) << ", "
+                  << quote(inst->fValue) << ")";
         } else {
             *fOut << "ui_interface->declare(&" << inst->fZone << ", " << quote(inst->fKey) << ", "
                   << quote(inst->fValue) << ")";
@@ -403,6 +406,13 @@ class CPPInstVisitor : public TextInstVisitor {
         EndLine();
     }
 
+    virtual void visit(AddConvolveInst* inst)
+    {
+        *fOut << "ui_interface->addConvolve(" << quote(inst->fLabel) << ", " << quote(inst->fURL) << ", "
+              << inst->fChannels << ", " << inst->fLength << ", " << inst->fBytes << ", &" << inst->fZone << ")";
+        EndLine();
+    }
+
     virtual void visit(NewDSPInst* inst) { *fOut << "new " << inst->fName << "()"; }
 
     virtual void visit(DeclareVarInst* inst)
@@ -423,6 +433,8 @@ class CPPInstVisitor : public TextInstVisitor {
         if (inst->fValue) {
             *fOut << " = ";
             inst->fValue->accept(this);
+        } else if (inst->fType->getType() == Typed::kConvolve) {
+            *fOut << " = {0, 0, nullptr}";  // no response until the architecture gives them
         }
         EndLine();
     }

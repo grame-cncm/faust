@@ -363,6 +363,7 @@ struct FBCInstruction {
         kAddHorizontalBargraph,
         kAddVerticalBargraph,
         kDeclare,
+        kAddConvolve,
 
         kNop,
     };
@@ -507,6 +508,7 @@ static std::string gFBCInstructionTable[] = {
     "kOpenVerticalBox", "kOpenHorizontalBox", "kOpenTabBox", "kCloseBox", "kAddButton",
     "kAddCheckButton", "kAddHorizontalSlider", "kAddVerticalSlider", "kAddNumEntry",
     "kAddSoundfile", "kAddHorizontalBargraph", "kAddVerticalBargraph", "kDeclare",
+    "kAddConvolve",
 
     "kNop"};
 

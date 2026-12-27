@@ -89,6 +89,8 @@ struct interpreter_dsp_factory_aux : public dsp_factory_imp {
     FBCBlockInstruction<REAL>*              fClearBlock;
     FBCBlockInstruction<REAL>*              fComputeBlock;
     FBCBlockInstruction<REAL>*              fComputeDSPBlock;
+    // The preparation of the responses of the elements of convolve, in their order
+    std::vector<FBCBlockInstruction<REAL>*> fPrepareBlocks;
 
     interpreter_dsp_factory_aux(
         const std::string& name, const std::string& compile_options, const std::string& sha_key,
@@ -145,6 +147,9 @@ struct interpreter_dsp_factory_aux : public dsp_factory_imp {
         delete fClearBlock;
         delete fComputeBlock;
         delete fComputeDSPBlock;
+        for (const auto& block : fPrepareBlocks) {
+            delete block;
+        }
     }
 
     void optimize();  // moved in interpreted_dsp.hh
@@ -188,6 +193,11 @@ struct interpreter_dsp_factory_aux : public dsp_factory_imp {
 
             *out << "d" << std::endl;
             fComputeDSPBlock->write(out, small);
+
+            for (const auto& block : fPrepareBlocks) {
+                *out << "p" << std::endl;
+                block->write(out, small);
+            }
         } else {
             *out << "interpreter_dsp_factory "
                  << ((sizeof(REAL) == sizeof(double)) ? "double" : "float") << std::endl;
@@ -227,6 +237,12 @@ struct interpreter_dsp_factory_aux : public dsp_factory_imp {
 
             *out << "dsp_block" << std::endl;
             fComputeDSPBlock->write(out, small);
+
+            // Only in a program with convolutions : the file of the others does not change
+            for (const auto& block : fPrepareBlocks) {
+                *out << "prepare_block" << std::endl;
+                block->write(out, small);
+            }
         }
     }
 
@@ -568,6 +584,7 @@ class interpreter_dsp_aux : public interpreter_dsp_base {
         // Done before createFBCExecutor that may compile blocks...
         fFactory->optimize();
         fFBCExecutor = factory->createFBCExecutor();
+        fFBCExecutor->addConvolves(fFactory->fUserInterfaceBlock);
     }
 
     virtual ~interpreter_dsp_aux() { delete fFBCExecutor; }
@@ -724,6 +741,21 @@ class interpreter_dsp_aux : public interpreter_dsp_base {
         }
     }
 
+    virtual bool prepare(Convolve* zone, const double* coefficients, void* data)
+    {
+        const int k = fFBCExecutor->findConvolve(zone);
+        if (k < 0 || size_t(k) >= fFactory->fPrepareBlocks.size() || fFailed) {
+            return false;
+        }
+        try {
+            fFBCExecutor->prepareConvolve(k, fFactory->fPrepareBlocks[k], coefficients, data);
+            return true;
+        } catch (faustexception& e) {
+            handleError(e);
+            return false;
+        }
+    }
+
     // The buffers have the REAL type of the interpreter (see compute)
     void clearOutputs(int count, FAUSTFLOAT** outputs_aux)
     {
@@ -793,6 +825,9 @@ class interpreter_dsp_aux : public interpreter_dsp_base {
             for (int i = 0; i < fFactory->fNumOutputs; i++) {
                 fFBCExecutor->setOutput(i, outputs[i]);
             }
+
+            // The responses of the convolutions
+            fFBCExecutor->updateConvolves();
 
             // Set count in 'count' variable at the correct offset in fIntHeap
             fFBCExecutor->setIntValue(fFactory->fCountOffset, count);
@@ -961,6 +996,8 @@ class LIBFAUST_API interpreter_dsp : public dsp {
     void metadata(MetaGlue* meta);
 
     void compute(int count, FAUSTFLOAT** inputs, FAUSTFLOAT** outputs);
+
+    virtual bool prepare(Convolve* zone, const double* coefficients, void* data);
 };
 
 class LIBFAUST_API interpreter_dsp_factory : public dsp_factory, public faust_smartable {

@@ -586,6 +586,30 @@ void CCodeContainer::produceClass()
     back(1, *fOut);
     *fOut << "}";
 
+    // The preparation of the responses of the convolutions
+    if (!fConvolvePreparations.empty()) {
+        tab(n, *fOut);
+        tab(n, *fOut);
+        *fOut << "int prepare" << fKlassName << "(" << fKlassName
+              << "* dsp, struct Convolve* zone, const double* coefficients, void* block) {";
+        tab(n + 1, *fOut);
+        *fOut << ifloat() << "* data = (" << ifloat() << "*)block;";
+        for (const auto& element : fConvolvePreparations) {
+            tab(n + 1, *fOut);
+            *fOut << "if (zone == &dsp->" << element.first << ") {";
+            tab(n + 2, *fOut);
+            fCodeProducer->Tab(n + 2);
+            element.second->accept(fCodeProducer);
+            *fOut << "return 1;";
+            tab(n + 1, *fOut);
+            *fOut << "}";
+        }
+        tab(n + 1, *fOut);
+        *fOut << "return 0;";
+        tab(n, *fOut);
+        *fOut << "}";
+    }
+
     // Control
     if (gGlobal->gExtControl) {
         tab(n, *fOut);

@@ -1371,11 +1371,16 @@ static void generateCode(Tree signals, int numInputs, int numOutputs, bool gener
 {
     startTiming("generateCode");
 
-    // A partitioned convolution is compiled by the scalar code of -lang ocpp only
-    if (hasConvolve(signals) &&
-        (gGlobal->gOutputLang != "ocpp" || gGlobal->gVectorSwitch || gGlobal->gSchedulerSwitch)) {
-        throw faustexception("ERROR : convolve(label, N, M) is not compiled yet by this backend : only the "
-                             "scalar code of -lang ocpp knows it (without -vec and -sch)\n");
+    // A partitioned convolution is compiled by the scalar code of some of the backends
+    if (hasConvolve(signals)) {
+        if (gGlobal->gOutputLang == "ocpp") {
+            if (gGlobal->gVectorSwitch || gGlobal->gSchedulerSwitch) {
+                throw faustexception("ERROR : convolve(label, N, M) is not compiled yet by this mode of -lang ocpp : "
+                                     "only its scalar code knows it (without -vec and -sch)\n");
+            }
+        } else if (!compilesRegions(gGlobal->gOutputLang)) {
+            throw faustexception("ERROR : convolve(label, N, M) is not compiled yet by this backend\n");
+        }
     }
 
     // The signals of a clock region have their clocks, their normal form and their types ;
@@ -1399,17 +1404,17 @@ static void generateCode(Tree signals, int numInputs, int numOutputs, bool gener
             throw faustexception("ERROR : spectral(N, R, d, P) is not compiled yet by this backend : only the scalar "
                                  "code of -lang ocpp knows it\n");
         }
-        if (gGlobal->gOutputLang != "ocpp") {
-            // the scalar code : the other modes split the loop, and the regions are not split
-            if (gGlobal->gVectorSwitch || gGlobal->gSchedulerSwitch || gGlobal->gOpenMPSwitch) {
-                cerr << "NOTE : a program with clock regions is compiled by the scalar code (-vec, -sch and -omp "
-                        "have no effect on it)"
-                     << endl;
-            }
-            gGlobal->gVectorSwitch    = false;
-            gGlobal->gSchedulerSwitch = false;
-            gGlobal->gOpenMPSwitch    = false;
+    }
+    if (gGlobal->gOutputLang != "ocpp" && (hasClockRegion(signals) || hasConvolve(signals))) {
+        // the scalar code : the other modes split the loop, and the regions are not split
+        if (gGlobal->gVectorSwitch || gGlobal->gSchedulerSwitch || gGlobal->gOpenMPSwitch) {
+            cerr << "NOTE : a program with clock regions or convolutions is compiled by the scalar code (-vec, -sch "
+                    "and -omp have no effect on it)"
+                 << endl;
         }
+        gGlobal->gVectorSwitch    = false;
+        gGlobal->gSchedulerSwitch = false;
+        gGlobal->gOpenMPSwitch    = false;
     }
 
     /****************************************************************

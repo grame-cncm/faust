@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-The checks of convolve("label", N, M) in -lang ocpp (LA-CONVOLUTION-PARTITIONNEE).
+The checks of convolve("label", N, M) in -lang ocpp, or in -lang cpp, by the FIR (LA-CONVOLUTION-PARTITIONNEE).
 
 For each length M and number of channels N, the program process = convolve("e0", N, M) is compiled
 and run on integer inputs of 24 bits over 2^23, with K responses of integer coefficients of 11 bits
@@ -37,7 +37,7 @@ judges can fail is checked before they are trusted.
 Planted faults of the architecture (--plant-architecture), on a copy of it, must make one of the
 compositions judges fail.
 
-  python3 convolve-check.py [--faust build/bin/faust] [--cxx c++] [--options -double] [--plant]
+  python3 convolve-check.py [--faust build/bin/faust] [--lang ocpp] [--cxx c++] [--options -double] [--plant]
                             [--plant-architecture] [--architecture <dir>]
 """
 
@@ -264,7 +264,7 @@ int main(int argc, char** argv) {
 """
 
 # The planted faults : (name, the text of the generated code, its mutation, needs switching)
-PLANTS = [
+PLANTS = {"ocpp": [
     ("drop a part", "hr[p] = p <= M ? R[p] / T(2 * L) : T(0);", "hr[p] = (p <= M && m != P - 1) ? R[p] / T(2 * L) : T(0);", False),
     ("number of the frame before", "const int rn = nums[(g * L / LMAX) % NR];",
      "const int rn = nums[((g > 0 ? g - 1 : 0) * L / LMAX) % NR];", True),
@@ -275,7 +275,17 @@ PLANTS = [
     ("number bounded one below", "Count - 1 : ", "Count - 2 : ", False),
     ("clock not cleared", "\t\tnow = 0;", "\t\t(void)0;", False),
     ("foreign zone accepted", "\treturn false;\n", "\treturn true;\n", False),
-]
+], "cpp": [  # (regular expressions : the code of the FIR has numbered names)
+    ("drop a part", r"int iSize0 = \(\(\(iFirst0 \+ 64\) < \d+\) \? 64 :", "int iSize0 = ((n13 == 3) ? 0 : (((iFirst0 + 64) < 1000) ? 64 :"
+     " 0)) + (((iFirst0 + 64) < 1000) ? 0 :", False),
+    ("number of the period of the present", r"\(iAgo0 > 0\) \? \(iAgo0 \+ 63\) / 64 : 0", "0", True),
+    ("head with the number of the present", r"iConvPeriod0 - n\d+ \+ 5", "iConvPeriod0 + 5", True),
+    ("head of the past grains dropped", r"\+ iConvHead0 \+ 128 \+ 1;", "+ iConvHead0 + 127;", False),
+    ("last slot of a frame skipped", r"int iOldest0 = \((\d+) - iConvAt1\) / 64", r"int iOldest0 = (\1 - 16 - iConvAt1) / 64", False),
+    ("number bounded one below", r"iConvCount0 - 1 : iConvCur0", "iConvCount0 - 2 : iConvCur0", False),
+    ("clock not cleared", r"\t\tiNowConv0 = 0;\n\t\t", "\n\t\t", False),
+    ("foreign zone accepted", r"\treturn false;\n", "\treturn true;\n", False),
+]}
 
 
 # The planted faults of the architecture : (name, file, text, mutation) ; $T is the FAUSTFLOAT of the leg
@@ -375,18 +385,20 @@ class Program:
         (self.dir / "main.cpp").write_text(HARNESS)
         (self.dir / "compose.cpp").write_text(COMPOSE)
         self.code = {}
-        variants = [("sched", "", args.faust), ("one", "FAUST_CONV_ONE_BLOCK", args.faust)]
+        variants = [("sched", "", args.faust, args.lang), ("one", "FAUST_CONV_ONE_BLOCK", args.faust, args.lang)]
         if args.reference_faust:
-            variants.append(("ref", "", args.reference_faust))
-        for variant, opt, compiler in variants:
-            r = subprocess.run([str(compiler), "-lang", "ocpp", *args.options.split(), "t.dsp", "-o", f"{variant}.cpp"],
+            variants.append(("ref", "", args.reference_faust, args.lang))
+        # the partition, the same for every backend, is read in the code of -lang ocpp
+        variants.append(("ocpp", "", args.faust, "ocpp"))
+        for variant, opt, compiler, lang in variants:
+            r = subprocess.run([str(compiler), "-lang", lang, *args.options.split(), "t.dsp", "-o", f"{variant}.cpp"],
                                cwd=self.dir, capture_output=True, text=True, timeout=300,
                                env=dict(os.environ, FAUST_OPT=opt))
             if r.returncode != 0:
                 raise RuntimeError(f"faust fails : {r.stderr.strip()[:400]}")
             self.code[variant] = (self.dir / f"{variant}.cpp").read_text()
         self.lmax = {int(m): int(l) for m, l in
-                     re.findall(r"struct FaustConvolveM(\d+) \{.*?LMAX = (\d+)", self.code["sched"], re.S)}
+                     re.findall(r"struct FaustConvolveM(\d+) \{.*?LMAX = (\d+)", self.code["ocpp"], re.S)}
         if sorted(self.lmax) != sorted(set(m for n, m in elements)):
             raise RuntimeError(f"the structs of the lengths are not found : {self.lmax}")
 
@@ -479,6 +491,7 @@ def main():
     repo = Path(__file__).resolve().parents[2]
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--faust", type=Path, default=repo / "build/bin/faust")
+    parser.add_argument("--lang", default="ocpp", choices=("ocpp", "cpp"))
     parser.add_argument("--cxx", default="c++")
     parser.add_argument("--cxxflags", default="-O2 -ffp-contract=off")
     parser.add_argument("--options", default="-double", help="options of faust for this leg, '-double' or '' (float)")
@@ -504,7 +517,7 @@ def main():
     if args.reference_faust:
         rv = subprocess.run([str(args.reference_faust), "--version"], capture_output=True, text=True).stdout.splitlines()
         print(f"# reference {args.reference_faust}\n# {rv[1] if len(rv) > 1 else rv}")
-    print(f"# options : {args.options or '(float)'} ; K = {args.responses}, switch every {args.switch} instants ; architecture {args.architecture}")
+    print(f"# -lang {args.lang} ; options : {args.options or '(float)'} ; K = {args.responses}, switch every {args.switch} instants ; architecture {args.architecture}")
     threshold = -280.0 if "-double" in args.options else -120.0
     work = Path(tempfile.mkdtemp(prefix="convolve-check-"))
     K, sw = args.responses, args.switch
@@ -543,12 +556,16 @@ def main():
             print(f"{name:24s} L_max {lm:10s} {'PASS' if ok else 'FAIL'}  " +
                   " ; ".join(f"{j} {'ok' if g else 'FAILS'} ({d})" for j, g, d in verdicts), flush=True)
             if args.plant and ok and len(elements) == 1 and Mx >= 1000:
-                for pname, old, new, needs_sw in PLANTS:
+                for pname, old, new, needs_sw in PLANTS[args.lang]:
                     plants_total += 1
-                    if p.code["sched"].count(old) != 1:
-                        print(f"    plant '{pname}' : its text is {p.code['sched'].count(old)} times in the code, NOT PLANTED")
+                    if args.lang == "ocpp":
+                        found, planted = p.code["sched"].count(old), p.code["sched"].replace(old, new)
+                    else:
+                        planted, found = re.subn(old, new, p.code["sched"])
+                    if found != 1:
+                        print(f"    plant '{pname}' : its text is {found} times in the code, NOT PLANTED")
                         continue
-                    exe = p.build("plant", p.code["sched"].replace(old, new))
+                    exe = p.build("plant", planted)
                     try:
                         pv = judge(p, exe, total, K, sw, threshold, ref_sw, ref_fixed, sched_ref)
                     except RuntimeError as err:

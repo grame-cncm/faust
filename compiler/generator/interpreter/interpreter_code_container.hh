@@ -165,6 +165,46 @@ class InterpreterInstructionsCompiler : public virtual InstructionsCompiler {
                                             IB::genInt32NumInst(Soundfile::kBuffers)};
         return IB::genLoadArrayStructVar(name, indices3);
     }
+
+    /*
+     The responses of a convolution are read by the instructions of the soundfiles : the executor keeps
+     a Soundfile of the name of the zone, whose length is the number of responses, whose sample rate is
+     the number of the current one, and whose only channel is the data (FBCExecutor::updateConvolves).
+     'prepare' works on an array of the heap : the instance copies the coefficients at its start, and the
+     prepared block from the place that follows them.
+    */
+    static constexpr const char* gPrepareArray = "fConvolvePrepare";
+    int                          fPrepareSize  = 0;  // the numbers of this array
+
+    ValueInst* convolveField(const std::string& zone, int field)
+    {
+        std::vector<ValueInst*> indices = {IB::genInt32NumInst(0), IB::genInt32NumInst(field)};
+        return IB::genLoadArrayStructVar(zone, indices);
+    }
+    ValueInst* convolveCount(const std::string& zone) override { return convolveField(zone, Soundfile::kLength); }
+    ValueInst* convolveCurrent(const std::string& zone) override { return convolveField(zone, Soundfile::kSR); }
+
+    FirArray convolveData(FirBlock& c, const std::string& zone) override
+    {
+        FirArray data(zone, Address::kStruct);
+        data.fMore = {IB::genInt32NumInst(0), IB::genInt32NumInst(Soundfile::kBuffers)};
+        return data;
+    }
+    ValueInst* convolveCoefficient(ValueInst* i) override { return IB::genLoadArrayStructVar(gPrepareArray, i); }
+
+    FirArray convolveBlock(int n, int m) override
+    {
+        fPrepareSize = std::max(fPrepareSize, n * m + int(convolveDataBytes(n, m) / ifloatsize()));
+        return FirArray(gPrepareArray, Address::kStruct, n * m);
+    }
+
+    void finishConvolves() override
+    {
+        InstructionsCompiler::finishConvolves();
+        if (fPrepareSize > 0) {
+            pushDeclare(IB::genDecStructVar(gPrepareArray, IB::genArrayTyped(itfloat(), fPrepareSize)));
+        }
+    }
 };
 
 #endif

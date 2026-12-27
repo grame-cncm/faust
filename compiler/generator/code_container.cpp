@@ -1072,6 +1072,50 @@ DeclareFunInst* CodeContainer::generateInstanceConstants(const string& name, con
     return IB::genVoidFunction(name, args, block, isvirtual);
 }
 
+void CodeContainer::clearConvolveZones()
+{
+    for (const auto& element : fConvolvePreparations) {
+        for (int field : {Typed::kConvolveCurrent, Typed::kConvolveCount, Typed::kConvolveData}) {
+            pushStaticInitMethod(
+                IB::genStoreArrayStructVar(element.first, IB::genInt32NumInst(field), IB::genInt32NumInst(0)));
+        }
+    }
+}
+
+int CodeContainer::convolvePages()
+{
+    struct ConvolveBytes : public DispatchVisitor {
+        int64_t fBytes = 0;
+        using DispatchVisitor::visit;
+        void visit(AddConvolveInst* inst) { fBytes += inst->fBytes; }
+    } bytes;
+    generateUserInterface(&bytes);
+    return int(min<int64_t>(32 * bytes.fBytes / 65536, 32768));
+}
+
+DeclareFunInst* CodeContainer::generatePrepare(const string& name, const string& obj,
+                                               const function<int(const string&)>& place)
+{
+    Names args;
+    args.push_back(IB::genNamedTyped(obj, Typed::kObj_ptr));
+    args.push_back(IB::genNamedTyped("zone", Typed::kInt32));
+    args.push_back(IB::genNamedTyped("coefficients", Typed::kDouble_ptr));
+    args.push_back(IB::genNamedTyped("data", Typed::getPtrFromType(itfloat())));
+
+    BlockInst*   block = IB::genBlockInst();
+    const string found = gGlobal->getFreshID("iFound");
+    block->pushBackInst(IB::genDecStackVar(found, Typed::kInt32, IB::genInt32NumInst(0)));
+    for (const auto& element : fConvolvePreparations) {
+        BlockInst* code = IB::genBlockInst();
+        code->pushBackInst(element.second);
+        code->pushBackInst(IB::genStoreStackVar(found, IB::genInt32NumInst(1)));
+        block->pushBackInst(IB::genIfInst(
+            IB::genEqual(IB::genLoadFunArgsVar("zone"), IB::genInt32NumInst(place(element.first))), code));
+    }
+    block->pushBackInst(IB::genRetInst(IB::genLoadStackVar(found)));
+    return IB::genDeclareFunInst(name, IB::genFunTyped(args, IB::genInt32Typed(), FunTyped::kDefault), block);
+}
+
 DeclareFunInst* CodeContainer::generateStaticInitFun(const string& name, bool isstatic)
 {
     Names args;

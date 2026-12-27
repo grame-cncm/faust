@@ -2,7 +2,7 @@
 """The examples of the clock regions, spectral and convolve are compiled and run.
 
 The programs are those of examples/ whose header says "Needs '-lang ocpp'" ; -lang cpp compiles those
-of the clock regions too, and c and cpp refuse the others, of the folders ONLY_OCPP. Each one is run three
+of the clock regions and of convolve too, and c and cpp refuse the others, of the folders ONLY_OCPP. Each one is run three
 seconds on a noise, in float and in double, its buttons and boxes pressed after one second: the
 samples must be finite, not all zero, and below 10. The code is compiled in C++14, as by the
 faust2 scripts, and the DSP must not need more than the usual alignment. A convolve receives a response of one impulse
@@ -20,7 +20,7 @@ import tempfile
 MARK = "Needs '-lang ocpp'"
 PROGRAMS = 15  # at least : an empty corpus must not pass
 REFUSED_BY = ("cpp", "c")
-ONLY_OCPP = ("spectral", "convolve")
+ONLY_OCPP = ("spectral",)
 
 MAIN = r"""
 #include <cmath>

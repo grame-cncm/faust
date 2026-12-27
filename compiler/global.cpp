@@ -840,6 +840,14 @@ void global::init()
     gExternalStructTypes[Typed::kSound] =
         IB::genDeclareStructTypeInst(IB::genStructTyped("Soundfile", sf_type_fields));
 
+    // The structure of the responses of a convolve element (fields order as in Typed::ConvolveField)
+    vector<NamedTyped*> conv_type_fields;
+    conv_type_fields.push_back(IB::genNamedTyped("fCurrent", IB::genInt32Typed()));
+    conv_type_fields.push_back(IB::genNamedTyped("fCount", IB::genInt32Typed()));
+    conv_type_fields.push_back(IB::genNamedTyped("fData", IB::genBasicTyped(Typed::kVoid_ptr)));
+    gExternalStructTypes[Typed::kConvolve] =
+        IB::genDeclareStructTypeInst(IB::genStructTyped("Convolve", conv_type_fields));
+
     // Foreign math functions supported by the Interp, Cmajor, codebox, wasm/wast backends
     gMathForeignFunctions["acoshf"] = true;
     gMathForeignFunctions["acosh"]  = true;
@@ -1451,6 +1459,11 @@ void global::initTypeSizeMap()
 
     gTypeSizeMap[Typed::kObj_ptr]   = gMachinePtrSize;
     gTypeSizeMap[Typed::kSound_ptr] = gMachinePtrSize;
+
+    // two integers and a pointer
+    gTypeSizeMap[Typed::kConvolve]     = 2 * gMachineInt32Size + gMachinePtrSize;
+    gTypeSizeMap[Typed::kConvolve_ptr] = gMachinePtrSize;
+
     gTypeSizeMap[Typed::kUint_ptr]  = gMachinePtrSize;
 }
 

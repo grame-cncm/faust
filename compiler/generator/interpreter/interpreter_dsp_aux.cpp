@@ -244,6 +244,11 @@ LIBFAUST_API void interpreter_dsp::metadata(MetaGlue* meta)
     fDSP->metadata(meta);
 }
 
+LIBFAUST_API bool interpreter_dsp::prepare(Convolve* zone, const double* coefficients, void* data)
+{
+    return fDSP->prepare(zone, coefficients, data);
+}
+
 LIBFAUST_API interpreter_dsp* interpreter_dsp::clone()
 {
     return fFactory->createDSPInstance();

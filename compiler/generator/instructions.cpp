@@ -63,7 +63,14 @@ bool Typed::isVectorTyped()
 DeclareStructTypeInst* isStructType(const string& name)
 {
     if (Typed* type = gGlobal->findVarType(name)) {
-        Typed::VarType ext_type = Typed::getTypeFromPtr(type->getType());
+        // the structure itself, or a pointer on it
+        Typed::VarType ext_type = type->getType();
+        if (ext_type != Typed::kConvolve) {
+            if (!isPtrType(ext_type)) {
+                return nullptr;
+            }
+            ext_type = Typed::getTypeFromPtr(ext_type);
+        }
         // If type is an external Structured type
         if (gGlobal->gExternalStructTypes.find(ext_type) != gGlobal->gExternalStructTypes.end()) {
             return gGlobal->gExternalStructTypes[ext_type];
@@ -170,6 +177,8 @@ string Typed::gTypeString[] = {"kInt32",
                                "kObj_ptr",
                                "kSound",
                                "kSound_ptr",
+                               "kConvolve",
+                               "kConvolve_ptr",
                                "kUint_ptr",
                                "kNoType"};
 

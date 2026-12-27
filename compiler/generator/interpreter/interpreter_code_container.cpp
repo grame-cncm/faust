@@ -157,6 +157,13 @@ InterpreterScalarCodeContainer<REAL>::~InterpreterScalarCodeContainer()
 {
 }
 
+template <class FACTORY, class BLOCK>
+static dsp_factory_base* withPrepareBlocks(FACTORY* factory, const vector<BLOCK*>& blocks)
+{
+    factory->fPrepareBlocks = blocks;
+    return factory;
+}
+
 template <class REAL>
 dsp_factory_base* InterpreterCodeContainer<REAL>::produceFactory()
 {
@@ -212,6 +219,14 @@ dsp_factory_base* InterpreterCodeContainer<REAL>::produceFactory()
     string                   name;
     FIRMetaBlockInstruction* metadata_block = produceMetadata(name);
 
+    // Keep the "prepare" blocks of the convolutions
+    vector<FBCBlockInstruction<REAL>*> prepare_blocks;
+    for (const auto& element : fConvolvePreparations) {
+        setCurrentBlock<REAL>(new FBCBlockInstruction<REAL>);
+        element.second->accept(gGlobal->gInterpreterVisitor);
+        prepare_blocks.push_back(getCurrentBlock<REAL>());
+    }
+
     // Then create factory depending of the trace mode
     const char* trace = getenv("FAUST_INTERP_TRACE");
     int         mode  = (trace) ? std::atoi(trace) : 0;
@@ -223,7 +238,7 @@ dsp_factory_base* InterpreterCodeContainer<REAL>::produceFactory()
     switch (mode) {
 #if defined(INTERP_BUILD)
         case 1:
-            return new interpreter_dsp_factory_aux<REAL, 1>(
+            return withPrepareBlocks(new interpreter_dsp_factory_aux<REAL, 1>(
                 name, compile_options.str(), "", INTERP_FILE_VERSION, fNumInputs, fNumOutputs,
                 getInterpreterVisitor<REAL>()->fIntHeapOffset,
                 getInterpreterVisitor<REAL>()->fRealHeapOffset,
@@ -232,10 +247,10 @@ dsp_factory_base* InterpreterCodeContainer<REAL>::produceFactory()
                 getInterpreterVisitor<REAL>()->getFieldOffset("IOTA"), INTER_MAX_OPT_LEVEL,
                 metadata_block, getInterpreterVisitor<REAL>()->fUserInterfaceBlock,
                 init_static_block, init_block, resetui_block, clear_block, compute_control_block,
-                compute_dsp_block);
+                compute_dsp_block), prepare_blocks);
 
         case 2:
-            return new interpreter_dsp_factory_aux<REAL, 2>(
+            return withPrepareBlocks(new interpreter_dsp_factory_aux<REAL, 2>(
                 name, compile_options.str(), "", INTERP_FILE_VERSION, fNumInputs, fNumOutputs,
                 getInterpreterVisitor<REAL>()->fIntHeapOffset,
                 getInterpreterVisitor<REAL>()->fRealHeapOffset,
@@ -244,10 +259,10 @@ dsp_factory_base* InterpreterCodeContainer<REAL>::produceFactory()
                 getInterpreterVisitor<REAL>()->getFieldOffset("IOTA"), INTER_MAX_OPT_LEVEL,
                 metadata_block, getInterpreterVisitor<REAL>()->fUserInterfaceBlock,
                 init_static_block, init_block, resetui_block, clear_block, compute_control_block,
-                compute_dsp_block);
+                compute_dsp_block), prepare_blocks);
 
         case 3:
-            return new interpreter_dsp_factory_aux<REAL, 3>(
+            return withPrepareBlocks(new interpreter_dsp_factory_aux<REAL, 3>(
                 name, compile_options.str(), "", INTERP_FILE_VERSION, fNumInputs, fNumOutputs,
                 getInterpreterVisitor<REAL>()->fIntHeapOffset,
                 getInterpreterVisitor<REAL>()->fRealHeapOffset,
@@ -256,10 +271,10 @@ dsp_factory_base* InterpreterCodeContainer<REAL>::produceFactory()
                 getInterpreterVisitor<REAL>()->getFieldOffset("IOTA"), INTER_MAX_OPT_LEVEL,
                 metadata_block, getInterpreterVisitor<REAL>()->fUserInterfaceBlock,
                 init_static_block, init_block, resetui_block, clear_block, compute_control_block,
-                compute_dsp_block);
+                compute_dsp_block), prepare_blocks);
 
         case 4:
-            return new interpreter_dsp_factory_aux<REAL, 4>(
+            return withPrepareBlocks(new interpreter_dsp_factory_aux<REAL, 4>(
                 name, compile_options.str(), "", INTERP_FILE_VERSION, fNumInputs, fNumOutputs,
                 getInterpreterVisitor<REAL>()->fIntHeapOffset,
                 getInterpreterVisitor<REAL>()->fRealHeapOffset,
@@ -268,10 +283,10 @@ dsp_factory_base* InterpreterCodeContainer<REAL>::produceFactory()
                 getInterpreterVisitor<REAL>()->getFieldOffset("IOTA"), INTER_MAX_OPT_LEVEL,
                 metadata_block, getInterpreterVisitor<REAL>()->fUserInterfaceBlock,
                 init_static_block, init_block, resetui_block, clear_block, compute_control_block,
-                compute_dsp_block);
+                compute_dsp_block), prepare_blocks);
 
         case 5:
-            return new interpreter_dsp_factory_aux<REAL, 5>(
+            return withPrepareBlocks(new interpreter_dsp_factory_aux<REAL, 5>(
                 name, compile_options.str(), "", INTERP_FILE_VERSION, fNumInputs, fNumOutputs,
                 getInterpreterVisitor<REAL>()->fIntHeapOffset,
                 getInterpreterVisitor<REAL>()->fRealHeapOffset,
@@ -280,10 +295,10 @@ dsp_factory_base* InterpreterCodeContainer<REAL>::produceFactory()
                 getInterpreterVisitor<REAL>()->getFieldOffset("IOTA"), INTER_MAX_OPT_LEVEL,
                 metadata_block, getInterpreterVisitor<REAL>()->fUserInterfaceBlock,
                 init_static_block, init_block, resetui_block, clear_block, compute_control_block,
-                compute_dsp_block);
+                compute_dsp_block), prepare_blocks);
 
         case 6:
-            return new interpreter_dsp_factory_aux<REAL, 6>(
+            return withPrepareBlocks(new interpreter_dsp_factory_aux<REAL, 6>(
                 name, compile_options.str(), "", INTERP_FILE_VERSION, fNumInputs, fNumOutputs,
                 getInterpreterVisitor<REAL>()->fIntHeapOffset,
                 getInterpreterVisitor<REAL>()->fRealHeapOffset,
@@ -292,11 +307,11 @@ dsp_factory_base* InterpreterCodeContainer<REAL>::produceFactory()
                 getInterpreterVisitor<REAL>()->getFieldOffset("IOTA"), INTER_MAX_OPT_LEVEL,
                 metadata_block, getInterpreterVisitor<REAL>()->fUserInterfaceBlock,
                 init_static_block, init_block, resetui_block, clear_block, compute_control_block,
-                compute_dsp_block);
+                compute_dsp_block), prepare_blocks);
 
         default:
             // Default case, no trace...
-            return new interpreter_dsp_factory_aux<REAL, 0>(
+            return withPrepareBlocks(new interpreter_dsp_factory_aux<REAL, 0>(
                 name, compile_options.str(), "", INTERP_FILE_VERSION, fNumInputs, fNumOutputs,
                 getInterpreterVisitor<REAL>()->fIntHeapOffset,
                 getInterpreterVisitor<REAL>()->fRealHeapOffset,
@@ -305,11 +320,11 @@ dsp_factory_base* InterpreterCodeContainer<REAL>::produceFactory()
                 getInterpreterVisitor<REAL>()->getFieldOffset("IOTA"), INTER_MAX_OPT_LEVEL,
                 metadata_block, getInterpreterVisitor<REAL>()->fUserInterfaceBlock,
                 init_static_block, init_block, resetui_block, clear_block, compute_control_block,
-                compute_dsp_block);
+                compute_dsp_block), prepare_blocks);
 #elif defined(INTERP_COMP_BUILD)
         default:
             // Default case, no trace...
-            return new interpreter_comp_dsp_factory_aux<REAL, 0>(
+            return withPrepareBlocks(new interpreter_comp_dsp_factory_aux<REAL, 0>(
                 name, compile_options.str(), "", INTERP_FILE_VERSION, fNumInputs, fNumOutputs,
                 getInterpreterVisitor<REAL>()->fIntHeapOffset,
                 getInterpreterVisitor<REAL>()->fRealHeapOffset,
@@ -318,7 +333,7 @@ dsp_factory_base* InterpreterCodeContainer<REAL>::produceFactory()
                 getInterpreterVisitor<REAL>()->getFieldOffset("IOTA"), INTER_MAX_OPT_LEVEL,
                 metadata_block, getInterpreterVisitor<REAL>()->fUserInterfaceBlock,
                 init_static_block, init_block, resetui_block, clear_block, compute_control_block,
-                compute_dsp_block);
+                compute_dsp_block), prepare_blocks);
 #endif
     }
 }

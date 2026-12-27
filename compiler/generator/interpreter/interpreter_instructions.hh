@@ -41,6 +41,7 @@ struct InterpreterInstVisitor : public DispatchVisitor {
     static std::map<std::string, FBCInstruction::Opcode> gMathLibTable;
 
     int fRealHeapOffset;  // Offset in Real HEAP
+    int fConvolveCount = 0;  // Elements of convolve, kept by the executor
     int fIntHeapOffset;   // Offset in Integer HEAP
 
     bool fCommute;  // Whether to try commutative operation reverse order generation
@@ -153,6 +154,10 @@ struct InterpreterInstVisitor : public DispatchVisitor {
         if (inst->fZone == "0") {
             fUserInterfaceBlock->push(new FIRUserInterfaceInstruction<REAL>(
                 FBCInstruction::kDeclare, -1, inst->fKey, inst->fValue));
+        } else if (tmp.fType == Typed::kConvolve) {
+            // the element number k of convolve : the offset -2 - k
+            fUserInterfaceBlock->push(new FIRUserInterfaceInstruction<REAL>(
+                FBCInstruction::kDeclare, -2 - tmp.fOffset, inst->fKey, inst->fValue));
         } else {
             fUserInterfaceBlock->push(new FIRUserInterfaceInstruction<REAL>(
                 FBCInstruction::kDeclare, tmp.fOffset, inst->fKey, inst->fValue));
@@ -245,6 +250,18 @@ struct InterpreterInstVisitor : public DispatchVisitor {
             FBCInstruction::kAddSoundfile, inst->fSFZone, inst->fLabel, inst->fURL));
     }
 
+    // offset : the number of the element ; label, key, value : its label, its zone, its url ; init, min,
+    // max, step : N, M, the bytes of a block (a multiple of 64) divided by 64, the place in the heap of the
+    // array where 'prepare' works
+    virtual void visit(AddConvolveInst* inst)
+    {
+        const std::string array = "fConvolvePrepare";
+        faustassert(fFieldTable.find(array) != fFieldTable.end());
+        fUserInterfaceBlock->push(new FIRUserInterfaceInstruction<REAL>(
+            FBCInstruction::kAddConvolve, fFieldTable[inst->fZone].fOffset, inst->fLabel, inst->fZone, inst->fURL,
+            REAL(inst->fChannels), REAL(inst->fLength), REAL(inst->fBytes / 64), REAL(fFieldTable[array].fOffset)));
+    }
+
     virtual void visit(LabelInst* inst) {}
 
     // Declarations
@@ -255,6 +272,12 @@ struct InterpreterInstVisitor : public DispatchVisitor {
         // HACK : completely adhoc code for input/output using kLoadInput and kStoreOutput
         // instructions
         if ((startWith(name, "input") || startWith(name, "output"))) {
+            return;
+        }
+
+        // An element of convolve is kept by the executor : its number
+        if (inst->fType->getType() == Typed::kConvolve) {
+            fFieldTable[name] = MemoryDesc(-1, fConvolveCount++, 1, inst->fType->getSizeBytes(), Typed::kConvolve);
             return;
         }
 

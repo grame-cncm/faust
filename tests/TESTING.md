@@ -141,9 +141,11 @@ everywhere, so running a subset is normal — but choose it knowingly:
   that is, by the FIR (`Make.od`). `backend-regions.py` (`check-scripts`)
   compares the random regions of `cpp`, `c` and `wasm` with those of `ocpp` ;
   `interp` and `llvm` need `--libfaust`. All are required for a change to
-  `zones.cpp` or `instructions_zones.cpp`. With `-dlt 0`, `wasm` fails on
-  some programs whose table generator holds a delay, with or without a
-  region : it reads the delay's index before setting it.
+  `zones.cpp` or `instructions_zones.cpp`.
+- `convolve` in the FIR (`instructions_convolve.cpp`, `fir_fft.cpp`) :
+  `tests/convolve-tests/convolve-check.py --lang cpp`, in double and in float
+  (`--options ""`), with `--plant` in double, `convolve-regions.py --lang cpp`,
+  and `backend-regions.py --convolve` for `c`, `wasm`, `interp` and `llvm`.
 
 **OpenMP (`-omp`) and the scheduler (`-sch`) are optional.** Neither is
 required for routine compiler validation or integration into `master-dev`;

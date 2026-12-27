@@ -116,6 +116,8 @@ class LIBFAUST_API llvm_dsp : public dsp {
     virtual void metadata(MetaGlue* glue);
 
     virtual void compute(int count, FAUSTFLOAT** input, FAUSTFLOAT** output);
+
+    virtual bool prepare(Convolve* zone, const double* coefficients, void* data);
 };
 
 // Used with machine code loaded from a file.
@@ -151,6 +153,7 @@ typedef class faust_smartptr<llvm_dsp_factory> SDsp_factory;
 typedef void (*deleteDspFun)(dsp_imp* dsp);
 typedef void (*allocateDspFun)(dsp_imp* dsp);
 typedef const char* (*getJSONFun)();
+typedef int (*prepareFun)(dsp_imp* dsp, int zone, const double* coefficients, void* data);
 
 /*
     Base class for LLVM DSP:
@@ -187,6 +190,8 @@ class llvm_dsp_factory_aux : public dsp_factory_imp {
     staticInitFun fStaticInit;
     computeFun    fCompute;
     getJSONFun    fGetJSON;
+    // null when the program has no convolution
+    prepareFun fPrepare;
 
     // Returns the function address or 0
     uint64_t loadOptimize(const std::string& function, bool strict = true);

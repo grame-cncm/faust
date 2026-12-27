@@ -22,6 +22,7 @@
 #ifndef _CODE_CONTAINER_H
 #define _CODE_CONTAINER_H
 
+#include <functional>
 #include <map>
 #include <string>
 
@@ -116,6 +117,9 @@ class CodeContainer : public virtual Garbageable {
     // Static init method
     BlockInst* fStaticInitInstructions;
     BlockInst* fPostStaticInitInstructions;
+
+    /// the elements convolve("label", N, M) : the name of the zone, the code of prepare for it
+    std::vector<std::pair<std::string, BlockInst*>> fConvolvePreparations;
 
     // Static destroy method
     BlockInst* fStaticDestroyInstructions;
@@ -731,6 +735,22 @@ class CodeContainer : public virtual Garbageable {
         fStaticDestroyInstructions->pushBackInst(inst);
         return inst;
     }
+    void pushConvolvePreparation(const std::string& zone, BlockInst* code)
+    {
+        fConvolvePreparations.push_back({zone, code});
+    }
+
+    /// In WebAssembly : the memory of the object holds the text of the JSON at the start, and classInit
+    /// writes that the elements have no response ; the host gives them after init
+    void clearConvolveZones();
+    /// In WebAssembly : the pages of memory that 32 responses of each element take
+    int convolvePages();
+
+    /// int name(obj, int zone, const double* coefficients, REAL* data) : the zone is given by the place
+    /// of its field in the object, in bytes ; 0 when it is not one of the class
+    DeclareFunInst* generatePrepare(const std::string& name, const std::string& obj,
+                                    const std::function<int(const std::string&)>& place);
+
     StatementInst* pushPostStaticInitMethod(StatementInst* inst)
     {
         faustassert(inst);

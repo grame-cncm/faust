@@ -170,19 +170,27 @@ interpreter_dsp_factory_aux<REAL, TRACE>* interpreter_dsp_factory_aux<REAL, TRAC
     // Read DSP block
     getline(*in, dummy);  // Read "dsp_block" line
     FBCBlockInstruction<REAL>* compute_dsp_block = readCodeBlock(in);
+
+    // Read the prepare blocks, of a program with convolutions
+    std::vector<FBCBlockInstruction<REAL>*> prepare_blocks;
+    while (getline(*in, dummy) && dummy == "prepare_block") {
+        prepare_blocks.push_back(readCodeBlock(in));
+    }
 #if defined(MACHINE) || defined(INTERP_COMP_BUILD)
-    return new interpreter_comp_dsp_factory_aux<REAL, TRACE>(
+    auto* factory = new interpreter_comp_dsp_factory_aux<REAL, TRACE>(
         factory_name, compile_options, sha_key, file_num, inputs, outputs, int_heap_size,
         real_heap_size, sr_offset, count_offset, iota_offset, opt_level, meta_block, ui_block,
         static_init_block, init_block, resetui_block, clear_block, compute_control_block,
         compute_dsp_block);
 #else
-    return new interpreter_dsp_factory_aux<REAL, TRACE>(
+    auto* factory = new interpreter_dsp_factory_aux<REAL, TRACE>(
         factory_name, compile_options, sha_key, file_num, inputs, outputs, int_heap_size,
         real_heap_size, sr_offset, count_offset, iota_offset, opt_level, meta_block, ui_block,
         static_init_block, init_block, resetui_block, clear_block, compute_control_block,
         compute_dsp_block);
 #endif
+    factory->fPrepareBlocks = prepare_blocks;
+    return factory;
 }
 
 template <class REAL, int TRACE>
@@ -203,6 +211,9 @@ void interpreter_dsp_factory_aux<REAL, TRACE>::optimize()
                 FBCInstructionOptimizer<REAL>::optimizeBlock(fComputeBlock, 1, fOptLevel);
             fComputeDSPBlock =
                 FBCInstructionOptimizer<REAL>::optimizeBlock(fComputeDSPBlock, 1, fOptLevel);
+            for (auto& block : fPrepareBlocks) {
+                block = FBCInstructionOptimizer<REAL>::optimizeBlock(block, 1, fOptLevel);
+            }
 #endif
         }
     }

@@ -103,6 +103,8 @@ class CStringTypeManager : public StringTypeManager {
 
         fTypeDirectTable[Typed::kSound]     = "Soundfile";
         fTypeDirectTable[Typed::kSound_ptr] = "Soundfile" + fPtrRef;
+        fTypeDirectTable[Typed::kConvolve]     = "struct Convolve";
+        fTypeDirectTable[Typed::kConvolve_ptr] = "struct Convolve" + fPtrRef;
 
         fTypeDirectTable[Typed::kUI]     = "UI";
         fTypeDirectTable[Typed::kUI_ptr] = "UI" + fPtrRef;

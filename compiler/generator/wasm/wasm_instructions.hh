@@ -404,6 +404,12 @@ struct FunAndTypeCounter : public DispatchVisitor, public WASInst {
     std::map<std::string, std::pair<std::string, std::string>>
         fFunImports;  // function name, [module, base]
 
+    FunTyped* fPrepareType = nullptr;
+
+    // The function 'prepare' is generated and exported
+    void addPrepare() { fFunTypes["prepare"] = fPrepareType; }
+    bool hasPrepare() const { return fFunTypes.count("prepare") > 0; }
+
     using DispatchVisitor::visit;
 
     FunAndTypeCounter() : DispatchVisitor(), WASInst()
@@ -468,6 +474,16 @@ struct FunAndTypeCounter : public DispatchVisitor, public WASInst {
             fFunTypes["setParamValue"] = fun_type;
         }
 
+        // prepare (declared when the program has convolutions)
+        {
+            Names args;
+            args.push_back(IB::genNamedTyped("dsp", Typed::kObj_ptr));
+            args.push_back(IB::genNamedTyped("zone", Typed::kInt32));
+            args.push_back(IB::genNamedTyped("coefficients", Typed::kDouble_ptr));
+            args.push_back(IB::genNamedTyped("data", Typed::getPtrFromType(itfloat())));
+            fPrepareType = IB::genFunTyped(args, IB::genInt32Typed(), FunTyped::kDefault);
+        }
+
         // getParamValue
         {
             Names args;
@@ -513,7 +529,7 @@ struct FunAndTypeCounter : public DispatchVisitor, public WASInst {
                 fFieldTable[name] = MemoryDesc(-1, fStructOffset, 1, inst->fType->getSizeBytes(),
                                                inst->fType->getType());
                 // Always use biggest size so that int/real access are correctly aligned
-                fStructOffset += gGlobal->audioSampleSize();
+                fStructOffset += wasFieldSize(inst->fType);
             } else {
                 // Local variables declared by [var_num, type] pairs, separated as (local, set_local
                 // instruction)
@@ -736,7 +752,7 @@ class WASMInstVisitor : public DispatchVisitor, public WASInst {
     void generateExports(bool internal_memory)
     {
         int32_t start = startSection(BinaryConsts::Section::Export);
-        *fOut << U32LEB(EXPORTED_FUNCTION_NUM +
+        *fOut << U32LEB(EXPORTED_FUNCTION_NUM + (fFunAndTypeCounter.hasPrepare() ? 1 : 0) +
                         ((internal_memory)
                              ? 1
                              : 0));  // num export = EXPORTED_FUNCTION_NUM functions (+ memory)
@@ -752,6 +768,9 @@ class WASMInstVisitor : public DispatchVisitor, public WASInst {
         fFunAndTypeCounter.generateExport(fOut, "instanceInit");
         fFunAndTypeCounter.generateExport(fOut, "instanceResetUserInterface");
         fFunAndTypeCounter.generateExport(fOut, "setParamValue");
+        if (fFunAndTypeCounter.hasPrepare()) {
+            fFunAndTypeCounter.generateExport(fOut, "prepare");
+        }
 
         if (internal_memory) {
             // Memory
@@ -895,7 +914,7 @@ class WASMInstVisitor : public DispatchVisitor, public WASInst {
                 fFieldTable[name] = MemoryDesc(-1, fStructOffset, 1, inst->fType->getSizeBytes(),
                                                inst->fType->getType());
                 // Always use biggest size so that int/real access are correctly aligned
-                fStructOffset += gGlobal->audioSampleSize();
+                fStructOffset += wasFieldSize(inst->fType);
             } else {
                 // Local variables declared by [var_num, type] pairs, separated as (local, set_local
                 // instruction)
@@ -958,8 +977,7 @@ class WASMInstVisitor : public DispatchVisitor, public WASInst {
                 inst->fAddress->accept(this);
             }
             if (isRealType(type)) {
-                *fOut << ((gGlobal->gFloatSize == 1) ? int8_t(BinaryConsts::F32LoadMem)
-                                                     : int8_t(BinaryConsts::F64LoadMem));
+                *fOut << (isF64(type) ? int8_t(BinaryConsts::F64LoadMem) : int8_t(BinaryConsts::F32LoadMem));
             } else if (isInt64Type(type)) {
                 *fOut << int8_t(BinaryConsts::I64LoadMem);
             } else if (isInt32Type(type) || isPtrType(type)) {
@@ -1096,12 +1114,12 @@ class WASMInstVisitor : public DispatchVisitor, public WASInst {
                     // Index can be computed at compile time
                     if (fFastMemory) {
                         *fOut << int8_t(BinaryConsts::I32Const)
-                              << S32LEB((tmp.fOffset + (num->fNum << offStrNum)));
+                              << S32LEB((tmp.fOffset + wasItemOffset(indexed->getName(), num->fNum)));
                     } else {
                         *fOut << int8_t(BinaryConsts::LocalGet)
                               << U32LEB(0);  // Assuming $dsp is at 0 local variable index
                         *fOut << int8_t(BinaryConsts::I32Const)
-                              << S32LEB((tmp.fOffset + (num->fNum << offStrNum)));
+                              << S32LEB((tmp.fOffset + wasItemOffset(indexed->getName(), num->fNum)));
                         *fOut << int8_t(WasmOp::I32Add);
                     }
                 } else {
@@ -1147,7 +1165,8 @@ class WASMInstVisitor : public DispatchVisitor, public WASInst {
                 LocalVarDesc  local = fLocalVarTable[indexed->getName()];
                 // An array of pointers (like the soundfile buffers) uses 4 bytes items,
                 // whatever the sample size
-                int           shift = isRealPtrPtrType(local.fType) ? 2 : offStrNum;
+                // and the coefficients given to 'prepare' are always in double
+                int           shift = isRealPtrPtrType(local.fType) ? 2 : (local.fType == Typed::kDouble_ptr) ? 3 : offStrNum;
                 Int32NumInst* num;
                 if ((num = dynamic_cast<Int32NumInst*>(indexed->getIndex()))) {
                     // Hack for 'soundfile'
@@ -1288,7 +1307,10 @@ class WASMInstVisitor : public DispatchVisitor, public WASInst {
 
             case Typed::kFloat:
             case Typed::kDouble:
-                if (isRealType(type)) {
+                if (isRealType(type) && isF64(type) != isF64(inst->fType->getType())) {
+                    inst->fInst->accept(this);
+                    *fOut << (isF64(type) ? int8_t(BinaryConsts::F32DemoteI64) : int8_t(BinaryConsts::F64PromoteF32));
+                } else if (isRealType(type)) {
                     // Should not happen with properly casted FIR
                     dump2FIR(inst);
                     faustassert(false);
@@ -1308,7 +1330,7 @@ class WASMInstVisitor : public DispatchVisitor, public WASInst {
 
             default:
                 // Pointers are i32
-                faustassert(isPtrType(inst->fType->getType()));
+                faustassert(isPtrType(inst->fType->getType()) || inst->fType->getType() == Typed::kUint_ptr);
                 inst->fInst->accept(this);
                 break;
         }

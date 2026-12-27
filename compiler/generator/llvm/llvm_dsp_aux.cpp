@@ -24,6 +24,7 @@
 // # define strdup _strdup
 #endif
 
+#include <functional>
 #include <stdio.h>
 #include <string.h>
 #include <fstream>
@@ -208,6 +209,7 @@ void llvm_dsp_factory_aux::init(const string& type_name, const string& dsp_name)
     fClassInit         = nullptr;
     fStaticInit        = nullptr;
     fCompute           = nullptr;
+    fPrepare           = nullptr;
     // By default
     fClassName   = "mydsp";
     fName        = dsp_name;
@@ -274,6 +276,7 @@ bool llvm_dsp_factory_aux::initJITAux()
     fStaticInit        = (staticInitFun)loadOptimize("staticInit" + fClassName, false);
     fCompute           = (computeFun)loadOptimize("compute" + fClassName);
     fGetJSON           = (getJSONFun)loadOptimize("getJSON" + fClassName);
+    fPrepare           = (prepareFun)loadOptimize("prepare" + fClassName, false);
 
     endTiming("initJIT");
     return true;
@@ -459,6 +462,18 @@ void llvm_dsp::buildUserInterface(UI* ui_interface)
 void llvm_dsp::buildUserInterface(UIGlue* glue)
 {
     fDecoder->buildUserInterface(glue, fDSP);
+}
+
+bool llvm_dsp::prepare(Convolve* zone, const double* coefficients, void* data)
+{
+    // a zone of this object is one of its fields, that the code knows by its place
+    const char* field = reinterpret_cast<const char*>(zone);
+    const char* begin = reinterpret_cast<const char*>(fDSP);
+    prepareFun  fun   = fFactory->getFactory()->fPrepare;
+    if (!fun || std::less<const char*>()(field, begin) || !std::less<const char*>()(field, begin + fDecoder->getDSPSize())) {
+        return false;
+    }
+    return fun(fDSP, int(field - begin), coefficients, data) != 0;
 }
 
 void llvm_dsp::compute(int count, FAUSTFLOAT** input, FAUSTFLOAT** output)

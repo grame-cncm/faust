@@ -87,6 +87,8 @@ struct Typed : public Printable {
         kObj_ptr,
         kSound,
         kSound_ptr,
+        kConvolve,  // the structure of the responses of a convolve element, a field of the object
+        kConvolve_ptr,
         kUI,
         kUI_ptr,
         kMeta,
@@ -94,6 +96,9 @@ struct Typed : public Printable {
         kUint_ptr,
         kNoType
     };
+
+    // The fields of kConvolve, in their order (UI.h)
+    enum ConvolveField { kConvolveCurrent = 0, kConvolveCount, kConvolveData };
 
     Typed() {}
     virtual ~Typed() {}
@@ -144,6 +149,8 @@ struct Typed : public Printable {
                 return kObj_ptr;
             case kSound:
                 return kSound_ptr;
+            case kConvolve:
+                return kConvolve_ptr;
             case kUI:
                 return kUI_ptr;
             case kMeta:
@@ -226,6 +233,8 @@ struct Typed : public Printable {
                 return kObj;
             case kSound_ptr:
                 return kSound;
+            case kConvolve_ptr:
+                return kConvolve;
             case kUI_ptr:
                 return kUI;
             case kMeta_ptr:

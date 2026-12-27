@@ -687,6 +687,14 @@ class LLVMInstVisitor : public InstVisitor, public LLVMTypeHelper {
 
         const std::pair<LLVMType, LLVMType>& types = getVarTypes(name, access);
 
+        // A field of a structure of the object : the responses of a convolution
+        if ((access & Address::kStruct) && gGlobal->getVarType(name) == Typed::kConvolve) {
+            LLVMType  convolve = fTypeMap[Typed::kConvolve];
+            LLVMValue idx[]    = {genInt32(0), fCurValue};
+            res_type           = llvm::dyn_cast<llvm::StructType>(convolve)->getTypeAtIndex(fCurValue);
+            return MakeCreateInBoundsGEP(convolve, loadStructField(name), MakeIdx(idx, idx + 2));
+        }
+
         LLVMValue load_ptr;
         LLVMType  type1 = types.first;
         LLVMType  type2 = types.second;

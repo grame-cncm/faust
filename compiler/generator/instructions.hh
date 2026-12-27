@@ -56,6 +56,7 @@ struct AddButtonInst;
 struct AddSliderInst;
 struct AddBargraphInst;
 struct AddSoundfileInst;
+struct AddConvolveInst;
 struct LabelInst;
 
 // =======
@@ -286,6 +287,7 @@ struct InstVisitor : public virtual Garbageable {
     virtual void visit(AddSliderInst* inst) {}
     virtual void visit(AddBargraphInst* inst) {}
     virtual void visit(AddSoundfileInst* inst) {}
+    virtual void visit(AddConvolveInst* inst) {}
 
     virtual void visit(LabelInst* inst) {}
 
@@ -451,6 +453,7 @@ struct CloneVisitor : public virtual Garbageable {
     virtual StatementInst* visit(AddSliderInst* inst)      = 0;
     virtual StatementInst* visit(AddBargraphInst* inst)    = 0;
     virtual StatementInst* visit(AddSoundfileInst* inst)   = 0;
+    virtual StatementInst* visit(AddConvolveInst* inst)    = 0;
     virtual StatementInst* visit(LabelInst* inst)          = 0;
 
     // Addresses
@@ -976,6 +979,25 @@ struct AddSoundfileInst : public StatementInst {
 
     AddSoundfileInst(const std::string& label, const std::string& url, const std::string& sf_zone)
         : fLabel(label), fURL(url), fSFZone(sf_zone)
+    {
+    }
+
+    void accept(InstVisitor* visitor) { visitor->visit(this); }
+
+    StatementInst* clone(CloneVisitor* cloner) { return cloner->visit(this); }
+};
+
+struct AddConvolveInst : public StatementInst {
+    const std::string fLabel;
+    const std::string fURL;
+    const int         fChannels;  // N
+    const int         fLength;    // M
+    const int64_t     fBytes;     // the bytes of one prepared response
+    const std::string fZone;
+
+    AddConvolveInst(const std::string& label, const std::string& url, int channels, int length, int64_t bytes,
+                    const std::string& zone)
+        : fLabel(label), fURL(url), fChannels(channels), fLength(length), fBytes(bytes), fZone(zone)
     {
     }
 
@@ -2064,6 +2086,11 @@ class BasicCloneVisitor : public CloneVisitor {
     {
         return new AddSoundfileInst(inst->fLabel, inst->fURL, inst->fSFZone);
     }
+    virtual StatementInst* visit(AddConvolveInst* inst)
+    {
+        return new AddConvolveInst(inst->fLabel, inst->fURL, inst->fChannels, inst->fLength, inst->fBytes,
+                                   inst->fZone);
+    }
     virtual StatementInst* visit(LabelInst* inst) { return new LabelInst(inst->fLabel); }
 
     // Typed
@@ -2472,6 +2499,12 @@ struct IB {
                                                  const std::string& sf_zone)
     {
         return new AddSoundfileInst(label, url, sf_zone);
+    }
+
+    static AddConvolveInst* genAddConvolveInst(const std::string& label, const std::string& url, int channels,
+                                               int length, int64_t bytes, const std::string& zone)
+    {
+        return new AddConvolveInst(label, url, channels, length, bytes, zone);
     }
 
     static LabelInst* genLabelInst(const std::string& label) { return new LabelInst(label); }

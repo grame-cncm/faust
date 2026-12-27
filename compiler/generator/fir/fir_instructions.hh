@@ -283,6 +283,13 @@ class FIRInstVisitor : public InstVisitor, public CStringTypeManager {
         tab(fTab, *fOut);
     }
 
+    virtual void visit(AddConvolveInst* inst)
+    {
+        *fOut << "AddConvolve(" << quote(inst->fLabel) << ", " << quote(inst->fURL) << ", " << inst->fChannels << ", "
+              << inst->fLength << ", " << inst->fBytes << ", &" << inst->fZone << ")";
+        tab(fTab, *fOut);
+    }
+
     virtual void visit(LabelInst* inst)
     {
         *fOut << inst->fLabel;

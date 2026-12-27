@@ -22,11 +22,50 @@
 #ifndef _FBC_EXECUTOR_H
 #define _FBC_EXECUTOR_H
 
+#include <cstring>
+#include <memory>
+#include <vector>
+
 #include "dsp_aux.hh"
 #include "faust/gui/CGlue.h"
 #include "interpreter_bytecode.hh"
 
 typedef std::map<std::string, Soundfile*> soundTable;
+
+/*
+ An element convolve("label", N, M) : the structure that the architecture fills, and the Soundfile through
+ which the code reads it (one channel, the data ; the length of its part 0, the number of responses ; its
+ sample rate, the current response).
+*/
+struct FBCConvolve {
+    std::string fName;             // the name of the zone in the code
+    int         fChannels = 0;     // N
+    int         fLength   = 0;     // M
+    size_t      fBytes    = 0;     // the bytes of a prepared response
+    int         fHeap     = 0;     // the place in the real heap of the array where 'prepare' works
+    Convolve    fZone     = {0, 0, nullptr};
+    Soundfile   fReader;           // one silent channel, whose buffer is replaced by the data
+    double*     fSilence;          // that buffer
+
+    FBCConvolve(const std::string& name, int channels, int length, size_t bytes, int heap)
+        : fName(name), fChannels(channels), fLength(length), fBytes(bytes), fHeap(heap), fSilence(fReader.fBuffers[0])
+    {
+        update();
+    }
+
+    FBCConvolve(const FBCConvolve&)            = delete;
+    FBCConvolve& operator=(const FBCConvolve&) = delete;
+
+    ~FBCConvolve() { fReader.fBuffers[0] = fSilence; }
+
+    void update()
+    {
+        const bool given    = fZone.fData && fZone.fCount > 0;
+        fReader.fLength[0]  = given ? fZone.fCount : 0;
+        fReader.fSR[0]      = fZone.fCurrent;
+        fReader.fBuffers[0] = given ? static_cast<double*>(fZone.fData) : fSilence;
+    }
+};
 
 // The silent soundfile used when the UI does not set a soundfile (like dynamic_defaultsound in the LLVM backend)
 inline Soundfile* getInterpreterDefaultSound()
@@ -41,10 +80,65 @@ inline Soundfile* getInterpreterDefaultSound()
 template <class REAL>
 class FBCExecutor {
    protected:
-    soundTable fSoundTable;
+    soundTable                                fSoundTable;
+    std::vector<std::unique_ptr<FBCConvolve>> fConvolves;
 
    public:
     virtual ~FBCExecutor() {}
+
+    // The elements of convolve, before the code that reads them is compiled or executed
+    void addConvolves(FIRUserInterfaceBlockInstruction<REAL>* block)
+    {
+        for (const auto& it : block->fInstructions) {
+            if (it->fOpcode == FBCInstruction::kAddConvolve) {
+                // at its number, the order of the code, that is not the one of the user interface
+                const size_t k = size_t(it->fOffset);
+                if (fConvolves.size() <= k) {
+                    fConvolves.resize(k + 1);
+                }
+                fConvolves[k].reset(new FBCConvolve(it->fKey, int(it->fInit), int(it->fMin), size_t(it->fMax) * 64,
+                                                    int(it->fStep)));
+                fSoundTable[it->fKey] = &fConvolves[k]->fReader;
+            }
+        }
+    }
+
+    // What the architecture has written, at the start of a block
+    void updateConvolves()
+    {
+        for (auto& it : fConvolves) {
+            it->update();
+        }
+    }
+
+    // The number of the element whose zone is given, -1 when it is not one of them
+    int findConvolve(const Convolve* zone) const
+    {
+        for (size_t k = 0; k < fConvolves.size(); k++) {
+            if (&fConvolves[k]->fZone == zone) {
+                return int(k);
+            }
+        }
+        return -1;
+    }
+
+    // The zone of the element number k (the offset of a declaration is -2 - k), as a zone of the glue
+    REAL* convolveZone(int k) { return reinterpret_cast<REAL*>(&fConvolves[k]->fZone); }
+
+    // The preparation of a response of the element number k, by the code of 'block'
+    void prepareConvolve(int k, FBCBlockInstruction<REAL>* block, const double* coefficients, void* data)
+    {
+        const FBCConvolve& c    = *fConvolves[k];
+        const int          size = c.fChannels * c.fLength;
+        REAL*              heap = getRealHeap() + c.fHeap;
+        for (int i = 0; i < size; i++) {
+            heap[i] = REAL(coefficients[i]);
+        }
+        executeBlock(block);
+        memcpy(data, heap + size, c.fBytes);
+    }
+
+    virtual REAL* getRealHeap() { return nullptr; }
 
     virtual void executeBuildUserInterface(FIRUserInterfaceBlockInstruction<REAL>* block,
                                            UIInterface*                            glue) {};

@@ -131,7 +131,7 @@ class WASTInstVisitor : public TextInstVisitor, public WASInst {
                 fFieldTable[name] = MemoryDesc(-1, fStructOffset, 1, inst->fType->getSizeBytes(),
                                                inst->fType->getType());
                 // Always use biggest size so that int/real access are correctly aligned
-                fStructOffset += gGlobal->audioSampleSize();
+                fStructOffset += wasFieldSize(inst->fType);
             } else {
                 *fOut << "(local $" << name << " " << type2String(inst->fType->getType()) << ")";
                 if (isRealPtrPtrType(inst->fType->getType())) {
@@ -254,7 +254,7 @@ class WASTInstVisitor : public TextInstVisitor, public WASInst {
                 *fOut << offset << " (i32.const 0))";
             } else {
                 if (isRealType(type)) {
-                    *fOut << "(" << realStr << ".load ";
+                    *fOut << "(" << (isF64(type) ? "f64" : "f32") << ".load ";
                 } else if (isInt64Type(type)) {
                     *fOut << "(i64.load ";
                 } else if (isInt32Type(type) || isPtrType(type)) {
@@ -387,10 +387,10 @@ class WASTInstVisitor : public TextInstVisitor, public WASInst {
                 if ((num = dynamic_cast<Int32NumInst*>(indexed->getIndex()))) {
                     // Index can be computed at compile time
                     if (fFastMemory) {
-                        *fOut << "(i32.const " << (tmp.fOffset + (num->fNum << offStrNum)) << ")";
+                        *fOut << "(i32.const " << (tmp.fOffset + wasItemOffset(indexed->getName(), num->fNum)) << ")";
                     } else {
                         *fOut << "(i32.add (local.get $dsp) (i32.const "
-                              << (tmp.fOffset + (num->fNum << offStrNum)) << "))";
+                              << (tmp.fOffset + wasItemOffset(indexed->getName(), num->fNum)) << "))";
                     }
                 } else {
                     // Otherwise generate index computation code
@@ -425,7 +425,8 @@ class WASTInstVisitor : public TextInstVisitor, public WASInst {
                 // Local variable
                 // An array of pointers (like the soundfile buffers) uses 4 bytes items,
                 // whatever the sample size
-                int           shift = (fPtrPtrLocals.count(indexed->getName()) > 0) ? 2 : offStrNum;
+                // and the coefficients given to 'prepare' are always in double
+                int           shift = (fPtrPtrLocals.count(indexed->getName()) > 0) ? 2 : (indexed->getName() == "coefficients") ? 3 : offStrNum;
                 Int32NumInst* num;
                 if ((num = dynamic_cast<Int32NumInst*>(indexed->getIndex()))) {
                     // Hack for 'soundfile'
@@ -563,7 +564,11 @@ class WASTInstVisitor : public TextInstVisitor, public WASInst {
 
             case Typed::kFloat:
             case Typed::kDouble:
-                if (isRealType(type)) {
+                if (isRealType(type) && isF64(type) != isF64(inst->fType->getType())) {
+                    *fOut << (isF64(type) ? "(f32.demote_f64 " : "(f64.promote_f32 ");
+                    inst->fInst->accept(this);
+                    *fOut << ")";
+                } else if (isRealType(type)) {
                     // Should not happen with properly casted FIR
                     dump2FIR(inst);
                     faustassert(false);
@@ -585,7 +590,7 @@ class WASTInstVisitor : public TextInstVisitor, public WASInst {
 
             default:
                 // Pointers are i32
-                faustassert(isPtrType(inst->fType->getType()));
+                faustassert(isPtrType(inst->fType->getType()) || inst->fType->getType() == Typed::kUint_ptr);
                 inst->fInst->accept(this);
                 break;
         }

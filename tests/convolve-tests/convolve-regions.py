@@ -178,6 +178,7 @@ class Program(regions.Program):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--faust", type=Path, default=REPO / "build/bin/faust")
+    parser.add_argument("--lang", default="ocpp", choices=("ocpp", "cpp"), help="cpp : without -cut and -fftfir, that are options of ocpp")
     parser.add_argument("--cxx", default="c++")
     parser.add_argument("--first", type=int, default=0, help="the first seed")
     parser.add_argument("--count", type=int, default=40, help="the number of programs")
@@ -198,7 +199,7 @@ def main():
             (work / f"{name}-main.cpp").write_text(harness)
             checks = ["-fsanitize=address,undefined"] if sanitize else []
             outputs = []
-            for command in ([faust, "-lang", "ocpp", precision, *options, f"{name}.dsp", "-o", f"{name}.cpp"],
+            for command in ([faust, "-lang", args.lang, precision, *options, f"{name}.dsp", "-o", f"{name}.cpp"],
                             [args.cxx, "-std=c++17", "-O1", "-ffp-contract=off", f"-DFAUSTFLOAT={real}", *checks,
                              "-I", REPO / "architecture", f"{name}-main.cpp", "-o", name],
                             *([f"./{name}", *c] for c in calls)):
@@ -235,6 +236,8 @@ def main():
                         ("-fftfir", "f", sums, FFTFIR)):
                     if name == "f" and p.used["sp"]:
                         continue  # the FIRs in direct form would be written in each bin
+                    if name in "cf" and args.lang != "ocpp":
+                        continue
                     v, e = go(name, convolution, **more)
                     if name == "f":
                         p.used["FIR computed by -fftfir"] += constructions(work / "f.cpp")
@@ -253,12 +256,15 @@ def main():
             outs = []
             direct = DIRECT.replace("WITNESS", "0")
             for f, convolution, more in (("d", direct, {}), ("p", ELEMENT, {}), ("f", direct.replace("M<=40", "M<=300"), FFTFIR)):
+                if f == "f" and args.lang != "ocpp":
+                    outs.append(outs[0])
+                    continue
                 u, e = run(work, f, regions.PRE + regions.PRIM + convolution + CASES[name] + "\n",
                            (MAIN % ("{}.cpp", 4000)).replace("{}", f), sanitize=True, **more)
                 if u is None:
                     return e
                 outs.append(u[0])
-            if constructions(work / "f.cpp") == 0 and "loop" not in name:
+            if args.lang == "ocpp" and constructions(work / "f.cpp") == 0 and "loop" not in name:
                 return "-fftfir computes no FIR by the construction"
             tolerance = 3e-4 if args.single else 1e-7
             at = regions.gap(outs[1], outs[0], tolerance)
@@ -278,7 +284,7 @@ def main():
                 work.mkdir()
                 source = regions.PRE + regions.PRIM + ELEMENT + f"process = {'x0,x1' if 'CV2' in region else 'x0'} : {region};\n"
                 (work / "r.dsp").write_text(source.replace("us(3,CV2(1,40) : +)", "us(3,(CV2(1,40) : +))"))
-                r = subprocess.run([faust, "-lang", "ocpp", precision, "-json", "r.dsp", "-o", "r.cpp"], cwd=work, capture_output=True, text=True)
+                r = subprocess.run([faust, "-lang", args.lang, precision, "-json", "r.dsp", "-o", "r.cpp"], cwd=work, capture_output=True, text=True)
                 if r.returncode:
                     return f"{region} : {r.stderr.strip()[:200]}"
                 for file, pattern in (("r.cpp", r'declare\(\(FAUSTFLOAT\*\)&fConvolve0, "clock_ratio", "([^"]*)"\);\s*ui_interface->addConvolve'),
@@ -287,7 +293,7 @@ def main():
                     if found != expected:
                         return f"{region} : {file} declares {found}, not {expected}"
             (work / "t.dsp").write_text(regions.PRE + regions.PRIM + ELEMENT + "process = (x0 : us(2,CV1(1,40))), (x0 : CV1(1,40));\n")
-            r = subprocess.run([faust, "-lang", "ocpp", "t.dsp", "-o", "t.cpp"], cwd=work, capture_output=True, text=True)
+            r = subprocess.run([faust, "-lang", args.lang, "t.dsp", "-o", "t.cpp"], cwd=work, capture_output=True, text=True)
             return "ok" if r.returncode and TWO_RATES in r.stderr else "one element at two rates is not refused"
 
         def switching(kind, m):
@@ -328,7 +334,8 @@ def main():
               regions.gap(outs[0], outs[3], tolerance) is None and regions.gap(outs[0], outs[2], tolerance) is not None else "a wrong coefficient is not seen")
         with ThreadPoolExecutor(args.jobs) as pool:
             count("ratios", ratios())
-            for name, result in zip(CASES, pool.map(case, CASES)):
+            cases = [c for c in CASES if args.lang == "ocpp" or "SP(" not in CASES[c]]  # (spectral is still refused)
+            for name, result in zip(cases, pool.map(case, cases)):
                 count("cases", result, f" ({name})")
             cases = [(k, m) for k in ("od", "up") for m in (40, 129, 700, 3000)]
             for (k, m), result in zip(cases, pool.map(lambda c: switching(*c), cases)):

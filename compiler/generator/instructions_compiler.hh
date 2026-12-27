@@ -36,6 +36,7 @@
 #include "Text.hh"
 #include "code_container.hh"
 #include "dcond.hh"
+#include "fir_fft.hh"
 #include "garbageable.hh"
 #include "global.hh"
 #include "instructions.hh"
@@ -119,6 +120,36 @@ class InstructionsCompiler : public virtual Garbageable {
         }
         ~ZoneScope() { fComp->fEmitZone = fFormer; }
     };
+    // convolve (instructions_convolve.cpp)
+    struct ConvolveKind;
+    struct ConvolveGroup;
+    struct ConvolveWork;
+    struct ConvolveZone {
+        std::string fName;
+        int         fN;
+        int         fM;
+        double      fRatio;  ///< its rate, as a factor of the rate of the host
+    };
+    std::map<Tree, ConvolveZone, treeorder>                        fConvolveZones;   ///< by path
+    std::map<int, std::shared_ptr<ConvolveKind>>                   fConvolveKinds;   ///< by length
+    std::vector<std::pair<Tree, std::shared_ptr<ConvolveGroup>>>   fConvolveGroups;  ///< with their clocks
+    std::set<int>                                                  fFFTSizes;        ///< the tables declared
+
+    FirFFT              fftOfSize(int M);
+    const ConvolveKind& convolveKind(int m);
+    int64_t             convolveDataBytes(int n, int m);
+    std::string         generateConvolveZone(Tree sig, Tree path, int n, int m);
+    BlockInst*          generateConvolvePreparation(int n, int m);
+    ConvolveGroup&      convolveGroup(const std::string& zone, int n, int m);
+    ValueInst*          generateConvolve(Tree sig);
+    virtual void        finishConvolves();
+    // what the code reads of the architecture
+    virtual ValueInst* convolveCoefficient(ValueInst* i);
+    virtual FirArray   convolveBlock(int n, int m);  ///< where prepare writes, for N channels of M coefficients
+    virtual ValueInst* convolveCount(const std::string& zone);
+    virtual ValueInst* convolveCurrent(const std::string& zone);
+    virtual FirArray   convolveData(FirBlock& c, const std::string& zone);
+
     void           buildZones(Tree L);
     void           compileZones();
     void           compileZoneNode(Tree node);

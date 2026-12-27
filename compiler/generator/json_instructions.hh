@@ -185,6 +185,14 @@ struct JSONInstVisitor : public DispatchVisitor, public JSONUIReal<REAL> {
         fPathTable[inst->fSFZone] = insertInputsPath(this->buildPath(inst->fLabel));
     }
 
+    virtual void visit(AddConvolveInst* inst)
+    {
+        this->addConvolve(inst->fLabel.c_str(), inst->fURL.c_str(), inst->fChannels, inst->fLength,
+                          size_t(inst->fBytes), nullptr);
+        faustassert(fPathTable.find(inst->fZone) == fPathTable.end());
+        fPathTable[inst->fZone] = insertInputsPath(this->buildPath(inst->fLabel));
+    }
+
     void setInputs(int input) { this->fInputs = input; }
     void setOutputs(int output) { this->fOutputs = output; }
 };
