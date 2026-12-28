@@ -1851,7 +1851,7 @@ bool global::processCmdline(int argc, const char* argv[])
             gMemoryManagerThreshold = std::atoi(argv[i + 1]);
             i += 2;
 
-        } else if (isCmd(argv[i], "-style", "--svgstyle")) {
+        } else if (isCmd(argv[i], "-style", "--svgstyle") && (i + 1 < argc)) {
             gStyleFile = argv[i + 1];
             i += 2;
 
@@ -2017,7 +2017,7 @@ bool global::processCmdline(int argc, const char* argv[])
             gFloatSize = 4;
             i += 1;
 
-        } else if (isCmd(argv[i], "-fx-size", "--fixed-point-size")) {
+        } else if (isCmd(argv[i], "-fx-size", "--fixed-point-size") && (i + 1 < argc)) {
             gFixedPointSize = std::atoi(argv[i + 1]);
             i += 2;
 
@@ -2090,7 +2090,7 @@ bool global::processCmdline(int argc, const char* argv[])
             gComputeMix = true;
             i += 1;
 
-        } else if (isCmd(argv[i], "-ftz", "--flush-to-zero")) {
+        } else if (isCmd(argv[i], "-ftz", "--flush-to-zero") && (i + 1 < argc)) {
             gFTZMode = std::atoi(argv[i + 1]);
             if ((gFTZMode > 2) || (gFTZMode < 0)) {
                 stringstream error;
@@ -2125,7 +2125,7 @@ bool global::processCmdline(int argc, const char* argv[])
             gEtaHarvest = true;
             i += 1;
 
-        } else if (isCmd(argv[i], "-etai", "--eta-iterations")) {
+        } else if (isCmd(argv[i], "-etai", "--eta-iterations") && (i + 1 < argc)) {
             gEtaHarvest    = true;
             gEtaIterations = std::atoi(argv[i + 1]);
             i += 2;
@@ -2136,7 +2136,7 @@ bool global::processCmdline(int argc, const char* argv[])
             i += 1;
 
 
-        } else if (isCmd(argv[i], "-fm", "--fast-math")) {
+        } else if (isCmd(argv[i], "-fm", "--fast-math") && (i + 1 < argc)) {
             gFastMathLib = argv[i + 1];
             i += 2;
 
@@ -2244,7 +2244,7 @@ bool global::processCmdline(int argc, const char* argv[])
             gFamilySplit = std::max(0, std::atoi(argv[i + 1]));
             i += 2;
 
-        } else if (isCmd(argv[i], "-ns", "--namespace")) {
+        } else if (isCmd(argv[i], "-ns", "--namespace") && (i + 1 < argc)) {
             gNamespace = argv[i + 1];
             i += 2;
 
@@ -2325,7 +2325,7 @@ bool global::processCmdline(int argc, const char* argv[])
             gStrictSelect = true;
             i += 1;
 
-        } else if (isCmd(argv[i], "-es", "--enable-semantics")) {
+        } else if (isCmd(argv[i], "-es", "--enable-semantics") && (i + 1 < argc)) {
             gEnableFlag = (std::atoi(argv[i + 1]) == 1);
             i += 2;
 
@@ -2353,7 +2353,7 @@ bool global::processCmdline(int argc, const char* argv[])
             gMinCertifiedSeconds = std::atof(argv[i + 1]);
             i += 2;
 
-        } else if (isCmd(argv[i], "-ct", "--check-table")) {
+        } else if (isCmd(argv[i], "-ct", "--check-table") && (i + 1 < argc)) {
             gCheckTable = (std::atoi(argv[i + 1]) == 1);
             i += 2;
 
@@ -2373,15 +2373,15 @@ bool global::processCmdline(int argc, const char* argv[])
             gLowerSums = true;
             i += 1;
 
-        } else if (isCmd(argv[i], "-temp", "--temp-threshold")) {
+        } else if (isCmd(argv[i], "-temp", "--temp-threshold") && (i + 1 < argc)) {
             gTempOps = std::atoi(argv[i + 1]);
             i += 2;
 
-        } else if (isCmd(argv[i], "-stage", "--staging-threshold")) {
+        } else if (isCmd(argv[i], "-stage", "--staging-threshold") && (i + 1 < argc)) {
             gStagingOps = std::atoi(argv[i + 1]);
             i += 2;
 
-        } else if (isCmd(argv[i], "-mindelay", "--min-delay")) {
+        } else if (isCmd(argv[i], "-mindelay", "--min-delay") && (i + 1 < argc)) {
             gMinDelay = std::atoi(argv[i + 1]);
             i += 2;
 
