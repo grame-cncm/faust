@@ -287,7 +287,7 @@ struct InterpreterInstVisitor : public DispatchVisitor {
             faustassert(fFieldTable.find(name) == fFieldTable.end());
         }
 
-        if (array_typed && array_typed->fSize > 1) {
+        if (array_typed) {  // (an array of one integer is in the heap of the integers too)
             if (array_typed->fType->getType() == Typed::kInt32) {
                 fFieldTable[name] =
                     MemoryDesc(-1, fIntHeapOffset, array_typed->fSize, array_typed->getSizeBytes(),
