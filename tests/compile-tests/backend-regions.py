@@ -41,7 +41,12 @@ CASES = {"integers in a frame": "process = x1 : IL(1,2,\\(a,b).(a, 3, b, 7));",
          "the bins of the previous frame": "process = x1 : SP(16,2,8,par(i,18,(_ <: _',*(0.5) :> _)));",
          "bins read twice": "process = x1 <: SP(32,4,8,par(i,34,(_ <: _,(_@2 : *(0.25)) :> _))), SP(32,4,8,(par(i,34,_') <: par(i,34,_), !, par(i,33,!)));",
          "a region in the bins": "process = x1 : SP(16,2,8,par(i,18,\\(x).((h0,x) : od(+(1)))));",
-         "a control as a part of the bins": "process = x1 : SP(16,1,9,par(ib,9,\\(a,b).(a, c1)));"}
+         "a control as a part of the bins": "process = x1 : SP(16,1,9,par(ib,9,\\(a,b).(a, c1)));",
+         # frames whose hop holds several grains : the loops over the bins are spread after P
+         "the numbers of the bins": "process = x1 : SP(256,2,64,par(ib,129,\\(a,b).(a*(ib*ib+2.5)*0.001, b*(((c*(13*ib+7))%1024)/1024.0)))) with { c = +(12345)~*(1103515245); };",
+         "integers and past values of the bins": "process = x1 : SP(256,2,64,par(ib,129,\\(a,b).(a*((r(ib,a)>>(ib%5+1))/1073741824.0), b*0.5+b'*(0.001*(ib+3)))))"
+         " with { r(k,a) = (_*(2*k+1)+12345+(a>1000))~_; };",
+         "smoothers and ranks of the bins": "process = x1 : SP(256,1,128,par(ib,129,\\(a,b).(a*ib*c1, b*(abs(a) : *(0.3) : +~*(0.7)))));"}
 spec = importlib.util.spec_from_file_location("convolve_regions", REPO / "tests/convolve-tests/convolve-regions.py")
 convolutions = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(convolutions)

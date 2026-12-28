@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "tree.hh"
+#include "unit_weights.hh"
 #include "zones.hh"
 
 /**
@@ -61,8 +62,16 @@ struct SpectralLoop {
 
 /// The loops of the signals L, in the order of their outputs. The nodes of a bin are read by this bin
 /// and by the output only, and are executed in the block of the processing. inZone is called with the
-/// zones that are looked at, in their order : a code generator may name them then.
-std::vector<SpectralLoop> findSpectralLoops(Tree L, Zones& zones, const std::function<void(Tree)>& inZone);
+/// zones that are looked at, in their order : a code generator may name them then. With plainNumbers, no
+/// parameter of a template is 0, 1 or -1, that a code generator reads as the absence of an operation.
+std::vector<SpectralLoop> findSpectralLoops(Tree L, Zones& zones, const std::function<void(Tree)>& inZone,
+                                            bool plainNumbers = false);
+
+/// The operations of a place of a loop, for its weight in the schedule : accesses is the number of
+/// reads and writes of the bins of P, of the states and of the tables, the two parts of the output not
+/// counted ; inlined tells the calls that are written without a call. names : the functions called.
+UnitWeights::PlaceOps spectralPlaceOps(const SpectralLoop& loop, int accesses, const std::function<bool(Tree)>& inlined,
+                                       std::string& names);
 
 /// With FAUST_SPECTRAL_LOOP_TRACE in the environment : what was decided for the bins of an output
 void traceSpectralLoop(int n, const std::string& what);

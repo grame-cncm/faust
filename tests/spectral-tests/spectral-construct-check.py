@@ -220,7 +220,7 @@ def delays(x, st):
 
 
 # the programs whose bins have several forms, each of less than half of the bins, or delays of several
-# lengths, and no loop in ocpp
+# lengths, and no loop
 LEFT = {"complex filter", "delays of the bins"}
 PROGRAMS = {
     "identity": ("si.bus(N + 2)", 1, 1, lambda X, st, N, R, t: ([X[0]], st)),
@@ -429,8 +429,8 @@ def main():
                         print(f"{tag:48s}  FAIL {ys}")
                         failures += 1
                         continue
-                    refused = [l for l in (cwd / "loops.txt").read_text().splitlines() if "refused" in l]
-                    if name not in LEFT and N >= 32 and args.plant is None and "cpp" not in options and refused:
+                    refused = [l for l in (cwd / "loops.txt").read_text().splitlines() if "refused" in l or "at the instant of P" in l]
+                    if name not in LEFT and N >= 32 and args.plant is None and refused:
                         print(f"{tag:48s}  FAIL no loop : {refused[0]}")
                         failures += 1
                         continue

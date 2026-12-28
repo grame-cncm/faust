@@ -1690,10 +1690,15 @@ struct ForLoopInst : public StatementInst {
     ValueInst*     fEnd;
     BlockInst*     fCode;
     const bool     fIsRecursive;
+    // The iterations are independent : none writes what another one reads or writes, so that they may be
+    // computed in any order, or together. A backend may tell it to the compiler of its language, which
+    // cannot prove it from places computed at run time.
+    const bool fIndependent;
 
     ForLoopInst(StatementInst* init, ValueInst* end, StatementInst* increment, BlockInst* code,
-                bool is_recursive)
-        : fInit(init), fIncrement(increment), fEnd(end), fCode(code), fIsRecursive(is_recursive)
+                bool is_recursive, bool independent = false)
+        : fInit(init), fIncrement(increment), fEnd(end), fCode(code), fIsRecursive(is_recursive),
+          fIndependent(independent)
     {
     }
 
@@ -2004,7 +2009,7 @@ class BasicCloneVisitor : public CloneVisitor {
         StatementInst* cloned_increment = inst->fIncrement->clone(this);
         return new ForLoopInst(cloned_init, cloned_end, cloned_increment,
                                static_cast<BlockInst*>(inst->fCode->clone(this)),
-                               inst->fIsRecursive);
+                               inst->fIsRecursive, inst->fIndependent);
     }
 
     virtual StatementInst* visit(SimpleForLoopInst* inst)

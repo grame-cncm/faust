@@ -234,8 +234,10 @@ in a table, or in arrays written when the sampling rate is known. Less than half
 of them may have another form (`k * x` is `x` when `k` is 1) : they are
 computed apart, at the instant of P. The programs "numbers", "frequencies", "ranks",
 "integers", "delays" and "smoother of the bins" check these cases, and
-`spectral-construct-check.py` fails, in ocpp, when a program that should have
-its loop does not (`LEFT` names the others).
+`spectral-construct-check.py` fails when a program that should have its loop
+does not, or when the loop is computed at the instant of P (`LEFT` names the
+others). The backends of the FIR (`--options="-double -lang cpp"`) have the same
+loops, spread by the same schedule.
 
 `spectral-nesting-check.py` checks the construction nested with the other
 clock regions. The regions compose: a region is a circuit of the clock where

@@ -176,6 +176,8 @@ class xtendedCodegen : public xtended {
     static bool fNeedFmodHelpers;
     // the comparison of the arguments of a memoized call (faustdiff), written with them
     static bool fNeedMemoHelpers;
+    // FAUST_INDEPENDENT_LOOP, before a loop whose iterations are independent (C, C++)
+    static bool fNeedIndependentLoops;
     // the grain of a FIR computed by columns (faustfircolumns), C++ only, for the real type given
     static std::string fNeedFirColumns;
     // byRef : the comparisons return a reference under clang, as the std::max cpp wrote (C++ only)

@@ -49,6 +49,8 @@
 #include "signals.hh"
 #include "sigtyperules.hh"
 #include "spectral_schedule.hh"
+#include "sumLayout.hh"
+#include "xtendedCodegen.hh"
 
 using namespace std;
 
@@ -64,6 +66,20 @@ struct InstructionsCompiler::Spectral {
     BlockInst*     fInWork  = nullptr;   ///< the work at the end of a grain, for the inputs, for the outputs
     BlockInst*     fOutWork = nullptr;
     FirExp         fInTime = 0, fOutTime = 0;
+
+    /// The loop over the bins of an output, spread over the grains that follow P. Its code is the one of
+    /// the bin at the place fPlace, a variable ; the variables fInFrame and fOutFrame of P are read in it
+    struct Loop {
+        BlockInst*               fCode;
+        string                   fPlace;
+        int                      fOutput;  ///< the rank of the output
+        int                      fApart;   ///< the number of the bins of another form
+        FirArray                 fPlaces;  ///< their places, a table
+        FirArray                 fKept;    ///< where P writes them
+    };
+    vector<Loop> fLoops;
+    int          fLoopWeight = 0;
+    string       fReached;  ///< the variable that tells that a frame has reached P
 
     int M() const { return N / 2; }
     int stride() const { return N / 2 + 1 + 64; }  ///< a frame, and a gap of a cache line
@@ -376,12 +392,13 @@ void InstructionsCompiler::planSpectralLoops(Tree L)
     if (global::isOpt("FAUST_SPECTRAL_NO_LOOP") || gGlobal->gUseMemmove) {
         return;
     }
-    for (const SpectralLoop& loop : findSpectralLoops(L, *fZones, [](Tree) {})) {
-        if (!loop.params.empty() || !loop.apart.empty()) {
-            traceSpectralLoop(loop.n, "refused : a bin has numbers or a form of its own");
-            continue;
-        }
+    for (const SpectralLoop& loop : findSpectralLoops(L, *fZones, [](Tree) {}, true)) {
         bool plain = true;
+        // a table of numbers is written for the integers, float and double
+        for (const auto& kv : loop.params) {
+            int i;
+            plain = plain && (isSigInt(kv.first, &i) || gGlobal->gFloatSize == 1 || gGlobal->gFloatSize == 2);
+        }
         for (Tree t : loop.priv) {
             Tree path, x, y, z, u, tb;
             plain = plain && !isSigWRTbl(t, x, y, z, u, tb) && !isSigRDTbl(t, tb, x) && !isSigGen(t, x) &&
@@ -389,19 +406,264 @@ void InstructionsCompiler::planSpectralLoops(Tree L)
                     !isSigHBargraph(t, path, x, y, z) && !isSigVBargraph(t, path, x, y, z) && !isSigButton(t) &&
                     !isSigCheckbox(t) && !isSigHSlider(t) && !isSigVSlider(t) && !isSigNumEntry(t) && !isSigUp(t) &&
                     !isSigBraid(t) && !isSigUnbraid(t) && !isSigOneOf(t) && !isSigSpecOut(t) && !isSigSpecHold(t);
+            // a smoother written by its error has a part of its code at each block
+            IrmForm form;
+            plain = plain && !(isCfIrm(t, x, y, form) && form == IrmForm::kError);
         }
         if (!plain) {
-            traceSpectralLoop(loop.n, "refused : a bin has a table, a widget or a region of its own");
+            traceSpectralLoop(loop.n, "refused : a bin has a table, a widget, a region or a smoother of its own");
             continue;
         }
-        traceSpectralLoop(loop.n, to_string(loop.n / 2 - 1) + " bins, " + to_string(loop.priv.size()) +
-                                      " nodes per bin, " + to_string(loop.commons.size()) + " commons");
+        traceSpectralLoop(loop.n, to_string(loop.n / 2 - 1 - int(loop.apart.size())) + " bins, " +
+                                      to_string(loop.priv.size()) + " nodes per bin, " +
+                                      to_string(loop.commons.size()) + " commons, " + to_string(loop.apart.size()) +
+                                      " bins apart, " + to_string(loop.params.size()) + " parameters");
         fSpectralLoops[loop.out] = loop;
         fSpectralMembers.insert(loop.members.begin(), loop.members.end());
     }
 }
 
-/// The bins 1 .. N/2 - 1 of an output of P, in one loop over their places
+/// The types of the nodes of a template that hold for every bin, while its code is compiled : the interval
+/// of a node is the union of its intervals in the bins, and a constant or a control of the bin is a value
+/// of the sample, computed by the loop
+struct BinTypes {
+    vector<pair<Tree, ::Type>> fFormer;
+
+    void set(Tree t, const vector<Tree>& nodes)
+    {
+        ::Type former = getSigType(t);
+        if (isList(t) || !former) {
+            return;
+        }
+        interval i = former->getInterval();
+        for (Tree x : nodes) {
+            if (::Type type = getSigType(x)) {
+                i = itv::reunion(i, type->getInterval());
+            }
+        }
+        fFormer.push_back({t, former});
+        ::Type wide = former->promoteInterval(i);
+        setSigType(t, wide->promoteVariability(kSamp));
+    }
+    explicit BinTypes(const SpectralLoop& loop)
+    {
+        for (const auto& kv : loop.images) {
+            set(kv.first, kv.second);
+        }
+        for (const auto& kv : loop.params) {
+            set(kv.first, kv.second);
+        }
+    }
+    ~BinTypes()
+    {
+        for (const auto& f : fFormer) {
+            setSigType(f.first, f.second);
+        }
+    }
+};
+
+/// What the code of a bin reads : the variables of the block of P and of the object, that the grains after
+/// P need as they are at the instant of P, and whether something else is read or written
+struct BinReads : public DispatchVisitor {
+    const map<string, int>& fStates;   ///< the variables of the template, an array each in the loop
+    set<string>             fArrays;   ///< the arrays that the loop reads and writes at their places
+    set<string>             fLocals;   ///< its variables, and those that are given by the loop
+    set<string>             fReads;    ///< the variables read as they are at P
+    bool                    fOther = false;
+
+    explicit BinReads(const map<string, int>& states) : fStates(states) {}
+
+    using DispatchVisitor::visit;
+
+    void visit(DeclareVarInst* inst) override
+    {
+        fLocals.insert(inst->getName());
+        DispatchVisitor::visit(inst);
+    }
+    void visit(NamedAddress* address) override
+    {
+        const string& name = address->getName();
+        if (!fLocals.count(name) && !fArrays.count(name) && !fStates.count(name)) {
+            fReads.insert(name);
+            // a number of the program : not an array, nor a pointer
+            const Typed::VarType type = gGlobal->hasVarType(name) ? gGlobal->getVarType(name) : Typed::kNoType;
+            fOther                    = fOther || !(type == Typed::kInt32 || type == itfloat());
+        }
+    }
+    void visit(StoreVarInst* inst) override
+    {
+        const string& name = inst->getName();
+        fOther = fOther || (!fLocals.count(name) && !fArrays.count(name) && !fStates.count(name));
+        DispatchVisitor::visit(inst);
+    }
+    void visit(TeeVarInst* inst) override { fOther = true; }
+    void visit(LoadVarAddressInst* inst) override { fOther = true; }
+};
+
+/// The same code with other names for some variables
+struct Renamer : public BasicCloneVisitor {
+    const map<string, pair<string, Address::AccessType>>& fNames;
+
+    explicit Renamer(const map<string, pair<string, Address::AccessType>>& names) : fNames(names) {}
+
+    using BasicCloneVisitor::visit;
+
+    Address* visit(NamedAddress* address) override
+    {
+        auto it = fNames.find(address->getName());
+        return it == fNames.end() ? BasicCloneVisitor::visit(address)
+                                  : IB::genNamedAddress(it->second.first, it->second.second);
+    }
+};
+
+/// The table of a number of the bins, by place
+FirArray InstructionsCompiler::binNumbers(Tree param, const vector<Tree>& values)
+{
+    int i;
+    if (isSigInt(param, &i)) {
+        vector<int> numbers;
+        for (Tree v : values) {
+            isSigInt(v, &i);
+            numbers.push_back(i);
+        }
+        return constantTable(gGlobal->getFreshID("SpecBins"), numbers);
+    }
+    const FirArray table(subst("f$0$1", fContainer->getClassName(), gGlobal->getFreshID("SpecBins")),
+                         Address::kStaticStruct);
+    const int      size    = int(values.size());
+    ValueInst*     numbers = IB::genArrayNumInst(itfloat(), size);
+    for (int k = 0; k < size; k++) {
+        double r = 0;
+        isSigReal(values[k], &r);
+        if (auto* singles = dynamic_cast<FloatArrayNumInst*>(numbers)) {
+            singles->setValue(k, float(r));
+        } else {
+            auto* doubles = dynamic_cast<DoubleArrayNumInst*>(numbers);
+            faustassert(doubles);
+            doubles->setValue(k, r);
+        }
+    }
+    Typed* type = IB::genArrayTyped(itfloat(), size);
+    if (gGlobal->gWaveformInDSP) {
+        pushStaticInitMethod(IB::genDecStaticStructVar(table.fName, type, numbers));  // (as a waveform)
+    } else {
+        pushGlobalDeclare(IB::genDecConstStaticStructVar(table.fName, type, numbers));
+    }
+    return table;
+}
+
+/// The code of a bin, compiled at the place given by the variable place : its statements in bin, the
+/// variables of the template as arrays of the object in the cloner
+struct InstructionsCompiler::BinScope {
+    InstructionsCompiler* fCompiler;
+    vector<Tree>          fNodes;
+    vector<pair<ValueInst*, string>> fElsewhere;
+
+    /// a node of the template that is computed out of the loop too has another value there, and another
+    /// delay line
+    BinScope(InstructionsCompiler* comp, const SpectralLoop& loop, SpectralBin* bin) : fCompiler(comp)
+    {
+        fNodes.assign(loop.bins.begin(), loop.bins.end());
+        fNodes.insert(fNodes.end(), loop.priv.begin(), loop.priv.end());
+        for (const auto& kv : loop.params) {
+            fNodes.push_back(kv.first);
+        }
+        for (Tree t : fNodes) {
+            ValueInst* value = nullptr;
+            string     line;
+            comp->fCompileProperty.get(t, value);
+            comp->fVectorProperty.get(t, line);
+            fElsewhere.push_back({value, line});
+        }
+        clear();
+        comp->fBinCode = bin;
+    }
+    void clear()
+    {
+        for (Tree t : fNodes) {
+            fCompiler->fCompileProperty.clear(t);
+            fCompiler->fVectorProperty.clear(t);
+        }
+    }
+    ~BinScope()
+    {
+        fCompiler->fBinCode = nullptr;
+        clear();
+        for (size_t k = 0; k < fNodes.size(); k++) {
+            if (fElsewhere[k].first) {
+                fCompiler->fCompileProperty.set(fNodes[k], fElsewhere[k].first);
+            }
+            if (!fElsewhere[k].second.empty()) {
+                fCompiler->fVectorProperty.set(fNodes[k], fElsewhere[k].second);
+            }
+        }
+    }
+};
+
+/// The constants of the bins that depend on the sampling rate, the highest ones of the template : an array
+/// each, written for every place when the sampling rate is known
+map<Tree, FirArray, treeorder> InstructionsCompiler::binConstants(const SpectralLoop& loop,
+                                                                  const map<Tree, FirArray, treeorder>& numbers)
+{
+    auto constant = [&](Tree t) {
+        return loop.priv.count(t) && !isList(t) && getSigType(t) && getSigType(t)->variability() == kKonst;
+    };
+    vector<Tree> highest;
+    TreeSet      seen;
+    function<void(Tree)> visit = [&](Tree t) {
+        if (!seen.insert(t).second || loop.commons.count(t) || loop.params.count(t) || loop.bins.count(t)) {
+            return;
+        }
+        if (constant(t)) {
+            highest.push_back(t);
+            return;
+        }
+        Tree var, body;
+        if (isRec(t, var, body) && body) {
+            visit(body);
+            return;
+        }
+        for (int k = 0; k < t->arity(); k++) {
+            visit(t->branch(k));
+        }
+    };
+    visit(loop.re);
+    visit(loop.im);
+    map<Tree, FirArray, treeorder> arrays;
+    const int                      M = loop.n / 2;
+    for (Tree t : highest) {
+        const bool     isInt = getSigType(t)->nature() == kInt;
+        const FirArray array(gGlobal->getFreshID(isInt ? "iSpecConst" : "fSpecConst"), Address::kStruct);
+        pushDeclare(IB::genDecStructVar(array.fName, IB::genArrayTyped(isInt ? Typed::kInt32 : itfloat(), M)));
+        BlockInst* code = IB::genBlockInst();
+        FirBlock   block(code);
+        block.loop(1, M, [&](FirBlock& c, FirExp place) {
+            SpectralBin bin(place);
+            ValueInst*  value;
+            {
+                BinTypes types(loop);
+                BinScope scope(this, loop, &bin);
+                for (const auto& kv : numbers) {
+                    fCompileProperty.set(kv.first, kv.second[place].fValue);
+                }
+                value = CS(t);
+            }
+            faustassert(bin.fState.empty() && bin.fPost->fCode.empty());
+            for (StatementInst* st : bin.fCode->fCode) {
+                c.push(st);
+            }
+            c.store(array, place, value);
+        });
+        for (StatementInst* st : code->fCode) {
+            pushInitMethod(st);
+        }
+        arrays[t] = array;
+    }
+    return arrays;
+}
+
+/// The bins 1 .. N/2 - 1 of an output of P, in one loop over their places : spread over the grains that
+/// follow P, unless it needs more than values of the instant of P
 void InstructionsCompiler::generateSpectralLoop(const SpectralLoop& loop, Spectral& sp)
 {
     // what the bins share is computed before the loop
@@ -430,82 +692,174 @@ void InstructionsCompiler::generateSpectralLoop(const SpectralLoop& loop, Spectr
         }
     }
 
-    BlockInst*  code = IB::genBlockInst();
-    FirBlock    block(code);
-    const int   P = sp.M() + 1;
-    SpectralBin bin(0);
-    block.loop(1, sp.M(), [&](FirBlock& c, FirExp place) {
-        bin.fPlace = place;
-        fBinCode   = &bin;
-        // a bin that is read elsewhere too has another value there, and another delay line
-        vector<pair<ValueInst*, string>> elsewhere;
-        for (Tree b : loop.bins) {
-            ValueInst* value = nullptr;
-            string     line;
-            fCompileProperty.get(b, value);
-            fVectorProperty.get(b, line);
-            elsewhere.push_back({value, line});
-            fCompileProperty.clear(b);
-            fVectorProperty.clear(b);
+    const int                      M = sp.M(), P = M + 1;
+    map<Tree, FirArray, treeorder> given;  // the numbers and the constants of the bins, by place
+    for (const auto& kv : loop.params) {
+        given[kv.first] = binNumbers(kv.first, kv.second);
+    }
+    for (const auto& kv : binConstants(loop, given)) {
+        given[kv.first] = kv.second;
+    }
+
+    // the code of one bin
+    const string placeName = gGlobal->getFreshID("iSpecPlace");
+    const FirExp place     = IB::genLoadStackVar(placeName);
+    SpectralBin  bin(place);
+    ValueInst *  re, *im;
+    {
+        BinTypes types(loop);
+        BinScope scope(this, loop, &bin);
+        for (const auto& kv : given) {
+            fCompileProperty.set(kv.first, kv.second[place].fValue);
         }
         for (Tree node : fZoneOrder) {
             if (loop.priv.count(node) || loop.bins.count(node)) {
                 CS(node);
             }
         }
-        const FirExp re = realValue(loop.re), im = realValue(loop.im);
-        size_t       k  = 0;
-        for (Tree b : loop.bins) {
-            const auto& former = elsewhere[k++];
-            fCompileProperty.clear(b);
-            fVectorProperty.clear(b);
-            if (former.first) {
-                fCompileProperty.set(b, former.first);
-            }
-            if (!former.second.empty()) {
-                fVectorProperty.set(b, former.second);
-            }
-        }
-        fBinCode = nullptr;
-
-        BinCloner cloner(P, place);
-        for (DeclareVarInst* dec : bin.fState) {
-            ArrayTyped* array = dynamic_cast<ArrayTyped*>(dec->fType);
-            Typed*      type  = array ? array->fType : dec->fType;
-            const int   size  = array ? array->fSize : 1;
-            cloner.fSizes[dec->getName()] = size;
-            pushDeclare(IB::genDecStructVar(BinCloner::arrayName(dec->getName()), IB::genArrayTyped(type, size * P)));
-        }
-        for (StatementInst* st : bin.fCode->fCode) {
-            c.push(st->clone(&cloner));
-        }
-        const FirExp frame = IB::genLoadStackVar(sp.fOutFrame);
-        const FirExp base  = sp.output(loop.out) * sp.outSize();
-        c.store(sp.array("fSpecOutR", base), frame + place, re.fValue->clone(&cloner));
-        c.store(sp.array("fSpecOutI", base), frame + place, im.fValue->clone(&cloner));
-        for (StatementInst* st : bin.fPost->fCode) {
-            c.push(st->clone(&cloner));
-        }
-    });
-    for (StatementInst* st : code->fCode) {
-        pushComputeDSPMethod(st);
+        re = realValue(loop.re);
+        im = realValue(loop.im);
+    }
+    BinCloner cloner(P, place);
+    for (DeclareVarInst* dec : bin.fState) {
+        ArrayTyped* array = dynamic_cast<ArrayTyped*>(dec->fType);
+        Typed*      type  = array ? array->fType : dec->fType;
+        const int   size  = array ? array->fSize : 1;
+        cloner.fSizes[dec->getName()] = size;
+        pushDeclare(IB::genDecStructVar(BinCloner::arrayName(dec->getName()), IB::genArrayTyped(type, size * P)));
+    }
+    const int      output = sp.output(loop.out);
+    const FirArray outR = sp.array("fSpecOutR", output * sp.outSize()), outI = sp.array("fSpecOutI", output * sp.outSize());
+    const FirExp   frame = IB::genLoadStackVar(sp.fOutFrame);
+    BlockInst*     code  = IB::genBlockInst();
+    FirBlock       c(code);
+    BinReads       reads(cloner.fSizes);
+    reads.fLocals = {placeName, sp.fInFrame, sp.fOutFrame};
+    for (const char* name : {"fSpecInR", "fSpecInI", "fSpecOutR", "fSpecOutI"}) {
+        reads.fArrays.insert(name + sp.fName);
+    }
+    for (const auto& kv : given) {
+        reads.fArrays.insert(kv.second.fName);
+    }
+    for (StatementInst* st : bin.fCode->fCode) {
+        st->accept(&reads);
+        c.push(st->clone(&cloner));
+    }
+    re->accept(&reads);
+    im->accept(&reads);
+    c.store(outR, frame + place, re->clone(&cloner));
+    c.store(outI, frame + place, im->clone(&cloner));
+    for (StatementInst* st : bin.fPost->fCode) {
+        st->accept(&reads);
+        c.push(st->clone(&cloner));
     }
     // the state of all the bins
     if (!bin.fClear->fCode.empty()) {
         BlockInst* clear = IB::genBlockInst();
         FirBlock(clear).loop(0, P, [&](FirBlock& c, FirExp place) {
-            BinCloner cloner(P, place);
-            for (DeclareVarInst* dec : bin.fState) {
-                cloner.fSizes[dec->getName()] = 1;
-            }
+            BinCloner cells(P, place);
+            cells.fSizes = cloner.fSizes;
             for (StatementInst* st : bin.fClear->fCode) {
-                c.push(st->clone(&cloner));
+                c.push(st->clone(&cells));
             }
         });
         for (StatementInst* st : clear->fCode) {
             pushClearMethod(st);
         }
     }
+
+    Spectral::Loop spread{code, placeName, output, int(loop.apart.size()), {}, {}};
+    BlockInst*     atP = IB::genBlockInst();
+    FirBlock       p(atP);
+    if (!loop.apart.empty()) {
+        // the bins of another form, computed at P, take their places when the loop has passed there
+        const FirArray kept(gGlobal->getFreshID("fSpecApart"), Address::kStruct);
+        const int      size = int(loop.apart.size());
+        pushDeclare(IB::genDecStructVar(kept.fName, IB::genArrayTyped(itfloat(), 2 * size)));
+        for (int k = 0; k < size; k++) {
+            tvec       ys;
+            Tree       clk, time;
+            int        n, r, d;
+            const bool exits = isSigSpecOut(loop.out, clk, time, n, r, d, ys);
+            faustassert(exits);
+            const FirExp yr = realValue(ys[2 * loop.apart[k].second]);
+            const FirExp yi = realValue(ys[2 * loop.apart[k].second + 1]);
+            p.store(kept, 2 * k, yr);
+            p.store(kept, 2 * k + 1, yi);
+        }
+        vector<int> places;
+        for (const auto& a : loop.apart) {
+            places.push_back(a.first);
+        }
+        spread.fKept   = kept;
+        spread.fPlaces = constantTable(gGlobal->getFreshID("SpecApart"), places);
+    }
+    if (reads.fOther || !spectralSpread(sp)) {
+        traceSpectralLoop(loop.n, reads.fOther ? "computed at the instant of P" : "one block");
+        p.loop(1, M, [&](FirBlock& c, FirExp at) {
+            c.push(IB::genDecStackVar(placeName, IB::genInt32Typed(), at.fValue));
+            c.push(code);
+        });
+        if (spread.fApart > 0) {
+            p.loop(0, spread.fApart, [&](FirBlock& c, FirExp k) {
+                const FirExp at = c.let("iPlace", spread.fPlaces[k]);
+                c.store(outR, frame + at, spread.fKept[k * 2]);
+                c.store(outI, frame + at, spread.fKept[k * 2 + 1]);
+            });
+        }
+    } else {
+        // the variables that the loop reads, as they are at the instant of P
+        map<string, pair<string, Address::AccessType>> fields;
+        for (const string& name : reads.fReads) {
+            const Typed::VarType type  = gGlobal->getVarType(name);
+            const string         field = gGlobal->getFreshID(isIntType(type) ? "iSpecCommon" : "fSpecCommon");
+            pushDeclare(IB::genDecStructVar(field, IB::genBasicTyped(type)));
+            fields[name] = {field, Address::kStruct};
+        }
+        struct Finder : public DispatchVisitor {
+            map<string, Address::AccessType> fAccess;
+            using DispatchVisitor::visit;
+            void visit(NamedAddress* address) override { fAccess[address->getName()] = address->getAccess(); }
+        } finder;
+        code->accept(&finder);
+        for (const auto& f : fields) {
+            p.push(IB::genStoreStructVar(f.second.first, IB::genLoadVar(f.first, finder.fAccess.at(f.first))));
+        }
+        Renamer renamer(fields);
+        spread.fCode = dynamic_cast<BlockInst*>(code->clone(&renamer));
+        faustassert(spread.fCode);
+        if (sp.fReached.empty()) {
+            sp.fReached = gGlobal->getFreshID("iSpecReached");
+            pushDeclare(IB::genDecStructVar(sp.fReached, IB::genInt32Typed()));
+            pushClearMethod(IB::genStoreStructVar(sp.fReached, IB::genInt32NumInst(0)));
+        }
+        p.push(IB::genStoreStructVar(sp.fReached, IB::genInt32NumInst(1)));
+        int cells = 0;
+        for (const auto& kv : cloner.fSizes) {
+            cells += kv.second;
+        }
+        string      names;
+        const auto  inlined = [](Tree t) {
+            vector<::Type> types;
+            for (int k = 0; k < t->arity(); k++) {
+                types.push_back(getCertifiedSigType(t->branch(k)));
+            }
+            return xtendedCodegen::inlineMathVersion(((xtended*)getUserData(t))->name(), types) >= 0;
+        };
+        sp.fLoopWeight += UnitWeights::place(
+            spectralPlaceOps(loop, int(loop.bins.size() + given.size()) + 2 * cells, inlined, names));
+        sp.fLoops.push_back(spread);
+    }
+    for (StatementInst* st : atP->fCode) {
+        pushComputeDSPMethod(st);
+    }
+}
+
+/// Whether the loops of the bins of a processing are spread over the grains that follow P
+bool InstructionsCompiler::spectralSpread(const Spectral& sp) const
+{
+    return !global::isOpt("FAUST_SPECTRAL_ONE_BLOCK") && !global::isOpt("FAUST_SPECTRAL_LOOP_AT_P") &&
+           spectralLoopSpan(sp.N, sp.R, sp.D) >= sp.fLayout.grain;
 }
 
 //============================= the work of the grains ==============================
@@ -517,12 +871,13 @@ struct InstructionsCompiler::SpectralWork {
     SpectralSchedule fSchedule;
     int              fPre, fPost;  ///< the numbers of slots
     FirFFT           fFFT;
-    FirArray         fTable, fWindows;
+    FirArray         fTable, fWindows, fPlaces;
 
     SpectralWork(InstructionsCompiler* comp, const Spectral& s)
         : sp(s),
           fSchedule(spectralSchedule(s.N, s.R, s.D, int(s.fInputs.size()), int(s.fOutputs.size()),
-                                     global::isOpt("FAUST_SPECTRAL_ONE_BLOCK"))),
+                                     global::isOpt("FAUST_SPECTRAL_ONE_BLOCK"), s.fLoopWeight,
+                                     s.fLoops.empty() ? 0 : spectralLoopSpan(s.N, s.R, s.D))),
           fPre(int(fSchedule.preStart.size()) - 1),
           fPost(int(fSchedule.postStart.size()) - 1),
           fFFT(comp->fftOfSize(s.M())),
@@ -542,6 +897,19 @@ struct InstructionsCompiler::SpectralWork {
             }
         }
         fTable = comp->constantTable("Schedule" + s.fName, tab);
+        if (!s.fLoops.empty()) {
+            // the places of the loops : the starts of the grains, then the places [low, high) of the entries
+            const int   slots = int(fSchedule.pStart.size());
+            vector<int> places;
+            for (int e : fSchedule.pStart) {
+                places.push_back(slots + 2 * e);
+            }
+            for (size_t e = 0; e < fSchedule.pLo.size(); e++) {
+                places.push_back(fSchedule.pLo[e]);
+                places.push_back(fSchedule.pHi[e]);
+            }
+            fPlaces = comp->constantTable("Places" + s.fName, places);
+        }
     }
 
     /// The units of a slot of a frame, whose starts are at the place start of the table. The stages up
@@ -550,6 +918,9 @@ struct InstructionsCompiler::SpectralWork {
     {
         vector<int> stages;
         for (int s = 0; s < int(fSchedule.stageKind.size()); s++) {
+            if (fSchedule.stageKind[s] == SpectralSchedule::kP) {
+                continue;  // the loops of the bins (bins)
+            }
             if ((fSchedule.stageKind[s] >= SpectralSchedule::kMerge ||
                  (fSchedule.stageKind[s] == SpectralSchedule::kR2 && isPost(s))) == inverse) {
                 stages.push_back(s);
@@ -596,7 +967,7 @@ struct InstructionsCompiler::SpectralWork {
                     const FirArray R = sp.array("fSpecInR", frame), I = sp.array("fSpecInI", frame);
                     c.when(r < N, [&](FirBlock& c) {
                         const FirExp first = c.let("iPlace", (r - (G - 1)) >> 1);
-                        c.loop(0, G / 2, [&](FirBlock& c, FirExp i) {
+                        c.parallel(0, G / 2, [&](FirBlock& c, FirExp i) {
                             const FirExp p = c.let("iPlace", first + i);
                             c.store(R, p, ring[i * 2] * fWindows[p]);
                             c.store(I, p, ring[i * 2 + 1] * fWindows[p + N / 2]);
@@ -607,6 +978,58 @@ struct InstructionsCompiler::SpectralWork {
                 });
             });
         });
+    }
+
+    /// The loops of the bins : the places of the grain j of the frame that reached P j grains before. A
+    /// frame computes its bins before the next one reaches P (spectralLoopSpan)
+    void bins(FirBlock& work) const
+    {
+        const SpectralLayout& l    = sp.fLayout;
+        const int             G    = l.grain, H = l.hop;
+        const FirExp          time = sp.fOutTime;
+        work.when(FirExp(IB::genLoadStructVar(sp.fReached)) == 1, [&](FirBlock& c) {
+            const FirExp slot = c.let("iSlot", ((time - l.dp) & (H - 1)) / G);
+            c.when(slot < int(fSchedule.pStart.size()) - 1, [&](FirBlock& c) {
+                auto frame = [&](const char* prefix, FirExp since, int frames) {
+                    return c.let(prefix, (((since & (l.span - 1)) / H) & (frames - 1)) * sp.stride());
+                };
+                const FirExp in  = frame("iSpecIn", time - (l.dp + sp.N) - slot * G, l.inFrames);
+                const FirExp out = frame("iSpecOut", time - l.dp - slot * G, l.outFrames);
+                const map<string, pair<string, Address::AccessType>> names{
+                    {sp.fInFrame, {nameOf(in), Address::kStack}}, {sp.fOutFrame, {nameOf(out), Address::kStack}}};
+                const FirExp e0 = c.let("iEntry", fPlaces[slot]), e1 = c.let("iEntry", fPlaces[slot + 1]);
+                c.loop(e0, e1, [&](FirBlock& c, FirExp e) {
+                    const FirExp lo = c.let("iFrom", fPlaces[e]), hi = c.let("iTo", fPlaces[e + 1]);
+                    for (const Spectral::Loop& loop : sp.fLoops) {
+                        c.parallel(lo, hi, [&](FirBlock& c, FirExp at) {
+                            Renamer renamer(names);
+                            c.push(IB::genDecStackVar(loop.fPlace, IB::genInt32Typed(), at.fValue));
+                            for (StatementInst* st : loop.fCode->fCode) {
+                                c.push(st->clone(&renamer));
+                            }
+                        });
+                        if (loop.fApart == 0) {
+                            continue;
+                        }
+                        c.loop(0, loop.fApart, [&](FirBlock& c, FirExp k) {
+                            const FirExp at   = c.let("iPlace", loop.fPlaces[k]);
+                            const FirExp base = loop.fOutput * sp.outSize();
+                            c.when((lo <= at) & (at < hi), [&](FirBlock& c) {
+                                c.store(sp.array("fSpecOutR", base), out + at, loop.fKept[k * 2]);
+                                c.store(sp.array("fSpecOutI", base), out + at, loop.fKept[k * 2 + 1]);
+                            });
+                        });
+                    }
+                }, 2);
+            });
+        });
+    }
+
+    static string nameOf(FirExp variable)
+    {
+        LoadVarInst* load = dynamic_cast<LoadVarInst*>(variable.fValue);
+        faustassert(load);
+        return load->getName();
     }
 
     /// The outputs : the grain that starts at the instant time - 1
@@ -646,7 +1069,7 @@ struct InstructionsCompiler::SpectralWork {
                         const FirExp from  = c.let("iFrom", i0 + ((i0 - o) & 1));
                         const FirExp pairs = c.let("iPairs", (i1 - from) >> 1);
                         const FirExp first = c.let("iPlace", (from - o) >> 1);
-                        c.loop(0, pairs, [&](FirBlock& c, FirExp k) {
+                        c.parallel(0, pairs, [&](FirBlock& c, FirExp k) {
                             const FirExp p = c.let("iPlace", first + k), i = c.let("iAt", from + k * 2);
                             c.store(sums, i, sums[i] + R[p] * fWindows[p + N]);
                             c.store(sums, i + 1, sums[i + 1] + I[p] * fWindows[p + (N + N / 2)]);
@@ -683,6 +1106,9 @@ void InstructionsCompiler::finishSpectrals()
         }
         if (sp.fOutWork) {
             FirBlock c(sp.fOutWork);
+            if (!sp.fLoops.empty()) {
+                work.bins(c);
+            }
             work.outputs(c);
         }
     }

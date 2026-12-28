@@ -562,7 +562,7 @@ struct InstructionsCompiler::ConvolveWork {
         const FirArray fre = sg.array("fFre", 0), fim = sg.array("fFim", 0);
         const FirExp   at    = c.let("iConvAt", (fNow & (sg.L - 1)) - (GR - 1));
         const FirExp   place = c.let("iPlace", (fSlot * sg.sg.nf + sg.count("iFrame")) * sg.W + (at >> 1));
-        c.loop(0, GR / 2, [&](FirBlock& c, FirExp k) {
+        c.parallel(0, GR / 2, [&](FirBlock& c, FirExp k) {
             const FirExp p = c.let("iPlace", place + k);
             c.store(fre, p, fInputs[k * 2]);
             c.store(fim, p, fInputs[k * 2 + 1]);
@@ -633,7 +633,7 @@ struct InstructionsCompiler::ConvolveWork {
         const FirExp   h    = c.let("iPart", frame.fSpectra + part * (2 * sg.W));
         const FirExp   last = part == sg.sg.P - 1;
         auto           bins = [&](FirBlock& c, bool first) {
-            c.loop(k0, k1, [&](FirBlock& c, FirExp p) {
+            c.parallel(k0, k1, [&](FirBlock& c, FirExp p) {
                 const FirExp xr = c.letReal("fX", frame.fre[p]), xi = c.letReal("fX", frame.fim[p]);
                 const FirExp hr = c.letReal("fH", g.fData[h + p]), hi = c.letReal("fH", g.fData[h + p + sg.W]);
                 const FirExp yr = xr * hr - xi * hi, yi = xr * hi + xi * hr;
@@ -685,7 +685,7 @@ struct InstructionsCompiler::ConvolveWork {
             x.push_back(c.letReal("fX", past[FirExp(0) - age - j]));
         }
         const FirExp at = c.let("iAt", h + age);
-        c.loop(0, GR, [&](FirBlock& c, FirExp i) {
+        c.parallel(0, GR, [&](FirBlock& c, FirExp i) {
             const FirExp k   = c.let("iAt", at + i);
             FirExp       sum = x[0] * g.fData[k];
             for (int j = 1; j < n; j++) {
@@ -708,7 +708,7 @@ struct InstructionsCompiler::ConvolveWork {
         const FirExp accus = c.let("iAccus", fSlot * (na * W));
         const FirExp p1    = c.let("iPlace", accus + (ac % na) * W + half);
         const FirExp p0    = c.let("iPlace", accus + ((ac + (na - 1)) % na) * W + half + L / 2);
-        c.loop(0, GR / 2, [&](FirBlock& c, FirExp k) {
+        c.parallel(0, GR / 2, [&](FirBlock& c, FirExp k) {
             c.store(fOutputs, k * 2, fOutputs[k * 2] + (are[p0 + k] + are[p1 + k]));
             c.store(fOutputs, k * 2 + 1, fOutputs[k * 2 + 1] + (aim[p0 + k] + aim[p1 + k]));
         });

@@ -23,6 +23,7 @@
 #include "exception.hh"
 #include "floats.hh"
 #include "global.hh"
+#include "xtendedCodegen.hh"
 
 using namespace std;
 
@@ -70,6 +71,17 @@ void FirBlock::set(FirExp var, FirExp value)
 
 void FirBlock::loop(FirExp from, FirExp to, const LoopBody& body, int step)
 {
+    loop(from, to, body, step, false);
+}
+
+void FirBlock::parallel(FirExp from, FirExp to, const LoopBody& body)
+{
+    xtendedCodegen::fNeedIndependentLoops = true;
+    loop(from, to, body, 1, true);
+}
+
+void FirBlock::loop(FirExp from, FirExp to, const LoopBody& body, int step, bool independent)
+{
     int        lo, hi;
     const bool known = from.isInt(lo) && to.isInt(hi);
     if (known && hi <= lo) {
@@ -81,7 +93,7 @@ void FirBlock::loop(FirExp from, FirExp to, const LoopBody& body, int step)
     BlockInst*      code = IB::genBlockInst();
     FirBlock        inner(code);
     body(inner, FirExp(dec->load()));
-    ForLoopInst* res = IB::genForLoopInst(dec, end, inc, code);
+    ForLoopInst* res = new ForLoopInst(dec, end, inc, code, false, independent);
     if (known) {
         push(res);
     } else {

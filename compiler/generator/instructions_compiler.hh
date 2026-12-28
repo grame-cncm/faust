@@ -165,6 +165,11 @@ class InstructionsCompiler : public virtual Garbageable {
     StatementInst* pushBinMethod(BinPart part, StatementInst* inst);
     void           planSpectralLoops(Tree L);
     void           generateSpectralLoop(const SpectralLoop& loop, Spectral& sp);
+    struct BinScope;
+    FirArray       binNumbers(Tree param, const std::vector<Tree>& values);
+    std::map<Tree, FirArray, treeorder> binConstants(const SpectralLoop& loop,
+                                                     const std::map<Tree, FirArray, treeorder>& numbers);
+    bool           spectralSpread(const Spectral& sp) const;
 
     void         findSpectrals(const std::vector<Tree>& order);
     FirArray     spectralWindows(int N, int R);

@@ -498,7 +498,10 @@ class CInstVisitor : public TextInstVisitor {
             c99_declare_inst->accept(this);
         }
 
-        if (gGlobal->gClang && !inst->fIsRecursive) {
+        if (inst->fIndependent) {
+            *fOut << "FAUST_INDEPENDENT_LOOP";
+            tab(fTab, *fOut);
+        } else if (gGlobal->gClang && !inst->fIsRecursive) {
             *fOut << "#pragma clang loop vectorize(enable) interleave(enable)";
             tab(fTab, *fOut);
         }

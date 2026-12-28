@@ -46,6 +46,7 @@ int xtendedCodegen::zeroLiteral(ValueInst* v)
 bool xtendedCodegen::fNeedMinMaxHelpers = false;
 bool xtendedCodegen::fNeedFmodHelpers   = false;
 bool xtendedCodegen::fNeedMemoHelpers   = false;
+bool xtendedCodegen::fNeedIndependentLoops = false;
 std::string xtendedCodegen::fNeedFirColumns;
 
 bool xtendedCodegen::fNeedInlineMath[xtendedCodegen::kInlineMathCount] = {};
@@ -409,6 +410,21 @@ static inline REAL faustfirrow(const REAL* c, const REAL* x)
             }
         }
         out << "#endif\n";
+    }
+    if (fNeedIndependentLoops) {
+        fNeedIndependentLoops = false;
+        out << "#ifndef FAUST_INDEPENDENT_LOOP\n"
+               "/* No iteration of the loop that follows writes what another one reads or writes. */\n"
+               "#if defined(__clang__)\n"
+               "#define FAUST_INDEPENDENT_LOOP _Pragma(\"clang loop vectorize(assume_safety)\")\n"
+               "#elif defined(__GNUC__)\n"
+               "#define FAUST_INDEPENDENT_LOOP _Pragma(\"GCC ivdep\")\n"
+               "#elif defined(_MSC_VER)\n"
+               "#define FAUST_INDEPENDENT_LOOP __pragma(loop(ivdep))\n"
+               "#else\n"
+               "#define FAUST_INDEPENDENT_LOOP\n"
+               "#endif\n"
+               "#endif\n";
     }
     if (fNeedMemoHelpers) {
         fNeedMemoHelpers = false;

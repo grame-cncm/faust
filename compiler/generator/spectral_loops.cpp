@@ -22,6 +22,7 @@
 #include "spectral_loops.hh"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <iostream>
 #include <sstream>
@@ -29,8 +30,10 @@
 #include "computeSignals.hh"
 #include "exception.hh"
 #include "ppsig.hh"
+#include "prim2.hh"
 #include "signals.hh"
 #include "sigtyperules.hh"
+#include "xtended.hh"
 
 namespace {
 
@@ -250,6 +253,25 @@ void checkSharedNumbers(std::vector<SpecAlign>& al)
     }
 }
 
+/// Whether a number of the template that has another value in a member is 0, 1 or -1
+bool neutralParameter(const std::vector<SpecAlign>& al)
+{
+    for (const SpecAlign& a : al) {
+        if (!a.aligned) {
+            continue;
+        }
+        for (const auto& kv : a.image) {
+            int    i;
+            double r;
+            if (kv.first != kv.second && ((isSigInt(kv.first, &i) && std::abs(i) <= 1) ||
+                                          (isSigReal(kv.first, &r) && (float(r) == 0 || std::fabs(float(r)) == 1)))) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 }  // namespace
 
 void traceSpectralLoop(int n, const std::string& what)
@@ -260,7 +282,8 @@ void traceSpectralLoop(int n, const std::string& what)
     }
 }
 
-std::vector<SpectralLoop> findSpectralLoops(Tree L, Zones& zones, const std::function<void(Tree)>& inZone)
+std::vector<SpectralLoop> findSpectralLoops(Tree L, Zones& zones, const std::function<void(Tree)>& inZone,
+                                            bool plainNumbers)
 {
     std::vector<SpectralLoop> loops;
     // the nodes of the program and their parents, the outputs of the spectral processings
@@ -308,7 +331,11 @@ std::vector<SpectralLoop> findSpectralLoops(Tree L, Zones& zones, const std::fun
         std::vector<SpecAlign> al;
         std::string            why;
         int                    fewest = m;
-        for (int candidate : {1, m - 1, m / 2 + 1, m / 3 + 1}) {
+        std::vector<int>       candidates{1, m - 1, m / 2 + 1, m / 3 + 1};
+        if (plainNumbers && m >= 16) {
+            candidates.insert(candidates.end(), {m - 2, m - 3, m / 2 + 3, m / 3 + 2});
+        }
+        for (int candidate : candidates) {
             const int              kT = bin[candidate];
             std::vector<SpecAlign> trial(m);
             for (int c = 1; c < m; c++) {
@@ -318,6 +345,12 @@ std::vector<SpectralLoop> findSpectralLoops(Tree L, Zones& zones, const std::fun
                                                       trial[c].walk(ys[2 * kT + 1], ys[2 * bin[c] + 1]));
             }
             checkSharedNumbers(trial);
+            if (plainNumbers && neutralParameter(trial)) {
+                if (why.empty()) {
+                    why = "a number of a bin is 0, 1 or -1";
+                }
+                continue;
+            }
             int apart = 0;
             for (int c = 1; c < m; c++) {
                 if (!trial[c].aligned) {
@@ -461,4 +494,74 @@ std::vector<SpectralLoop> findSpectralLoops(Tree L, Zones& zones, const std::fun
         loops.push_back(sl);
     }
     return loops;
+}
+
+// the operations of a sine or a cosine written without a call (printInlineMath, xtendedCodegen.cpp)
+static const int kInlineCallOperations = 14;
+
+// the exponent of a power that powprim.hh writes as products : an integer constant from 0 to 8,
+// integer or real
+static bool smallPower(Tree e, int& k)
+{
+    double r;
+    if (isSigReal(e, &r) && r >= 0 && r <= 8 && r == int(r)) {
+        k = int(r);
+        return true;
+    }
+    return isSigInt(e, &k) && k >= 0 && k <= 8;
+}
+
+UnitWeights::PlaceOps spectralPlaceOps(const SpectralLoop& loop, int accesses, const std::function<bool(Tree)>& inlined,
+                                       std::string& names)
+{
+    UnitWeights::PlaceOps      ops;
+    std::map<std::string, int> calls;  // the functions called -> the number of calls
+    ops.access = 2 + accesses;
+    for (Tree t : loop.priv) {
+        if (!isList(t) && t->getType() != nullptr && getCertifiedSigType(t)->variability() == kKonst) {
+            continue;  // computed when the sampling rate is known
+        }
+        int    op, ne = 0;
+        double base2 = 0;
+        Tree   x, y, ff, largs;
+        tvec   V;
+        if (isSigBinOp(t, &op, x, y) && (op == kDiv || op == kRem)) {
+            if (op == kRem && getCertifiedSigType(t)->nature() == kReal) {
+                calls["fmod"]++;
+            } else {
+                ops.div++;
+            }
+        } else if (xtended* f = (xtended*)getUserData(t)) {
+            const std::string name = f->name();
+            if (inlined(t)) {
+                ops.arith += kInlineCallOperations;
+            } else if (name == "sqrt") {
+                ops.sqrt++;
+            } else if (name == "min" || name == "max" || name == "abs") {
+                ops.arith++;
+            } else if (name == "pow" && smallPower(t->branch(1), ne)) {
+                ops.arith += std::max(1, ne - 1);  // x^k, k from 0 to 8 : products (powprim.hh)
+            } else if (name == "pow" && (isSigInt(t->branch(0), &ne) || isSigReal(t->branch(0), &base2)) &&
+                       (ne == 2 || base2 == 2.0)) {
+                calls["exp"]++;  // 2^x : exp2 (powprim.hh), at the weight of exp
+            } else {
+                calls[name]++;
+            }
+        } else if (isSigFFun(t, ff, largs)) {
+            calls[ffname(ff)]++;
+        } else if (isSigFIR(t, V) || isSigIIR(t, V)) {
+            ops.arith += 2 * int(V.size());
+        } else if (isIrmNode(t)) {
+            ops.arith += 3;
+        } else {
+            ops.arith++;
+        }
+    }
+    std::ostringstream printed;
+    for (const auto& f : calls) {
+        ops.calls += f.second * UnitWeights::function(f.first);
+        printed << (printed.tellp() > 0 ? "," : "") << f.first << ":" << f.second;
+    }
+    names = printed.str();
+    return ops;
 }

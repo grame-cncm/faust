@@ -154,6 +154,8 @@ struct FirArray {
 class FirBlock {
     BlockInst* fBlock;
 
+    void loop(FirExp from, FirExp to, const std::function<void(FirBlock&, FirExp)>& body, int step, bool independent);
+
    public:
     typedef std::function<void(FirBlock&)>         Body;
     typedef std::function<void(FirBlock&, FirExp)> LoopBody;
@@ -177,6 +179,8 @@ class FirBlock {
     /// for (i = from ; i < to ; i += step) : the code is after a test, since the interpreter
     /// computes the body of a loop before its first test
     void loop(FirExp from, FirExp to, const LoopBody& body, int step = 1);
+    /// The same loop, whose iterations are independent (ForLoopInst::fIndependent)
+    void parallel(FirExp from, FirExp to, const LoopBody& body);
     /// for (i = last ; i >= 0 ; i--), last >= 0
     void loopDown(FirExp last, const LoopBody& body);
     void when(FirExp test, const Body& body);

@@ -239,7 +239,7 @@ void FirFFT::pairs(FirBlock& c, bool inverse, const FirArray& R, const FirArray&
         const FirExp h2 = c.let("iHalf", h >> 1);
         const FirExp lo = c.let("iLow", firSelect(u0 > h2 + 1, u0, h2 + 1));
         const FirExp hi = c.let("iHigh", firSelect(u1 < h + 1, u1, h + 1));
-        c.loop(lo, hi, [&](FirBlock& c, FirExp u) {
+        c.parallel(lo, hi, [&](FirBlock& c, FirExp u) {
             const FirExp p  = c.let("iPlace", u + h2 - 1);
             const FirExp q  = c.let("iMirror", h * 3 - 1 - p);
             const FirExp zr = c.letReal("fR", R[p]), zi = c.letReal("fI", I[p]);
@@ -263,7 +263,7 @@ void FirFFT::unit(FirBlock& c, int stage, int Q, const FirArray& R, const FirArr
         case kInv4:
             c.loop(b0, b1, [&](FirBlock& c, FirExp b) {
                 const FirExp a = c.let("iBlock", b * (4 * Q));
-                c.loop(k0, k1, [&](FirBlock& c, FirExp k) {
+                c.parallel(k0, k1, [&](FirBlock& c, FirExp k) {
                     const FirExp at = c.let("iPlace", a + k);
                     (stage == kFwd4) ? fwd4(c, Q, R, I, at, k) : inv4(c, Q, R, I, at, k);
                 });
@@ -271,13 +271,13 @@ void FirFFT::unit(FirBlock& c, int stage, int Q, const FirArray& R, const FirArr
             break;
         case kFwd4Q1:
         case kInv4Q1:
-            c.loop(b0, b1, [&](FirBlock& c, FirExp b) {
+            c.parallel(b0, b1, [&](FirBlock& c, FirExp b) {
                 const FirExp a = c.let("iBlock", b * 4);
                 (stage == kFwd4Q1) ? fwd4(c, 1, R, I, a, 0) : inv4(c, 1, R, I, a, 0);
             });
             break;
         case kR2:
-            c.loop(b0, b1, [&](FirBlock& c, FirExp b) {
+            c.parallel(b0, b1, [&](FirBlock& c, FirExp b) {
                 const FirExp a  = c.let("iBlock", b * 2);
                 const FirExp xr = c.letReal("fR", R[a]), xi = c.letReal("fI", I[a]);
                 const FirExp yr = c.letReal("fR", R[a + 1]), yi = c.letReal("fI", I[a + 1]);
