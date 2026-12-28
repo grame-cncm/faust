@@ -436,7 +436,7 @@ std::vector<SpectralLoop> findSpectralLoops(Tree L, Zones& zones, const std::fun
             for (Tree x : own[c]) {
                 Tree rid, rbody;
                 const bool signal = !isList(x) && !isNil(x) && !(isRec(x, rid, rbody) && rbody);
-                if (signal && getCertifiedSigType(x)->variability() < kSamp) {
+                if (signal && getSigType(x) && getSigType(x)->variability() < kSamp) {
                     // a constant or a control of the bin, a function of its numbers : the code outside
                     // the loop computes it on demand, for a reader of its own
                     continue;
