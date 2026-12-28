@@ -17,6 +17,16 @@ check-sequencer-timestamp:
 	  "$$tmp/test" || status=1; \
 	done; exit $$status
 
+.PHONY: check-combiner-timestamp
+check-combiner-timestamp:
+	@set -eu; status=0; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+	for precision in float double; do \
+	  $(CXX) $(CXXFLAGS) -std=c++11 -ffp-contract=off -DFAUSTFLOAT=$$precision \
+	    -I"$(ARCH)" combiner-timestamp.cpp -o "$$tmp/test"; \
+	  echo "DSP combiner timestamp ($$precision)"; \
+	  "$$tmp/test" || status=1; \
+	done; exit $$status
+
 .PHONY: check-sr-adapter-reset
 check-sr-adapter-reset:
 	@set -eu; status=0; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
