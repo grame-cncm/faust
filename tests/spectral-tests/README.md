@@ -229,6 +229,14 @@ every bin apart, and `--reference FAUST_SPECTRAL_NO_LOOP` compares the two
 codes bit for bit (`make check-loop`). `FAUST_SPECTRAL_LOOP_TRACE=1` tells, for
 each output, whether its bins have a loop, or why not.
 
+The bins may differ by their numbers (`random * c(k)`), which the loop reads
+in a table, or in arrays written when the sampling rate is known. Less than half
+of them may have another form (`k * x` is `x` when `k` is 1) : they are
+computed apart, at the instant of P. The programs "numbers", "frequencies", "ranks",
+"integers", "delays" and "smoother of the bins" check these cases, and
+`spectral-construct-check.py` fails, in ocpp, when a program that should have
+its loop does not (`LEFT` names the others).
+
 `spectral-nesting-check.py` checks the construction nested with the other
 clock regions. The regions compose: a region is a circuit of the clock where
 it is placed, and the model of a nesting composes the model of the

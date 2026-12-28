@@ -377,6 +377,10 @@ void InstructionsCompiler::planSpectralLoops(Tree L)
         return;
     }
     for (const SpectralLoop& loop : findSpectralLoops(L, *fZones, [](Tree) {})) {
+        if (!loop.params.empty() || !loop.apart.empty()) {
+            traceSpectralLoop(loop.n, "refused : a bin has numbers or a form of its own");
+            continue;
+        }
         bool plain = true;
         for (Tree t : loop.priv) {
             Tree path, x, y, z, u, tb;

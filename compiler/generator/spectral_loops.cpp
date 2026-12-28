@@ -26,9 +26,11 @@
 #include <iostream>
 #include <sstream>
 
+#include "computeSignals.hh"
 #include "exception.hh"
 #include "ppsig.hh"
 #include "signals.hh"
+#include "sigtyperules.hh"
 
 namespace {
 
@@ -67,11 +69,29 @@ void spectralChildren(Tree t, F f)
     }
 }
 
+/// two numbers of the same nature
+bool sameNumbers(Tree a, Tree b)
+{
+    int    ia, ib;
+    double ra, rb;
+    return (isSigInt(a, &ia) && isSigInt(b, &ib)) || (isSigReal(a, &ra) && isSigReal(b, &rb));
+}
+
+/// a node whose value depends on the past
+bool holdsState(Tree t)
+{
+    int  i;
+    Tree x, y, g;
+    tvec v;
+    return isProj(t, &i, g) || isSigDelay(t, x, y) || isSigIIR(t, v) || (isSigFIR(t, v) && v.size() > 2) || isIrmNode(t);
+}
+
 /// a node of the template aligned with the node of a bin : its image, a node of the bin
 struct SpecAlign {
     int                              kT = 0, kB = 0;  // the bins of the template and of the member
     std::unordered_map<Tree, Tree>   image;
     std::string                      why;
+    bool                             aligned = false;  // the member is computed as the template
 
     bool walk(Tree a, Tree b)
     {
@@ -82,7 +102,7 @@ struct SpecAlign {
             return it->second == b;
         }
         image[a] = b;
-        if (a == b) {
+        if (a == b || sameNumbers(a, b)) {
             return true;
         }
         Tree ca, ta, xa, cb, tb, xb;
@@ -119,7 +139,20 @@ struct SpecAlign {
             why                  = "two nodes of different operators : " + pa + " and " + pb;
             return false;
         }
+        // a number that gives the form of the node, and not a value : the length of a delay, the data of a
+        // node of the computation form, a foreign function
+        Tree       xs, ds, ff = nullptr, largs;
+        int        length;
+        const bool last = (isSigDelay(a, xs, ds) && isSigInt(ds, &length)) || isComputeSignal(a);
+        isSigFFun(a, ff, largs);
         for (int k = 0; k < a->arity(); k++) {
+            if ((last && k == a->arity() - 1) || (ff != nullptr && a->branch(k) == ff)) {
+                if (a->branch(k) != b->branch(k)) {
+                    why = "two nodes of different forms : " + printed(a);
+                    return false;
+                }
+                continue;
+            }
             if (!walk(a->branch(k), b->branch(k))) {
                 return false;
             }
@@ -127,6 +160,95 @@ struct SpecAlign {
         return true;
     }
 };
+
+/// The nodes of the template that a member does not reach below a node that it shares with the template
+std::vector<Tree> templateNodes(const std::vector<SpecAlign>& al)
+{
+    std::unordered_set<Tree> seen;
+    std::vector<Tree>        nodes;
+    for (const SpecAlign& a : al) {
+        if (!a.aligned) {
+            continue;
+        }
+        for (const auto& kv : a.image) {
+            if (seen.insert(kv.first).second) {
+                nodes.push_back(kv.first);
+            }
+        }
+    }
+    std::sort(nodes.begin(), nodes.end(), [](Tree a, Tree b) { return a->serial() < b->serial(); });
+    return nodes;
+}
+
+/// Sets apart the members in which a number of the template has two values : the walk of a member stops
+/// at a node that it shares with the template, whose numbers have there the values of the template
+void checkSharedNumbers(std::vector<SpecAlign>& al)
+{
+    // the numbers that differ in a member, by member
+    const int                      m = int(al.size());
+    std::vector<std::vector<Tree>> moved(m);
+    bool                           any = false;
+    for (int c = 1; c < m; c++) {
+        for (const auto& kv : al[c].image) {
+            if (al[c].aligned && kv.first != kv.second && sameNumbers(kv.first, kv.second)) {
+                moved[c].push_back(kv.first);
+                any = true;
+            }
+        }
+    }
+    if (!any) {
+        return;
+    }
+    // the numbers below a node of the template
+    auto numbers = [](Tree t) {
+        std::unordered_set<Tree> seen, found;
+        std::vector<Tree>        st{t};
+        while (!st.empty()) {
+            Tree x = st.back();
+            st.pop_back();
+            if (!seen.insert(x).second || isSigSpecBin(x)) {
+                continue;
+            }
+            if (sameNumbers(x, x)) {
+                found.insert(x);
+            } else {
+                spectralChildren(x, [&](Tree y) { st.push_back(y); });
+            }
+        }
+        return found;
+    };
+    for (Tree a : templateNodes(al)) {
+        if (sameNumbers(a, a) || isSigSpecBin(a)) {
+            continue;
+        }
+        bool             own = false;  // a node that the loop computes
+        std::vector<int> sharing;      // the members that share it with the template
+        for (int c = 1; c < m; c++) {
+            if (!al[c].aligned) {
+                continue;
+            }
+            if (auto it = al[c].image.find(a); it != al[c].image.end()) {
+                if (it->second != a) {
+                    own = true;
+                } else if (!moved[c].empty()) {
+                    sharing.push_back(c);
+                }
+            }
+        }
+        if (!own || sharing.empty()) {
+            continue;
+        }
+        const std::unordered_set<Tree> below = numbers(a);
+        for (int c : sharing) {
+            for (Tree x : moved[c]) {
+                if (below.count(x)) {
+                    al[c].aligned = false;
+                    al[c].why     = "a number of the template that has two values in a member";
+                }
+            }
+        }
+    }
+}
 
 }  // namespace
 
@@ -174,7 +296,6 @@ std::vector<SpectralLoop> findSpectralLoops(Tree L, Zones& zones, const std::fun
         }
         auto refuse = [&](const std::string& why) { traceSpectralLoop(n, "refused : " + why); };
         // the members by place : the place c holds the bin rev c
-        const int         kT = specReverse(1, m);
         std::vector<int>  bin(m, 0);
         for (int c = 1; c < m; c++) {
             bin[c] = specReverse(c, m);
@@ -182,88 +303,144 @@ std::vector<SpectralLoop> findSpectralLoops(Tree L, Zones& zones, const std::fun
         SpectralLoop sl;
         sl.out = out;
         sl.n   = n;
-        sl.re  = ys[2 * kT];
-        sl.im  = ys[2 * kT + 1];
-        std::vector<SpecAlign> al(m);
-        bool                   ok = true;
+        // the template : the bin of the place 1, or the one of a few others that leaves the fewest bins
+        // apart
+        std::vector<SpecAlign> al;
         std::string            why;
-        for (int c = 2; c < m && ok; c++) {
-            al[c].kT = kT;
-            al[c].kB = bin[c];
-            ok       = al[c].walk(sl.re, ys[2 * bin[c]]) && al[c].walk(sl.im, ys[2 * bin[c] + 1]);
-            why      = al[c].why;
+        int                    fewest = m;
+        for (int candidate : {1, m - 1, m / 2 + 1, m / 3 + 1}) {
+            const int              kT = bin[candidate];
+            std::vector<SpecAlign> trial(m);
+            for (int c = 1; c < m; c++) {
+                trial[c].kT      = kT;
+                trial[c].kB      = bin[c];
+                trial[c].aligned = c == candidate || (trial[c].walk(ys[2 * kT], ys[2 * bin[c]]) &&
+                                                      trial[c].walk(ys[2 * kT + 1], ys[2 * bin[c] + 1]));
+            }
+            checkSharedNumbers(trial);
+            int apart = 0;
+            for (int c = 1; c < m; c++) {
+                if (!trial[c].aligned) {
+                    if (why.empty()) {
+                        why = trial[c].why;
+                    }
+                    apart++;
+                }
+            }
+            if (apart < fewest) {
+                fewest = apart;
+                sl.re  = ys[2 * kT];
+                sl.im  = ys[2 * kT + 1];
+                al     = std::move(trial);
+            }
+            if (fewest == 0) {
+                break;
+            }
         }
-        if (!ok) {
+        if (2 * fewest >= m) {  // the loop computes one half of the bins at least
             refuse(why);
             continue;
         }
-        // the nodes of the template : common when every member has it, a bin read, or its own
-        std::vector<Tree> nodes;
-        for (const auto& kv : al[2].image) {
-            nodes.push_back(kv.first);
+        for (int c = 1; c < m; c++) {
+            if (!al[c].aligned) {
+                sl.apart.push_back({c, bin[c]});
+            }
         }
-        std::sort(nodes.begin(), nodes.end(), [](Tree a, Tree b) { return a->serial() < b->serial(); });
+        bool ok = true;
+        // the nodes of the template : common when every member has it, a number of the bin, a bin read,
+        // or its own
+        const std::vector<Tree> nodes = templateNodes(al);
         for (Tree a : nodes) {
-            int same = 0, diff = 0;
-            for (int c = 2; c < m; c++) {
-                auto it = al[c].image.find(a);
-                if (it == al[c].image.end()) {
-                    continue;
+            // the walk of a member stops at the nodes that it shares with the template
+            bool every = true;
+            for (int c = 1; c < m; c++) {
+                if (auto it = al[c].image.find(a); al[c].aligned && it != al[c].image.end()) {
+                    every = every && it->second == a;
                 }
-                (it->second == a ? same : diff)++;
             }
-            if (same > 0 && diff > 0) {
-                ok  = false;
-                why = "a node of the template shared with a member";
-                break;
-            }
-            if (diff == 0) {
+            if (every) {
                 sl.commons.insert(a);
             } else if (isSigSpecBin(a)) {
                 sl.bins.insert(a);
+            } else if (sameNumbers(a, a)) {
+                std::vector<Tree>& values = sl.params[a];
+                values.assign(m, a);
+                for (int c = 1; c < m; c++) {
+                    if (auto it = al[c].image.find(a); al[c].aligned && it != al[c].image.end()) {
+                        values[c] = it->second;
+                    }
+                }
             } else {
                 sl.priv.insert(a);
             }
         }
-        if (!ok) {
-            refuse(why);
-            continue;
-        }
-        // the nodes of each member : its own, read by its own nodes or by the output alone
-        Tree                          block = zones.zoneOf(Zones::exitKey(out));
+        // the nodes of the members : read by the nodes of the members or by the output alone. Two members
+        // with the same numbers may share a node, that the loop computes for each of them
+        Tree block = zones.zoneOf(Zones::exitKey(out));
         inZone(block);
-        std::unordered_map<Tree, int> owner;
+        std::unordered_set<Tree>       owned;
         std::vector<std::vector<Tree>> own(m);
-        for (int c = 1; c < m && ok; c++) {
-            auto add = [&](Tree x) {
-                auto [it, fresh] = owner.emplace(x, c);
-                if (!fresh && it->second != c) {
-                    ok  = false;
-                    why = "a node shared by two members";
-                }
-                own[c].push_back(x);
-            };
+        for (int c = 1; c < m; c++) {
+            if (!al[c].aligned) {
+                continue;
+            }
             for (Tree a : nodes) {
-                if (sl.commons.count(a)) {
+                if (sl.commons.count(a) || sl.params.count(a)) {
                     continue;
                 }
-                add(c == 1 ? a : al[c].image.at(a));
+                // a member that shares a node with the template shares the nodes below it
+                auto it = al[c].image.find(a);
+                Tree x  = (it == al[c].image.end()) ? a : it->second;
+                if (owned.insert(x).second) {
+                    own[c].push_back(x);
+                }
+                if (!sl.params.empty() && !isSigSpecBin(a)) {
+                    sl.images[a].push_back(x);
+                }
+            }
+        }
+        // the nodes read outside the members too : the scalar code computes them for itself, with what
+        // they read, and the loop again for its bins. Not a state nor a function of a bin, which would
+        // be the work of the bins done twice
+        std::unordered_set<Tree> both;
+        std::vector<Tree>        outside;
+        for (int c = 1; c < m; c++) {
+            for (Tree x : own[c]) {
+                for (Tree q : parents[x]) {
+                    if (q != out && !owned.count(q) && both.insert(x).second) {
+                        outside.push_back(x);
+                    }
+                }
+            }
+        }
+        while (!outside.empty() && ok) {
+            Tree x = outside.back();
+            outside.pop_back();
+            if (isSigSpecBin(x)) {
+                continue;
+            }
+            spectralChildren(x, [&](Tree y) {
+                if (isSigSpecBin(y) || holdsState(y)) {
+                    ok = ok && !owned.count(y);
+                }
+                if (owned.count(y) && both.insert(y).second) {
+                    outside.push_back(y);
+                }
+            });
+            if (holdsState(x) || !ok) {
+                ok  = false;
+                why = "a node of a member read outside its member : " + printed(x);
             }
         }
         for (int c = 1; c < m && ok; c++) {
             for (Tree x : own[c]) {
-                bool alone = true;
-                for (Tree q : parents[x]) {
-                    auto it = owner.find(q);
-                    alone   = alone && (q == out || (it != owner.end() && it->second == c));
-                }
-                if (!alone && !isSigSpecBin(x)) {
-                    ok  = false;
-                    why = "a node of a member read outside its member : " + printed(x);
-                    break;
-                }
                 Tree rid, rbody;
                 const bool signal = !isList(x) && !isNil(x) && !(isRec(x, rid, rbody) && rbody);
+                if (signal && getCertifiedSigType(x)->variability() < kSamp) {
+                    // a constant or a control of the bin, a function of its numbers : the code outside
+                    // the loop computes it on demand, for a reader of its own
+                    continue;
+                }
                 if (signal) {
                     inZone(zones.zoneOf(x));
                 }
@@ -272,7 +449,7 @@ std::vector<SpectralLoop> findSpectralLoops(Tree L, Zones& zones, const std::fun
                     why = "a node of a member outside the block of the output : " + printed(x);
                     break;
                 }
-                if (alone) {
+                if (!both.count(x)) {
                     sl.members.push_back(x);  // a bin read elsewhere too is also computed by the scalar code
                 }
             }

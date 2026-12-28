@@ -181,6 +181,47 @@ def hold(x, st):
     return [y], (c, y)
 
 
+def int32(x):
+    return (np.asarray(x, dtype=np.int64) + 2 ** 31) % 2 ** 32 - 2 ** 31
+
+
+def random_phases(x, st):
+    r = int32(12345 + (st if st is not None else 0) * 1103515245)
+    k = np.arange(len(x), dtype=np.int64)
+    ph = np.pi * int32(r * (1013 * k * k + 211 * k + 1)) / 2147483648.0
+    return [np.abs(x) * np.exp(1j * ph)], int(r)
+
+
+def frequencies(x, N):
+    f = np.arange(N // 2 + 1) * 48000 / N
+    return [x * ((f >= 8000 * 0.375 + 0.5) & (f <= 15000.5)) * np.log10(f / 101 + 1)]
+
+
+def integers(x, st):
+    k = np.arange(len(x), dtype=np.int64)
+    r = int32((st if st is not None else 0) * (2 * k + 1) + 12345)  # no bin is above 1e9
+    q = np.fmod(r, 1000)
+    a = np.fmod(r, 7) * 0.1 + (r & (k + 3)) * 0.01 + (r >> (k % 7 + 1)) / 2147483648.0
+    y = (q + 0.5) / 11
+    p = np.fmod(r, 50) + 0.5
+    b = (y - np.floor(y)) + 0.01 * np.trunc(q * 0.37 + 0.01) + np.interp(p, [0, 9, 20], [0, 0.3, 1])
+    return [x.real * a + 1j * x.imag * (b + np.minimum(p, k) * 0.01)], r
+
+
+def smoother(x, st, v):
+    m = np.abs(x)
+    y = (1 - v) * m + v * (st if st is not None else 0.0)
+    return [x * y], y
+
+
+def delays(x, st):
+    past = [x] + (st if st is not None else [np.zeros_like(x)] * 3)
+    return [np.choose(np.arange(len(x)) % 3, past[1:4])], past[:3]
+
+
+# the programs whose bins have several forms, each of less than half of the bins, or delays of several
+# lengths, and no loop in ocpp
+LEFT = {"complex filter", "delays of the bins"}
 PROGRAMS = {
     "identity": ("si.bus(N + 2)", 1, 1, lambda X, st, N, R, t: ([X[0]], st)),
     "complex filter": (
@@ -233,6 +274,46 @@ PROGRAMS = {
         2, 1,
         lambda X, st, N, R, t: ([X[0] * X[1]], st),
     ),
+    "numbers of the bins": (
+        "par(k, M + 1, \\(re, im).(mag(re, im) * cos(ph(k)), mag(re, im) * sin(ph(k))))"
+        " with { r = +(12345) ~ *(1103515245); mag(re, im) = sqrt(re * re + im * im);"
+        " ph(k) = ma.PI * (r * (1013 * k * k + 211 * k + 1)) / 2147483648.0; }",
+        1, 1,
+        lambda X, st, N, R, t: random_phases(X[0], st),
+    ),
+    "frequencies of the bins": (
+        "par(k, M + 1, (*(w(k)), *(w(k))))"
+        " with { g = hslider(\"g\", 0.5, 0, 1, 0.001); f(k) = k * ma.SR / N;"
+        " w(k) = ((f(k) >= 8000 * g + 0.5) & (f(k) <= 15000.5)) * log10(f(k) / 101 + 1); }",
+        1, 1,
+        lambda X, st, N, R, t: (frequencies(X[0], N), st),
+    ),
+    "ranks of the bins": (
+        "par(k, M + 1, (*(k * v), *(k * v))) with { v = hslider(\"v\", 0.5, 0, 1, 0.25); }",
+        1, 1,
+        lambda X, st, N, R, t: ([X[0] * np.arange(N // 2 + 1) * control_at(t)], st),
+    ),
+    "integers of the bins": (
+        "par(k, M + 1, bin(k)) with {"
+        " bin(k, re, im) = re * a, im * (b + min(p, k) * 0.01) with {"
+        " r = (_ * (2 * k + 1) + 12345 + (re > 1e9)) ~ _; q = r % 1000; p = (r % 50) + 0.5;"
+        " a = (r % 7) * 0.1 + (r & (k + 3)) * 0.01 + (r >> (k % 7 + 1)) / 2147483648.0;"
+        " b = ma.frac((q + 0.5) / 11) + 0.01 * int(q * 0.37 + 0.01)"
+        " + (p : ba.bpf.start(0, 0) : ba.bpf.point(9, 0.3) : ba.bpf.end(20, 1)); }; }",
+        1, 1,
+        lambda X, st, N, R, t: integers(X[0], st),
+    ),
+    "delays of the bins": (
+        "par(k, M + 1, (@(k % 3 + 1), @(k % 3 + 1)))",
+        1, 1,
+        lambda X, st, N, R, t: delays(X[0], st),
+    ),
+    "smoother of the bins": (
+        "par(k, M + 1, \\(re, im).(re * y(re, im), im * y(re, im)))"
+        " with { v = hslider(\"v\", 0.5, 0, 1, 0.25); y(re, im) = sqrt(re * re + im * im) : si.smooth(v); }",
+        1, 1,
+        lambda X, st, N, R, t: smoother(X[0], st, control_at(t)),
+    ),
     "two outputs": (
         "si.bus(N + 2) <: (si.bus(N + 2), par(k, N + 2, *(0.5)))",
         1, 2,
@@ -258,10 +339,12 @@ def run(faust, cxx, repo, cwd, text, options, total, cxxflags, thr):
     (cwd / "main.cpp").write_text(HARNESS)
     env = dict(os.environ)
     env.setdefault("FAUST_LIB_PATH", str(repo / "libraries"))
+    env["FAUST_SPECTRAL_LOOP_TRACE"] = "1"
     r = subprocess.run([str(faust), "-lang", "ocpp", *options, "t.dsp", "-o", "generated.cpp"],
                        cwd=cwd, capture_output=True, text=True, env=env)
     if r.returncode != 0:
         return f"not compiled : {r.stderr.strip()[:300]}"
+    (cwd / "loops.txt").write_text(r.stderr)
     precision = ["-DFAUSTFLOAT=double"] if "-double" in options else ["-DFAUSTFLOAT=float"]
     b = subprocess.run([cxx, "-std=c++17", *cxxflags, *precision, "-I", str(repo / "architecture"), "main.cpp", "-o", "main"],
                        cwd=cwd, capture_output=True, text=True)
@@ -344,6 +427,11 @@ def main():
                              args.cxxflags.split(), thr)
                     if isinstance(ys, str):
                         print(f"{tag:48s}  FAIL {ys}")
+                        failures += 1
+                        continue
+                    refused = [l for l in (cwd / "loops.txt").read_text().splitlines() if "refused" in l]
+                    if name not in LEFT and N >= 32 and args.plant is None and "cpp" not in options and refused:
+                        print(f"{tag:48s}  FAIL no loop : {refused[0]}")
                         failures += 1
                         continue
                     ms = model(xs, N, R, d, lambda X, st, t: proc(X, st, N, R, t), nout)

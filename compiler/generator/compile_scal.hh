@@ -42,6 +42,7 @@
 #include "property.hh"
 #include "selectGuards.hh"
 #include "sigtyperules.hh"
+#include "spectral_loops.hh"
 
 ////////////////////////////////////////////////////////////////////////
 /**
@@ -50,6 +51,12 @@
 ///////////////////////////////////////////////////////////////////////
 
 class xtendedCodegen;
+
+/// The helper of the class header for an Int32 operation that may leave Int32 (binOpWraps,
+/// sumLayout.hh), nullptr for the other operations
+const char* wrapHelper(int opcode);
+/// A real constant as C++ source, in the precision of the program
+std::string realLiteral(double r);
 
 class ScalarCompiler : public Compiler {
     friend class LoopSplitEmitter;  // -ls experimental loop-split emission
@@ -141,6 +148,7 @@ class ScalarCompiler : public Compiler {
         FamilyPlan plan;                      ///< commons (read as they are) and priv (the template's nodes)
         Tree       re = nullptr, im = nullptr;  ///< the outputs of the template bin
         TreeSet    bins;                      ///< the bins of the template, read at the place c
+        SpectralLoop loop;                    ///< the alignment of the bins (spectral_loops.hh)
         int        n  = 0;
         int        id = 0;
     };
@@ -294,6 +302,9 @@ class ScalarCompiler : public Compiler {
     std::string                   generateFamilySum(Tree sig);
     std::string                   famExpr(FamCtx& g, Tree t);
     std::string                   famHist(FamCtx& g, Tree x, int k);
+    std::string famConstant(FamCtx& g, Tree t);
+    std::string famParam(FamCtx& g, int k);
+    bool famBinExpr(FamCtx& g, Tree t, const std::function<std::string(Tree)>& operand, std::string& e);
 
    public:
     ScalarCompiler(const std::string& name, const std::string& super, int numInputs, int numOutputs)

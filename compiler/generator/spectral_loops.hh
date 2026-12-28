@@ -22,7 +22,9 @@
 #pragma once
 
 #include <functional>
+#include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "tree.hh"
@@ -36,6 +38,10 @@
  * read, the code of the bins 1 .. N/2 - 1 is one loop over the places : the code of the template, that
  * reads the place c of the frames, and whose states are arrays of N/2 + 1 cells. The other places, the
  * bins 0 and N/2, are computed apart.
+ *
+ * A number of the template that has another value in another bin is a parameter : the loop reads its
+ * values, one per place, in a table. Less than half of the bins may have another form, k * x being x when k is 1 : they
+ * are computed apart, like the bins 0 and N/2, and their places keep the numbers of the template.
  */
 struct SpectralLoop {
     Tree              out = nullptr;               ///< the output, a SpecOut
@@ -45,6 +51,12 @@ struct SpectralLoop {
     TreeSet           priv;                        ///< the nodes of the template, that each bin has for itself
     TreeSet           bins;                        ///< the bins that the template reads, at the place c
     std::vector<Tree> members;                     ///< the nodes of all the bins that the loop computes
+    std::vector<std::pair<int, int>> apart;        ///< the bins of another form : their places and their numbers
+    /// a parameter of the template -> its number at each place 1 .. N/2 - 1 (the cell 0 is not used)
+    std::map<Tree, std::vector<Tree>, treeorder> params;
+    /// a node of the template -> the nodes aligned with it in the other bins, when there are parameters :
+    /// what holds for the node of the template alone (its interval) does not hold for the loop
+    std::map<Tree, std::vector<Tree>, treeorder> images;
 };
 
 /// The loops of the signals L, in the order of their outputs. The nodes of a bin are read by this bin

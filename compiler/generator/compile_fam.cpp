@@ -30,6 +30,7 @@
 #include "mixForm.hh"
 #include "sumLayout.hh"
 #include "global.hh"
+#include "irm_weight.hh"
 #include "ppsig.hh"
 #include "prim2.hh"
 #include "unit_weights.hh"
@@ -89,12 +90,24 @@ struct ScalarCompiler::FamCtx {
     std::string                                      cellValue;
     // the calls of the body that are written without a call of the libm
     int                                              inlineCalls = 0;
+    TreeSet                                          inlined;
     // a trial when the families are planned (famWritable) : the same refusals as the writing,
     // without generating the code of a node read from outside or of a call
     bool                                             dry = false;
     // the loop of the bins of a spectral processing : the past of any node is kept, not only the
-    // past of a state
+    // past of a state, and a member may hold integers
     bool                                             history = false;
+    // the numbers of a bin of a spectral processing, read in tables, and the types of the nodes
+    // that hold for every bin
+    const SpectralLoop*                              bins = nullptr;
+    std::set<int>                                    usedParams, declared;
+    std::map<Tree, int, treeorder>                   paramIndex;
+    std::map<std::string, std::string>               stateType;  // state -> int, when it is not real
+    // the constants of a bin that depend on the sampling rate : tables written when it is known
+    bool                                             atInit = false;  // in the loop that writes them
+    std::map<Tree, std::string, treeorder>           constants;
+    /// a node that every bin reads as it is : the alignment names the highest ones only
+    bool shared(Tree t) const { return history && !plan->priv.count(t) && !paramIndex.count(t); }
     // the loop of the bins of a spectral processing : the block of P, where the commons the loop
     // reads are kept in fields (the slots after P read them there)
     std::string                                      commonBlock;
@@ -102,6 +115,30 @@ struct ScalarCompiler::FamCtx {
     std::string local() { return subst("fFam$0L$1", T(id), T(locals++)); }
     // the type of a local of the body
     std::string lty() const { return vec ? vty : ty; }
+    bool        isInt(Tree t) const { return history && getCertifiedSigType(t)->nature() == kInt; }
+    std::string lty(Tree t) const { return isInt(t) ? "int" : lty(); }
+    /// The type of a node, with an interval that holds in every member
+    ::Type typeOf(Tree t) const
+    {
+        ::Type ty0 = getCertifiedSigType(t);
+        if (bins == nullptr) {
+            return ty0;
+        }
+        const std::vector<Tree>* nodes = nullptr;
+        if (auto it = bins->images.find(t); it != bins->images.end()) {
+            nodes = &it->second;
+        } else if (auto ip = bins->params.find(t); ip != bins->params.end()) {
+            nodes = &ip->second;
+        }
+        if (nodes == nullptr) {
+            return ty0;
+        }
+        interval i = ty0->getInterval();
+        for (Tree x : *nodes) {
+            i = itv::reunion(i, getCertifiedSigType(x)->getInterval());
+        }
+        return ty0->promoteInterval(i);
+    }
     // the member's cell of an array : its element, or the four lanes from it loaded into a local
     std::string at(const std::string& a, const std::string& i)
     {
@@ -458,6 +495,12 @@ std::string ScalarCompiler::famHist(FamCtx& g, Tree x, int k)
         g.need[key]           = std::max(g.need[key], k);
         return g.at(subst("$0_$1", key, T(k)), "c");
     }
+    if (Tree ix, ip; g.history && isIrmNode(x, ix, ip)) {
+        famExpr(g, x);  // the state is updated this iteration
+        const std::string key = g.stateKey(x, 0);
+        g.need[key]           = std::max(g.need[key], k);
+        return g.at(subst("$0_$1", key, T(k)), "c");
+    }
     int  i;
     Tree grp, W, defs;
     if (isProj(x, &i, grp)) {
@@ -480,16 +523,188 @@ std::string ScalarCompiler::famHist(FamCtx& g, Tree x, int k)
             // the value reads the past of another node : it is computed before the arrays are
             // shifted, one after the other
             const std::string l = g.local();
-            g.body.push_back(subst("$0 $1 = $2;", g.lty(), l, v));
+            g.body.push_back(subst("$0 $1 = $2;", g.lty(x), l, v));
             v = g.val[x] = l;
         }
         const std::string key = g.stateKey(x, 0);
+        g.stateType[key]      = g.lty(x);
         g.stateValue[key]     = v;
         g.need[key]           = std::max(g.need[key], k);
         return g.at(subst("$0_$1", key, T(k)), "c");
     }
     g.fail("history of a node that is not a state");
     return "0";
+}
+
+/// A constant of the bins that depends on the sampling rate, the node t of the template : a table of
+/// the class, written for every place when the sampling rate is known
+std::string ScalarCompiler::famConstant(FamCtx& g, Tree t)
+{
+    if (auto it = g.constants.find(t); it != g.constants.end()) {
+        return subst("$0[c]", it->second);
+    }
+    FamCtx k;
+    k.id = g.id, k.P = g.P, k.ty = g.ty, k.plan = g.plan, k.dry = g.dry, k.history = true, k.bins = g.bins;
+    k.paramIndex        = g.paramIndex;
+    k.uses              = g.uses;
+    k.atInit            = true;
+    const std::string e = famExpr(k, t);
+    if (k.failed) {
+        g.fail(k.reason);
+        return "0";
+    }
+    const std::string name = subst("fFam$0K$1", T(g.id), T(int(g.constants.size())));
+    g.constants[t]         = name;
+    if (!g.dry) {
+        std::string code;
+        for (int p : k.usedParams) {
+            code += famParam(g, p);
+        }
+        code += subst(" for (int c = 1; c < $0; c++) {", T(g.P - 1));
+        for (const std::string& l : k.body) {
+            code += " " + l;
+        }
+        fClass->addDeclCode(subst("$0 \t$1[$2];", g.lty(t), name, T(g.P)));
+        fClass->addInitCode(subst("{$0 $1[c] = $2; } }", code, name, e));
+    }
+    return subst("$0[c]", name);
+}
+
+/// The table of a number of the bins, declared in the class once, read by the pointer t<k>
+std::string ScalarCompiler::famParam(FamCtx& g, int k)
+{
+    for (const auto& kv : g.bins->params) {
+        if (g.paramIndex.at(kv.first) != k) {
+            continue;
+        }
+        int               i;
+        const bool        isInt = isSigInt(kv.first, &i);
+        const std::string type  = isInt ? "int" : g.ty;
+        const std::string name  = subst("fFam$0T$1", T(g.id), T(k));
+        if (g.declared.insert(k).second) {
+            std::string cells = "0";
+            for (size_t c = 1; c < kv.second.size(); c++) {
+                double v;
+                cells += (c % 16 == 0) ? ",\n\t\t" : ", ";
+                cells += isInt ? (isSigInt(kv.second[c], &i), T(i)) : (isSigReal(kv.second[c], &v), realLiteral(v));
+            }
+            fClass->addDeclCode(subst("static const $0* $1() {\n\tstatic const $0 t[$2] = {$3};\n\treturn t;\n}", type,
+                                      name, T(int(kv.second.size())), cells));
+        }
+        return subst(" const $0* __restrict t$1 = $2();", type, T(k), name);
+    }
+    faustassert(false);
+    return "";
+}
+
+/**
+ * The nodes that a family of filters does not hold and that the bins of a spectral processing may
+ * hold, written as in the scalar code (compile_scal.cpp) : the conversions, the smoother, the
+ * fractional parts, the phase, the functions by pieces and the foreign functions. operand gives an
+ * operand that is read twice.
+ */
+bool ScalarCompiler::famBinExpr(FamCtx& g, Tree t, const std::function<std::string(Tree)>& operand, std::string& e)
+{
+    const std::string one = realLiteral(1.0);
+    Tree              x, y, ff, largs;
+    bool              flag;
+    tvec              th, rg;
+    IrmForm           form;
+    if (isSigIntCast(t, x)) {
+        e = subst("int(+$0)", famExpr(g, x));
+        return true;
+    }
+    if (isCfIrm(t, x, y, form)) {
+        // y@1 + (1 - p) * (x - y@1), in the form of the node (generateIRM)
+        if (form == IrmForm::kError) {
+            g.fail("a smoother written by its error");
+            return true;
+        }
+        const std::string key  = g.stateKey(t, 0);
+        const std::string prev = subst("$0_1[c]", key);
+        g.need[key]            = std::max(g.need[key], 1);
+        const std::string sx   = operand(x);
+        Tree              w    = irmInputWeight(y);
+        if (form == IrmForm::kWeightedInput) {
+            const std::string sp = operand(y);
+            e                    = subst("($0 + $1 * $2)", sx, sp, prev);
+        } else if (form == IrmForm::kFromStateWeight) {
+            const std::string sp = operand(y);
+            e                    = subst("($0 + $1 * ($2 - $0))", prev, sp, sx);
+        } else if (form == IrmForm::kWeighted) {
+            const std::string sp = operand(y);
+            e                    = subst("((($0 - $1) * $2) + $1 * $3)", one, sp, sx, prev);
+        } else if (form == IrmForm::kFromX) {
+            const std::string sp = operand(y);
+            e                    = subst("($0 + $1 * ($2 - $0))", sx, sp, prev);
+        } else {
+            const std::string sw = w ? operand(w) : subst("($0 - $1)", one, operand(y));
+            e                    = subst("($0 + $1 * ($2 - $0))", prev, sw, sx);
+        }
+        const std::string l = g.local();
+        g.body.push_back(subst("$0 $1 = $2;", g.lty(t), l, e));
+        g.stateValue[key] = l;
+        e = g.val[t] = l;
+        return true;
+    }
+    auto call = [&](xtended* p, const std::vector<std::string>& args, const std::vector<::Type>& types) {
+        return g.dry ? std::string("f()") : static_cast<xtendedCodegen*>(p)->generateCode(fClass, args, types);
+    };
+    const bool cfrac = isSigCfrac(t, x);
+    if (cfrac || isCfFrac(t, x, flag)) {
+        xtended*          round = cfrac ? gGlobal->gRintPrim : flag ? gGlobal->gFloorApproxPrim : gGlobal->gFloorPrim;
+        const std::string sx    = operand(x);
+        const std::string sr    = call(round, {sx}, {g.typeOf(x)});
+        e                       = subst("($0 - $1)", sx, sr);
+        return true;
+    }
+    if (isSigTpt(t, x)) {
+        e = subst("($0 / ($0 + $1))", operand(x), one);
+        return true;
+    }
+    if (isCfPhase(t, x, y, flag)) {
+        const bool        isInt = g.isInt(x) && g.isInt(y);
+        const std::string sx    = operand(x);
+        std::string       sp    = operand(y);
+        std::string       sr;
+        if (isInt) {
+            sr = subst("$2(($0 % $1))", sx, sp, ifloat());
+            sp = subst("$1($0)", sp, ifloat());
+        } else {
+            sr = call(gGlobal->gFmodPrim, {sx, sp}, {g.typeOf(x), g.typeOf(y)});
+        }
+        e = (isInt && flag) ? subst("($0 * ($1 / $2))", sr, one, sp) : subst("($0 / $1)", sr, sp);
+        return true;
+    }
+    if (isSigBpf(t, x, th, rg)) {
+        const std::string        sx = operand(x);
+        std::vector<std::string> st, sr;
+        for (Tree u : th) {
+            st.push_back(famExpr(g, u));
+        }
+        for (Tree u : rg) {
+            sr.push_back(famExpr(g, u));
+        }
+        e = sr.back();
+        for (size_t k = th.size(); k-- > 0;) {
+            e = subst("(($0 < $1) ? $2 : $3)", sx, st[k], sr[k], e);
+        }
+        return true;
+    }
+    if (isSigFFun(t, ff, largs)) {
+        if (!g.dry) {
+            addIncludeFile(ffincfile(ff));
+            addLibrary(fflibfile(ff));
+        }
+        std::string args;
+        for (int k = 0; k < ffarity(ff); k++) {
+            const std::string a = famExpr(g, nth(largs, k));
+            args += (k > 0 ? ", " : "") + a;
+        }
+        e = subst("$0($1)", ffname(ff), args);
+        return true;
+    }
+    return false;
 }
 
 std::string ScalarCompiler::famExpr(FamCtx& g, Tree t)
@@ -509,11 +724,28 @@ std::string ScalarCompiler::famExpr(FamCtx& g, Tree t)
     auto keep = [&](const std::string& e) {
         if (g.uses[t] > 1) {
             const std::string l = g.local();
-            g.body.push_back(subst("$0 $1 = $2;", g.lty(), l, e));
+            g.body.push_back(subst("$0 $1 = $2;", g.lty(t), l, e));
             return g.val[t] = l;
         }
         return g.val[t] = e;
     };
+    // an operand that a definition reads twice, in a local unless it is a name or a number
+    auto operand = [&](Tree x) {
+        const std::string e = famExpr(g, x);
+        if (e.find_first_of("(+-*/ ?") == std::string::npos) {
+            return e;
+        }
+        const std::string l = g.local();
+        g.body.push_back(subst("$0 $1 = $2;", g.lty(x), l, e));
+        return g.val[x] = l;
+    };
+    if (auto it = g.paramIndex.find(t); it != g.paramIndex.end()) {
+        g.usedParams.insert(it->second);
+        return g.val[t] = subst("t$0[c]", T(it->second));  // a number of the bin
+    }
+    if (g.history && !g.atInit && g.plan->priv.count(t) && getCertifiedSigType(t)->variability() == kKonst) {
+        return g.val[t] = famConstant(g, t);
+    }
     if (auto it = g.slotIndex.find(t); it != g.slotIndex.end()) {
         if (g.uniform[it->second]) {
             return g.val[t] = g.dry ? std::string("o") : CS(t);
@@ -525,11 +757,13 @@ std::string ScalarCompiler::famExpr(FamCtx& g, Tree t)
         g.usedSlots.insert(it->second);
         return g.val[t] = g.at(subst("fFam$0T$1", T(g.id), T(it->second)), g.idx);
     }
-    if (g.plan->commons.count(t)) {
+    if (g.plan->commons.count(t) || g.shared(t)) {
         if (g.dry) {
             return g.val[t] = "o";
         }
-        const std::string v = CS(t);  // what the family reads from outside is the tree's node
+        // what the family reads from outside is the tree's node ; an operand of it, that its occurrences
+        // did not see, is stored at its rate
+        const std::string v = g.plan->commons.count(t) ? CS(t) : operandAtRate(t);
         int               iv;
         double            rv;
         if (g.commonBlock.empty() || isSigInt(t, &iv) || isSigReal(t, &rv)) {
@@ -564,10 +798,13 @@ std::string ScalarCompiler::famExpr(FamCtx& g, Tree t)
         ScalarCompiler* fC;
         FamCtx&         fG;
         Tree            fNode;
-        bool            real = true;  // a family is real (famCheck)
+        bool            real = true;  // a family is real (famCheck), a bin may hold integers
 
         bool fixed(Tree c)
         {
+            if (fG.paramIndex.count(c)) {
+                return false;
+            }
             auto it = fG.slotIndex.find(c);
             return it == fG.slotIndex.end() || fG.uniform[it->second];
         }
@@ -581,6 +818,7 @@ std::string ScalarCompiler::famExpr(FamCtx& g, Tree t)
         {
             const std::string key = fG.stateKey(fNode, 0);
             fG.need[key]          = std::max(fG.need[key], d);
+            fG.stateType[key]     = fG.lty(fNode);
             return fG.at(subst("$0_$1", key, T(d)), "c");
         }
         std::string tap(int d)
@@ -602,32 +840,34 @@ std::string ScalarCompiler::famExpr(FamCtx& g, Tree t)
         // negation read on a fixed coefficient, computed outside the loop
         std::string coef(Tree c, bool)
         {
-            if (fG.plan->priv.count(c) || fG.slotIndex.count(c) || fG.aslotIndex.count(c)) {
+            // the bins of a spectral processing read what they share in the fields of P
+            if (fG.history || fG.plan->priv.count(c) || fG.slotIndex.count(c) || fG.aslotIndex.count(c)) {
                 return fC->famExpr(fG, c);
             }
             return fG.dry ? std::string("o") : fC->CS(c);
         }
-        std::string mul(const std::string& a, const std::string& b) { return subst("($0 * $1)", a, b); }
-        std::string add(const std::string& a, const std::string& b) { return subst("($0 + $1)", a, b); }
-        std::string sub(const std::string& a, const std::string& b) { return subst("($0 - $1)", a, b); }
-        std::string neg(const std::string& a) { return subst("(-$0)", a); }
-        std::string negAdd(const std::string& a, const std::string& b) { return subst("(-($0 + $1))", a, b); }
+        // an int filter wraps, as in the scalar code
+        std::string mul(const std::string& a, const std::string& b) { return subst(real ? "($0 * $1)" : "faust_wrap_mul($0, $1)", a, b); }
+        std::string add(const std::string& a, const std::string& b) { return subst(real ? "($0 + $1)" : "faust_wrap_add($0, $1)", a, b); }
+        std::string sub(const std::string& a, const std::string& b) { return subst(real ? "($0 - $1)" : "faust_wrap_sub($0, $1)", a, b); }
+        std::string neg(const std::string& a) { return real ? subst("(-$0)", a) : subst("faust_wrap_sub(0, $0)", a); }
+        std::string negAdd(const std::string& a, const std::string& b) { return neg(add(a, b)); }
         std::string zero() { return "0"; }
     };
     tvec V;
     if (isSigIIR(t, V)) {
-        Ops               ops{this, g, t};
+        Ops               ops{this, g, t, !g.isInt(t)};
         const std::string e = emitIIR<std::string>(t, V, ops);
         if (g.failed) {
             return "0";
         }
         const std::string l = g.local();
-        g.body.push_back(subst("$0 $1 = $2;", g.lty(), l, e));
+        g.body.push_back(subst("$0 $1 = $2;", g.lty(t), l, e));
         g.stateValue[g.stateKey(t, 0)] = l;
         return g.val[t] = l;
     }
     if (isSigFIR(t, V)) {
-        Ops ops{this, g, t};
+        Ops ops{this, g, t, !g.isInt(t)};
         return keep(emitFIR<std::string>(t, V, ops));
     }
     Tree x, y;
@@ -669,7 +909,8 @@ std::string ScalarCompiler::famExpr(FamCtx& g, Tree t)
             g.defState[grp][j]   = 1;
             const std::string e  = famExpr(g, hd(l));
             const std::string lv = g.local();
-            g.body.push_back(subst("$0 $1 = $2;", g.lty(), lv, e));
+            g.body.push_back(subst("$0 $1 = $2;", g.lty(hd(l)), lv, e));
+            g.stateType[g.stateKey(grp, j)]  = g.lty(hd(l));
             g.projVal[grp][j]                = lv;
             g.stateValue[g.stateKey(grp, j)] = lv;
             g.defState[grp][j]               = 2;
@@ -698,10 +939,41 @@ std::string ScalarCompiler::famExpr(FamCtx& g, Tree t)
     if (isSigBinOp(t, &op, a, b)) {
         const std::string ca = famExpr(g, a);
         const std::string cb = famExpr(g, b);
+        if (g.isInt(t)) {
+            // the defined form of an operation that may leave Int32, as in the scalar code
+            IntRange       ra = intRange(g.typeOf(a)), rb = intRange(g.typeOf(b)), rr;
+            const bool     arith = op == kAdd || op == kSub || op == kMul;
+            const bool     shift = op == kLsh || op == kARsh || op == kLRsh;
+            if ((arith && intOpWraps(op, ra, rb, rr)) || (shift && shiftWraps(op, ra, rb))) {
+                return keep(subst("$0($1, $2)", wrapHelper(op), ca, cb));
+            }
+        }
         return keep(subst("($0 $1 $2)", ca, gBinOpTable[op]->fName, cb));
+    }
+    if (isSigNeg(t, a) && g.isInt(t)) {
+        return keep(subst("faust_wrap_mul(-1, $0)", famExpr(g, a)));
     }
     if (isSigNeg(t, a)) {
         return keep(subst("(-$0)", famExpr(g, a)));
+    }
+    if (isSigSum(t, V) && g.isInt(t)) {
+        // the chain of the node modulo 2^32 : the same value whatever its order
+        std::string acc;
+        for (Tree u : V) {
+            Tree              x2;
+            const bool        sub = !acc.empty() && isSigNeg(u, x2);
+            const std::string e   = famExpr(g, sub ? x2 : u);
+            acc = acc.empty() ? e : subst(sub ? "faust_wrap_sub($0, $1)" : "faust_wrap_add($0, $1)", acc, e);
+        }
+        return keep(acc);
+    }
+    if (isSigProd(t, V) && g.isInt(t)) {
+        std::string acc;
+        for (Tree u : V) {
+            const std::string e = famExpr(g, u);
+            acc                 = acc.empty() ? e : subst("faust_wrap_mul($0, $1)", acc, e);
+        }
+        return keep(acc);
     }
     if (isSigSum(t, V)) {
         // the layout of emitSum (sumLayout.hh) : the chain of the node, a negated term
@@ -797,11 +1069,14 @@ std::string ScalarCompiler::famExpr(FamCtx& g, Tree t)
         std::vector<::Type>      types;
         for (int k = 0; k < t->arity(); k++) {
             args.push_back(famExpr(g, t->branch(k)));
-            types.push_back(getCertifiedSigType(t->branch(k)));
+            types.push_back(g.typeOf(t->branch(k)));
         }
-        xtendedCodegen::CallSite site(isPairedCall(t));
+        // in the loop of the bins, the sine and the cosine of one argument take their inline
+        // versions : without a call, the loop computes several bins at once
+        xtendedCodegen::CallSite site(isPairedCall(t) && !g.history);
         if (xtendedCodegen::inlineMathVersion(p->name(), types) >= 0) {
             g.inlineCalls++;
+            g.inlined.insert(t);
         }
         if (g.dry) {
             return keep("f()");
@@ -810,6 +1085,11 @@ std::string ScalarCompiler::famExpr(FamCtx& g, Tree t)
     }
     if (isSigFloatCast(t, x)) {
         return keep(subst("$0($1)", ifloat(), famExpr(g, x)));
+    }
+    if (g.history) {
+        if (std::string e; famBinExpr(g, t, operand, e)) {
+            return g.failed ? std::string("0") : isIrmNode(t) ? e : keep(e);
+        }
     }
     MixForm form;
     if (isCfMix(t, sel, s0, s1, form)) {
@@ -1414,6 +1694,7 @@ void ScalarCompiler::planSpecLoops(Tree L)
         sl.plan.commons = found.commons;
         sl.plan.priv    = found.priv;
         sl.bins         = found.bins;
+        sl.loop         = found;
         // the loop written as a trial
         FamCtx g;
         specLoopSetup(g, sl, true);
@@ -1428,9 +1709,13 @@ void ScalarCompiler::planSpecLoops(Tree L)
             traceSpectralLoop(sl.n, "refused : " + g.reason);
             continue;
         }
-        traceSpectralLoop(sl.n, std::to_string(sl.n / 2 - 1) + " bins, " + std::to_string(sl.plan.priv.size()) +
+        traceSpectralLoop(sl.n, std::to_string(sl.n / 2 - 1 - int(found.apart.size())) + " bins, " + std::to_string(sl.plan.priv.size()) +
                                     " nodes per bin, " + std::to_string(sl.plan.commons.size()) + " commons, " +
-                                    std::to_string(g.need.size()) + " states");
+                                    std::to_string(g.need.size()) + " states" +
+                                    (found.apart.empty() ? std::string()
+                                                         : ", " + std::to_string(found.apart.size()) + " bins apart") +
+                                    (g.usedParams.empty() ? std::string()
+                                                          : ", " + std::to_string(g.usedParams.size()) + " parameters"));
         fFamPrivate.insert(found.members.begin(), found.members.end());
         fSpecLoops.emplace(found.out, sl);
     }
@@ -1444,6 +1729,10 @@ void ScalarCompiler::specLoopSetup(FamCtx& g, const SpecLoop& sl, bool dry)
     g.plan    = &sl.plan;
     g.dry     = dry;
     g.history = true;
+    g.bins    = &sl.loop;
+    for (const auto& kv : sl.loop.params) {
+        g.paramIndex.emplace(kv.first, int(g.paramIndex.size()));
+    }
     for (Tree b : sl.bins) {
         if (dry) {
             g.val[b] = "o";
@@ -1462,7 +1751,7 @@ void ScalarCompiler::specLoopSetup(FamCtx& g, const SpecLoop& sl, bool dry)
     while (!st.empty()) {
         Tree t = st.back();
         st.pop_back();
-        if (!visited.insert(t).second || g.val.count(t) || sl.plan.commons.count(t)) {
+        if (!visited.insert(t).second || g.val.count(t) || g.shared(t) || g.paramIndex.count(t)) {
             continue;
         }
         Tree id, body;
@@ -1479,6 +1768,9 @@ void ScalarCompiler::specLoopSetup(FamCtx& g, const SpecLoop& sl, bool dry)
         g.uses[sl.re]++;
     }
 }
+
+// the operations of a sine or a cosine written without a call (printInlineMath, xtendedCodegen.cpp)
+static const int kInlineCallOperations = 14;
 
 // the exponent of a power that powprim.hh writes as products : an integer constant from 0 to 8,
 // integer or real
@@ -1522,11 +1814,14 @@ void ScalarCompiler::emitSpecLoop(Tree out, const std::string& base, const std::
     // the weight of a place for the schedule, from its operations by class (unit_weights.hh)
     UnitWeights::PlaceOps      ops;
     std::map<std::string, int> calls;  // the functions called -> the number of calls
-    ops.access = 2 + int(sl.bins.size());
+    ops.access = 2 + int(sl.bins.size()) + int(g.usedParams.size() + g.constants.size());
     for (const auto& kv : g.need) {
         ops.access += 2 * kv.second;
     }
     for (Tree t : sl.plan.priv) {
+        if (!isList(t) && t->getType() != nullptr && getCertifiedSigType(t)->variability() == kKonst) {
+            continue;  // computed when the sampling rate is known
+        }
         int    op, ne = 0;
         double base2 = 0;
         Tree   x, y, ff, largs;
@@ -1539,7 +1834,9 @@ void ScalarCompiler::emitSpecLoop(Tree out, const std::string& base, const std::
             }
         } else if (xtended* f = (xtended*)getUserData(t)) {
             const std::string name = f->name();
-            if (name == "sqrt") {
+            if (g.inlined.count(t)) {
+                ops.arith += kInlineCallOperations;
+            } else if (name == "sqrt") {
                 ops.sqrt++;
             } else if (name == "min" || name == "max" || name == "abs") {
                 ops.arith++;
@@ -1555,6 +1852,8 @@ void ScalarCompiler::emitSpecLoop(Tree out, const std::string& base, const std::
             calls[ffname(ff)]++;
         } else if (isSigFIR(t, V) || isSigIIR(t, V)) {
             ops.arith += 2 * int(V.size());
+        } else if (isIrmNode(t)) {
+            ops.arith += 3;
         } else {
             ops.arith++;
         }
@@ -1570,7 +1869,9 @@ void ScalarCompiler::emitSpecLoop(Tree out, const std::string& base, const std::
     std::ostringstream shifts;
     for (const auto& kv : g.need) {
         for (int k = 1; k <= kv.second; k++) {
-            fClass->addDeclCode(subst("$0 \t$1_$2[$3];", g.ty, kv.first, T(k), T(g.P)));
+            const auto it = g.stateType.find(kv.first);
+            fClass->addDeclCode(
+                subst("$0 \t$1_$2[$3];", it == g.stateType.end() ? g.ty : it->second, kv.first, T(k), T(g.P)));
             fClass->addClearCode(subst("for (int c = 0; c < $1; c++) { $0_$2[c] = 0; }", kv.first, T(g.P), T(k)));
         }
         for (int k = kv.second; k >= 2; k--) {
@@ -1592,6 +1893,9 @@ void ScalarCompiler::emitSpecLoop(Tree out, const std::string& base, const std::
     f << "// a place weighs " << weight << " : " << ops.access << " accesses, " << ops.arith << " operations, " << ops.div
       << " divisions, " << ops.sqrt << " square roots, calls " << (calls.empty() ? "-" : names.str()) << "\n";
     f << "void " << fn << "(int slot, int iSpecI, int iSpecO) {\n";
+    for (int k : g.usedParams) {
+        f << "\t" << famParam(g, k).substr(1) << "\n";
+    }
     f << "\tconst int* t = " << helper << "Places();\n";
     std::set<std::string> frames;
     for (Tree b : sl.bins) {
@@ -1611,6 +1915,25 @@ void ScalarCompiler::emitSpecLoop(Tree out, const std::string& base, const std::
     f << "\t\tconst int lo = t[t[0] + 2 + 2 * e], hi = t[t[0] + 3 + 2 * e];\n";
     f << subst("\t\tfor (int c = lo; c < hi; c++) {$0 p$1R[c] = $2; p$1I[c] = $3;$4 }\n", bodyCode, base, re, im,
                shifts.str());
+    if (!sl.loop.apart.empty()) {
+        // the bins of another form, computed at P, take their places when the loop has passed there
+        const std::string kept = subst("fFam$0Apart", T(g.id));
+        const int         size = int(sl.loop.apart.size());
+        std::string       places;
+        fClass->addDeclCode(subst("$0 \t$1[$2];", g.ty, kept, T(2 * size)));
+        for (int k = 0; k < size; k++) {
+            const auto [place, bin] = sl.loop.apart[k];
+            const std::string xr = CS(ys[2 * bin]);
+            const std::string xi = CS(ys[2 * bin + 1]);
+            places += (k > 0 ? ", " : "") + T(place);
+            fClass->addExecCode(Statement(block, subst("$0[$1] = $2;", kept, T(2 * k), xr)));
+            fClass->addExecCode(Statement(block, subst("$0[$1] = $2;", kept, T(2 * k + 1), xi)));
+        }
+        f << subst("\t\tstatic const int apart[$0] = {$1};\n", T(size), places);
+        f << subst("\t\tfor (int k = 0; k < $0; k++) { const int c = apart[k]; if (c >= lo && c < hi) { p$1R[c] = $2[2 * k]; "
+                   "p$1I[c] = $2[2 * k + 1]; } }\n",
+                   T(size), base, kept);
+    }
     f << "\t}\n}";
     fClass->addDeclCode(f.str());
     fClass->addDeclCode(subst("int \t$0;", on));

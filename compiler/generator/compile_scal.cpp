@@ -110,7 +110,7 @@ using namespace std;
  * defines, the same three the cpp backend emits. Other operations, and
  * every real operation, keep the infix rendering.
  */
-static const char* wrapHelper(int opcode)
+const char* wrapHelper(int opcode)
 {
     switch (opcode) {
         case kAdd:
@@ -133,7 +133,7 @@ static const char* wrapHelper(int opcode)
 // A real constant as a literal. The test is on the value in the precision of the program: a
 // double beyond the float range (1e38 * 10, folded in double) is an infinity in single
 // precision, which T() would print as "inf.0f"
-static string realLiteral(double r)
+string realLiteral(double r)
 {
     double v = (gGlobal->gFloatSize == 1) ? double(float(r)) : r;
     if (std::isnan(v)) {
