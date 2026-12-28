@@ -212,6 +212,12 @@ void SignalVisitor::visit(Tree sig)
         return;
     }
 
+    // Signal interval annotation
+    else if (isSigAssertBounds(sig, x, y, z)) {
+        self(x), self(y), self(z);
+        return;
+    }
+
     else if (isSigRegister(sig, &i, x)) {
         self(x);
         return;

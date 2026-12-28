@@ -604,6 +604,21 @@ an ffunction, under eight option sets (C++, C, ocpp, -vec, -double, -os, -svg,
 python3 tests/compile-tests/primitive-labels.py --faust build/bin/faust
 ```
 
+### Bounds given to a signal
+
+`assertbounds.py` checks `assertbounds(lo, hi, x)`, which gives the interval
+computation the bounds of `x`. The signal visitor did not know the node, and
+every program that kept one stopped the compiler on an assertion. The script
+compiles a bounded input, constant and control on every backend of the binary
+but VHDL, then runs the C++ and ocpp code in scalar and vector mode : the
+bounds are not a clipping, a value outside them goes through unchanged, and a
+bounded signal that is shared or delayed has one delay line.
+The samples are compared with a model computed by the script.
+
+```sh
+python3 tests/compile-tests/assertbounds.py --faust build/bin/faust
+```
+
 ### Empty letrec
 
 `empty-letrec.py` is the regression test of issue #416: `e letrec { }` is `e`,

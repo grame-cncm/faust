@@ -406,6 +406,13 @@ void Signal2SDF::visit(Tree sig)
         return;
     }
 
+    // Signal interval annotation
+    else if (isSigAssertBounds(sig, x, y, z)) {
+        logActor(sig, "assertbounds");
+        self(x), self(y), self(z);
+        return;
+    }
+
     else if (isNil(sig)) {
         // now nil can appear in table write instructions
         return;
