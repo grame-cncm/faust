@@ -61,6 +61,7 @@ static Tree   realeval(Tree exp, Tree visited, Tree localValEnv);
 static Tree   revEvalList(Tree lexp, Tree visited, Tree localValEnv);
 static Tree   applyList(Tree fun, Tree larg);
 static Tree   realApplyList(Tree fun, Tree larg);
+static int    eval2count(Tree exp, Tree num, Tree visited, Tree localValEnv);
 static Tree   iteratePar(Tree var, int num, Tree body, Tree visited, Tree localValEnv);
 static Tree   iterateSeq(Tree id, int num, Tree body, Tree visited, Tree localValEnv);
 static Tree   iterateSum(Tree id, int num, Tree body, Tree visited, Tree localValEnv);
@@ -626,19 +627,19 @@ static Tree realeval(Tree exp, Tree visited, Tree localValEnv)
         //--------------------------
 
     } else if (isBoxIPar(exp, var, num, body)) {
-        int n = eval2int(num, visited, localValEnv);
+        int n = eval2count(exp, num, visited, localValEnv);
         return iteratePar(var, n, body, visited, localValEnv);
 
     } else if (isBoxISeq(exp, var, num, body)) {
-        int n = eval2int(num, visited, localValEnv);
+        int n = eval2count(exp, num, visited, localValEnv);
         return iterateSeq(var, n, body, visited, localValEnv);
 
     } else if (isBoxISum(exp, var, num, body)) {
-        int n = eval2int(num, visited, localValEnv);
+        int n = eval2count(exp, num, visited, localValEnv);
         return iterateSum(var, n, body, visited, localValEnv);
 
     } else if (isBoxIProd(exp, var, num, body)) {
-        int n = eval2int(num, visited, localValEnv);
+        int n = eval2count(exp, num, visited, localValEnv);
         return iterateProd(var, n, body, visited, localValEnv);
 
         // Static
@@ -993,6 +994,19 @@ static int eval2int(Tree exp, Tree visited, Tree localValEnv)
         Tree val      = simplify(hd(lsignals));
         return tree2int(val);
     }
+}
+
+/**
+ * Eval the number of iterations of a par, seq, sum or prod, which cannot be negative.
+ */
+static int eval2count(Tree exp, Tree num, Tree visited, Tree localValEnv)
+{
+    int n = eval2int(num, visited, localValEnv);
+    if (n < 0) {
+        evalerror(getDefFileProp(exp), getDefLineProp(exp),
+                  "invalid iteration, the number of iterations cannot be negative", exp);
+    }
+    return n;
 }
 
 static bool isDigitChar(char c)
