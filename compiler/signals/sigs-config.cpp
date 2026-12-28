@@ -77,7 +77,8 @@ void initSignalSymbols()
     // control rate ; the probe's oracle still says 3 and its bitsLower
     // on select2 are that resolved divergence, not a bug)
     g.SIGSELECT2         = signal_signature.add("SigSelect2");
-    g.SIGASSERTBOUNDS    = signal_signature.add("sigAssertBounds");
+    // never a number for the normal form, even around one (as attach)
+    g.SIGASSERTBOUNDS    = signal_signature.add("sigAssertBounds", kOrderConst);
     g.SIGHIGHEST         = signal_signature.add("sigHighest");
     g.SIGLOWEST          = signal_signature.add("sigLowest");
     g.SIGBINOP           = signal_signature.add("SigBinOp");

@@ -1120,7 +1120,7 @@ ValueInst* InstructionsCompiler::generateCode(Tree sig)
         return generateControl(sig, x, y);
     } else if (isSigAssertBounds(sig, x, y, z)) {
         /* no debug option for the moment */
-        return generateCode(z);
+        return generateCacheCode(sig, CS(z));
         /* we should not have any control at this stage*/
     } else {
         cerr << "ASSERT : when compiling, unrecognized signal : " << ppsig(sig, MAX_ERROR_SIZE)

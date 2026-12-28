@@ -608,6 +608,9 @@ void SignalRenderer<REAL>::visitNode(Tree sig)
         } else {
             pushRes((it != fControlHold.end()) ? it->second : Node(0));
         }
+    } else if (isSigAssertBounds(sig, x_tree, y_tree, z_tree)) {
+        // The bounds (x_tree, y_tree) only serve the interval computation, z_tree is the signal
+        self(z_tree);
     } else {
         // Default case and recursion
         SignalVisitor::visit(sig);
