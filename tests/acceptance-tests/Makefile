@@ -29,8 +29,10 @@ check:
 	test $$n -gt 0 && test $$bad -eq 0
 
 # -nocert : the programs of nocert/ and the delays whose lower bound only may be negative are
-# refused by default and accepted under -nocert ; every other program of refused/ stays refused
+# refused by default and accepted under -nocert ; every other program of refused/ stays refused. The
+# programs of accepted/ stay accepted, and those of regions/ are, with and without -nocert
 NOCERT_ACCEPTED := refused/delay-slider-negative.dsp $(wildcard nocert/*.dsp)
+REGION_SETS := "-lang cpp" "-lang ocpp" "-lang cpp -nocert" "-lang ocpp -nocert" "-lang wasm -ftz 1 -nocert"
 
 check-nocert:
 	@$(FAUST) --version | sed -n 2p
@@ -45,6 +47,16 @@ check-nocert:
 	    else echo "MISMATCH  $$f [$$set] $$v, expected $$w"; bad=$$((bad+1)); fi; \
 	  done; \
 	done; \
+	for f in accepted/*.dsp; do \
+	  n=$$((n+1)); v=$$(./verdict.sh $(FAUST) $$f -nocert); \
+	  if [ "$$v" = accepted ]; then echo "ok        $$f [-nocert] $$v"; \
+	  else echo "MISMATCH  $$f [-nocert] $$v, expected accepted"; bad=$$((bad+1)); fi; \
+	done; \
+	for f in regions/*.dsp; do for set in $(REGION_SETS); do \
+	  n=$$((n+1)); v=$$(./verdict.sh $(FAUST) $$f $$set); \
+	  if [ "$$v" = accepted ]; then echo "ok        $$f [$$set] $$v"; \
+	  else echo "MISMATCH  $$f [$$set] $$v, expected accepted"; bad=$$((bad+1)); fi; \
+	done; done; \
 	echo "$$n verdicts, $$bad mismatches"; \
 	test $$n -gt 0 && test $$bad -eq 0
 

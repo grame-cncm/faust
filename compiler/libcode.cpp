@@ -1244,7 +1244,8 @@ static bool isTruthValue(Tree sig)
  * the normal form L : an interval that holds for all time and is in [0, 1]. The demand is
  * the cadence itself or, when the conversion is still there, a real signal, what it
  * converts. When the proof fails the compilation fails : a cadence is not corrected, which
- * would change the number of executions of a region in silence.
+ * would change the number of executions of a region in silence. -nocert waives the proof,
+ * with a warning.
  */
 static void checkCadences(Tree L)
 {
@@ -1295,10 +1296,25 @@ static void checkCadences(Tree L)
             const Type     ty    = getCertifiedSigType(demand);
             const interval itv   = ty->getInterval();
             const bool     isInt = (getCertifiedSigType(r)->nature() == kInt);
-            const bool     known = !gGlobal->gNoCert && itv.isValid() && !itv.moves();
             // (a comparison is 0 or 1 whatever the values that it compares, whose bounds may move)
             const bool     proved =
-                (known && itv.lo() >= 0 && itv.hi() <= 1) || (!gGlobal->gNoCert && isTruthValue(demand));
+                (itv.isValid() && !itv.moves() && itv.lo() >= 0 && itv.hi() <= 1) || isTruthValue(demand);
+            if (isInt && !proved && gGlobal->gNoCert) {
+                // -nocert : the bounds may be an approximation of the analysis ; the code of the region
+                // runs once at the instants where the demand is not 0
+                stringstream text;
+                text << ppsig(demand, MAX_ERROR_SIZE);
+                stringstream warning;
+                warning << "WARNING : the demand of an 'ondemand' is not proved to be in [0, 1], its circuit runs once "
+                           "when it is not 0 : "
+                        << text.str() << endl
+                        << "        " << itv << " (-nocert)" << endl;
+                auto& waivers = sigs::g.gCertificationWaivers;
+                if (std::find(waivers.begin(), waivers.end(), warning.str()) == waivers.end()) {
+                    waivers.push_back(warning.str());
+                }
+                return;
+            }
             if (!isInt || !proved) {
                 // (the signal is printed apart : ppsig stops where the stream is long enough)
                 stringstream text;
@@ -1308,8 +1324,6 @@ static void checkCadences(Tree L)
                          "signal that is converted to an integer ; ";
                 if (!isInt) {
                     error << "the cadence of this region is a real signal";
-                } else if (gGlobal->gNoCert) {
-                    error << "the interval of this one is not certified (-nocert)";
                 } else {
                     error << "this one is not proved to be in [0, 1], its interval is " << itv;
                 }

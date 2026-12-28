@@ -951,13 +951,14 @@ Run this gate when changing the interval analysis, the certificates, the
 checks of delays and soundfile parts, or the `-nocert` and `-mcs` options. It checks criterion 1 on small programs written for it, one
 property per program.
 
-`tests/acceptance-tests/` holds four directories :
+`tests/acceptance-tests/` holds five directories :
 
 | directory | content | expected |
 | :--- | :--- | :--- |
 | `accepted/` | delays the analysis must bound, a coefficient beyond `FLT_MAX` that must not stop the compilation, and programs whose code is defined although they are not certified free of NaN : a conversion of a value that may be NaN, an integer remainder by a divisor that may be 0 or -1, an integer power of variable exponent, a foreign function, a table index beyond the table, the square root of an input ; delays computed from a value that may be NaN, which the conversion to an integer gives the value 0 (a foreign function masked or held within bounds, the sine of an input) | accepted under every option set |
 | `refused/` | delays that are unbounded, beyond the integer range, or possibly negative ; signals without any valid value, even kept away from the outputs | refused under every option set |
 | `nocert/` | programs refused only for what the analysis could not prove | refused by default, accepted under `-nocert` |
+| `regions/` | `ondemand`, `interleaved` and `spectral`, whose demand is 0 or 1 | accepted without and with `-nocert` |
 | `mcs/` | programs certified for a duration between 10 and 60 seconds | accepted by default, refused under `-mcs 60`, accepted under `-mcs 60 -nocert` |
 
 `make check` compiles every program of `accepted/` and `refused/` under
@@ -966,7 +967,9 @@ nine option sets (`cpp`, `ocpp`, `c`, `-double`, `-mcd 2000`, `-dlt 0`,
 `refused/` and `nocert/` without and with `-nocert` : without, all are
 refused ; with it, the programs of `nocert/` and the delay whose lower
 bound only may be negative (`refused/delay-slider-negative.dsp`) are
-accepted, and every other program of `refused/` stays refused.
+accepted, and every other program of `refused/` stays refused. The programs of
+`accepted/` stay accepted with it, and those of `regions/`, clock regions whose
+demand is 0 or 1, are accepted without and with it (`cpp`, `ocpp`, `wasm`).
 `make check-mcs` compiles every program of `mcs/` under the three option
 sets of its line in the table, then checks that the accepted program prints
 its certified duration under `-lang cpp` and under `-lang ocpp` (which
