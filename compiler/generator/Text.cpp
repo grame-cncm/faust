@@ -229,7 +229,7 @@ static string addSuffix(const string& num)
 static void wholeInFixedNotation(char* c, size_t size, long double v)
 {
     if (strchr(c, 'e') && std::fabs(v) < 1e16L && v == std::floor(v) && strtold(c, nullptr) == v) {
-        snprintf(c, size, "%.1Lf", v);
+        snprintf(c, size, "%lld.0", static_cast<long long>(v));
     }
 }
 
