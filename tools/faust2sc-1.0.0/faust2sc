@@ -141,10 +141,11 @@ module Faust
   end
 
   class Generator
-    attr_reader :plugins, :options
+    attr_reader :plugins, :options, :failed
     def initialize(plugins, options)
       @plugins = plugins
       @options = options
+      @failed = false
     end
     def lang
       "unknown"
@@ -168,6 +169,7 @@ module Faust
               io.print("\n")
             end
           rescue
+            @failed = true
             print_error("#{$!}\n")
             $!.backtrace.each { |l| print_error(l + "\n") }
             print_error("Omitting #{plugin.path}\n")
@@ -615,20 +617,24 @@ else
   output = $stdout
 end
 
+failed = false
 plugins = ARGV.collect { |file|
   begin
     print_info("Parsing #{file} ...\n")
     Faust::Plugin.from_file(file)
   rescue
+    failed = true
     print_error("#{$!}\n")
     print_error("Omitting #{file}\n")
   end
 }
 
+instance = generator.new(plugins, options)
 begin
-  generator.new(plugins, options).generate(output)
+  instance.generate(output)
 ensure
   output.close unless output === $stdout
 end
+exit(1) if failed || instance.failed
 
 # EOF
