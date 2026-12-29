@@ -21,10 +21,15 @@
 
 #include "uitree.hh"
 #include <algorithm>
+#include <set>
 #include <sstream>
+#include <unordered_set>
+#include <utility>
 #include <vector>
+#include "description.hh"
 #include "exception.hh"
 #include "global.hh"
+#include "signals.hh"
 
 using namespace std;
 
@@ -216,6 +221,192 @@ static Tree sortFolderTree(Tree t)
     return t;
 }
 
+//------------------------------------------------------------------------------
+// Bargraphs of the same name
+//------------------------------------------------------------------------------
+
+/**
+ * A text of a label, to be read back as it is by extractMetadata().
+ */
+static string escapeLabel(const string& text)
+{
+    string res;
+    for (char c : text) {
+        if (c == '\\' || c == '[' || c == ']' || c == ':') {
+            res += '\\';
+        }
+        res += c;
+    }
+    return res;
+}
+
+/// A bargraph of a folder
+struct Bargraph {
+    string fName;              // the label without its metadata, empty for another item
+    string fMeta;              // the metadata, as they are written in a label
+    bool   fVertical = false;
+    Tree   fVarname  = nullptr;
+    Tree   fSig      = nullptr;
+};
+
+static Bargraph toBargraph(Tree item)
+{
+    Bargraph b;
+    Tree     fulllabel, path, lo, hi, x;
+    if (!isUiWidget(item, fulllabel, b.fVarname, b.fSig)) {
+        return b;
+    }
+    b.fVertical = isSigVBargraph(b.fSig, path, lo, hi, x);
+    if (!b.fVertical && !isSigHBargraph(b.fSig, path, lo, hi, x)) {
+        return b;
+    }
+    map<string, set<string>> metadata;
+    extractMetadata(tree2str(fulllabel), b.fName, metadata);
+    for (const auto& m : metadata) {
+        for (const string& value : m.second) {
+            b.fMeta += "[" + escapeLabel(m.first) + ":" + escapeLabel(value) + "]";
+        }
+    }
+    return b;
+}
+
+/**
+ * The numbers of the inputs a signal depends on, through its delays and its recursions: of
+ * a group of recursive signals, only the definitions it uses are followed. The value of
+ * attach(x, y) is that of x: y is not followed, whether the backend keeps the node or not.
+ */
+static std::set<int> signalInputs(Tree sig)
+{
+    std::set<int>            inputs;
+    std::unordered_set<Tree> visited;
+    std::vector<Tree>        todo{sig};
+    while (!todo.empty()) {
+        Tree t = todo.back();
+        todo.pop_back();
+        if (!visited.insert(t).second) {
+            continue;
+        }
+        int  i;
+        Tree id, body, group, x, y;
+        if (isSigInput(t, &i)) {
+            inputs.insert(i);
+        } else if (isSigAttach(t, x, y)) {
+            todo.push_back(x);
+        } else if (isProj(t, &i, group) && isRec(group, id, body) && isList(body)) {
+            todo.push_back(nth(body, i));
+        } else if (isRec(t, id, body)) {
+            todo.push_back(body);
+        } else {
+            for (Tree b : t->branches()) {
+                todo.push_back(b);
+            }
+        }
+    }
+    return inputs;
+}
+
+/**
+ * Put the bargraphs of the same name of each folder in a folder of that name, where
+ * their names are 1, 2, 3...
+ *
+ * Two input controls of the same name in the same folder are one control, shared; two
+ * bargraphs are two values, those of the channels of par(i, n, meter). They would have
+ * the same path: only one of them could be read by path, and nothing would tell them
+ * apart on the screen. The folder lays them out across their own direction: vertical
+ * bars side by side, horizontal bars one under the other.
+ *
+ * Their order is that of the inputs their signals depend on, compared as increasing
+ * sequences: {} < {1} < {1,2} < {2} < {2,3}. It is a property of the signals alone, the
+ * same whatever is done with them afterwards and whatever the backend. Bargraphs that
+ * depend on the same inputs are in the order of their labels, metadata included; those of
+ * the same label are not told apart, they stay in the order they were added.
+ *
+ * If the program has a group of that name too, the numbers that name a widget of it are
+ * skipped: a path designates one widget.
+ *
+ * Runs on the sorted tree: the folder takes the place of the first of its bargraphs. A
+ * bargraph without a name is left alone, it is given a unique one later on
+ * (checkNullBargraphLabel).
+ */
+static Tree groupBargraphs(Tree t)
+{
+    Tree label, elements;
+    if (!isUiFolder(t, label, elements)) {
+        return t;
+    }
+
+    std::map<string, std::vector<Bargraph>> bars;   // by name
+    std::map<string, std::set<string>>      taken;  // the widgets of the groups, by group name
+    for (Tree l = elements; !isNil(l); l = tl(l)) {
+        Tree     item = right(hd(l));
+        Bargraph b    = toBargraph(item);
+        if (b.fName != "") {
+            bars[b.fName].push_back(b);
+        }
+        Tree group, content, fulllabel, varname, sig;
+        if (isUiFolder(item, group, content)) {
+            std::set<string>& names = taken[removeMetadata(tree2str(right(group)))];
+            for (Tree c = content; !isNil(c); c = tl(c)) {
+                if (isUiWidget(right(hd(c)), fulllabel, varname, sig)) {
+                    names.insert(removeMetadata(tree2str(fulllabel)));
+                }
+            }
+        }
+    }
+
+    std::vector<Tree> items;  // (key . val), in order
+    for (Tree l = elements; !isNil(l); l = tl(l)) {
+        Tree     kv = hd(l);
+        Bargraph b  = toBargraph(right(kv));
+        if (b.fName == "") {
+            Tree val = groupBargraphs(right(kv));
+            items.push_back(cons(left(kv), val));
+            continue;
+        }
+        std::vector<Bargraph>& same = bars[b.fName];
+        if (same.empty()) {
+            continue;  // in the folder made for the first one
+        }
+        if (same.size() == 1) {
+            items.push_back(kv);  // alone: as it is
+            continue;
+        }
+        std::vector<std::pair<std::set<int>, Bargraph>> ordered;
+        for (const Bargraph& s : same) {
+            ordered.push_back({signalInputs(s.fSig), s});
+        }
+        std::stable_sort(ordered.begin(), ordered.end(),
+                         [](const auto& x, const auto& y) { return x.first < y.first; });
+        const std::set<string>& used = taken[b.fName];
+        std::vector<Tree>       named;
+        int                     number = 0;
+        for (const auto& o : ordered) {
+            const Bargraph& s = o.second;
+            do {
+                number++;
+            } while (used.count(std::to_string(number)) > 0);
+            Tree key    = tree(std::to_string(number) + s.fMeta);
+            Tree widget = uiWidget(key, s.fVarname, s.fSig);
+            named.push_back(cons(key, widget));
+        }
+        Tree content = gGlobal->nil;
+        for (auto it = named.rbegin(); it != named.rend(); ++it) {
+            content = cons(*it, content);
+        }
+        Tree type = tree(ordered[0].second.fVertical ? 1 : 0);  // hgroup : vgroup
+        Tree name = tree(escapeLabel(b.fName));
+        Tree key  = cons(type, name);
+        items.push_back(cons(key, uiFolder(key, content)));
+        same.clear();
+    }
+
+    Tree res = gGlobal->nil;
+    for (auto it = items.rbegin(); it != items.rend(); ++it) {
+        res = cons(*it, res);
+    }
+    return uiFolder(label, res);
+}
+
 //-----------------------------------------------------
 // Management of the user interface tree construction
 //-----------------------------------------------------
@@ -360,5 +551,8 @@ Tree UITree::prepareUserInterfaceTree()
     // Sort all folders by key labels. This keeps alphabetical ordering of the
     // UI while avoiding the O(n^2) cost of maintaining sorted property lists
     // during construction.
-    return sortFolderTree(ui);
+    Tree sorted = sortFolderTree(ui);
+
+    // The bargraphs of the same name, those of the channels of a circuit, in a folder.
+    return groupBargraphs(sorted);
 }

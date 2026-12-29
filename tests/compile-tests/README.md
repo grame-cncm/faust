@@ -563,6 +563,20 @@ read through `llvm-dis` (`--llvm-dis`), skipped without it.
 python3 tests/compile-tests/scoped-options.py --faust build/bin/faust
 ```
 
+### The bargraphs of the same name
+
+`bargraph-groups.py` checks that several bargraphs of the same name in the same
+group, those of the channels of `par(i, n, meter)`, are put in a group of that
+name, where their names are 1, 2, 3... in the order of the inputs their signals
+depend on : the interface read in the JSON, an index per bargraph in the JSON of
+the wasm backend, and the order, by running C++ programs whose channels are
+mixed, crossed or multiplied, the meter being beside the signal, across it, or
+in a loop.
+
+```sh
+python3 tests/compile-tests/bargraph-groups.py --faust build/bin/faust
+```
+
 ### Labels named after a math primitive
 
 `primitive-labels.py` is the regression test of issue #323: a string named
