@@ -122,7 +122,7 @@ SCRIPTS_CORE := affine-root dead-recursion-members defined-integer-operations di
                 hoist-negation infinite-coefficients inline-math-pairs integer-pow mapp-remainders memory-threshold multiplicative-algebra power-nature \
                 minmax-ieee minmax-zeros nested-abstractions phase-decisions primitive-labels real-power-ocpp rules-as-argument scale-in-power scoped-options smoother-error-form svg-inner-process \
                 soundfile-sample-range svg-root-name svg-step-table-generators svg-step-values tables-read-by-generators \
-                trig-special-angles
+                trig-special-angles undefined-symbol-location
 SCRIPTS_ALL  := $(SCRIPTS_CORE) fixed-point-tables integer-pow-backends java-math \
                 julia-float-to-int math-domain nonfinite-constants signal-factory-foreign signal-renderer-pow
 SCRIPT_ARGS  ?=

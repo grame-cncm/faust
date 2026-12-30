@@ -21,7 +21,7 @@ FAUST=<binary>` runs those that need only faust and a C/C++ compiler
 `infinite-coefficients`, `integer-pow`, `defined-integer-operations`, `power-nature`,
 `rules-as-argument`,
 `svg-inner-process`, `svg-root-name`, `svg-step-table-generators`, `svg-step-values`,
-`trig-special-angles`) ;
+`trig-special-angles`, `undefined-symbol-location`) ;
 `make check-scripts-all` runs every one, the others needing Java, Julia,
 Cargo, Node, the Xilinx `ap_fixed.h` header or the static libfaust of the build
 (`SCRIPT_ARGS` passes their paths). One verdict per script ; the target fails when one script fails.
@@ -632,6 +632,22 @@ left unapplied in the diagram are still refused.
 
 ```sh
 python3 tests/compile-tests/rules-as-argument.py --faust build/bin/faust
+```
+
+### The location of an undefined symbol
+
+`undefined-symbol-location.py` compiles programs that use a name which is not
+visible where it is written: a member of a library that is only defined inside
+one of its environments, a name of an imported file, a name defined nowhere.
+The error must be `undefined symbol`, with the file and line of the use; the
+definition found in another scope comes after it, as a hint. It used to be the
+only location given, so that `os.oscc` was answered by a line of
+`oscillators.lib`. The script also checks an access to something that is not an
+environment, an undefined name used by a library itself, and that members which
+exist still compile.
+
+```sh
+python3 tests/compile-tests/undefined-symbol-location.py --faust build/bin/faust
 ```
 
 ### Foreign functions of the LLVM backend

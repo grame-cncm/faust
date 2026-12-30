@@ -133,11 +133,19 @@ int getDefLineProp(Tree sym)
     }
 }
 
+// Equal expressions are one shared tree, which has a single location: the last use in the
+// first file that has one. The program is parsed before the files it imports, so its mistakes
+// are located in it, even when a library uses the same name. The other side of this choice is
+// that a name left undefined by a library is located in the program if the program uses it too.
 void setUseProp(Tree sym, const char* filename, int lineno)
 {
     Tree file = tree(filename);
     Tree line = tree(lineno);
-    setProperty(sym, gGlobal->USELINEPROP, cons(file, line));
+    Tree use  = cons(file, line);
+    Tree previous;
+    if (!getProperty(sym, gGlobal->USELINEPROP, previous) || hd(previous) == file) {
+        setProperty(sym, gGlobal->USELINEPROP, use);
+    }
 }
 
 const char* getUseFileProp(Tree sym)
