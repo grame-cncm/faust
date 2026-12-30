@@ -596,8 +596,17 @@ class sr_sampler : public decorator_dsp {
 
         // The longest slice, in frames at the sample rate of the caller
         int fSliceSize;
+        int fHostSampleRate;
 
         inline int getFactor() { return FILTER().getFactor(); }
+
+        double sliceDate(double date_usec, int offset)
+        {
+            // The child's rate can be rounded when downsampling; use the caller's exact rate.
+            return (date_usec == -1 || offset == 0 || fHostSampleRate <= 0)
+                       ? date_usec
+                       : date_usec + offset * 1000000. / fHostSampleRate;
+        }
 
         void allocateBuffers(int frames)
         {
@@ -629,7 +638,7 @@ class sr_sampler : public decorator_dsp {
             clearFilters();
         }
 
-        sr_sampler(::dsp* dsp):decorator_dsp(dsp), fSliceSize(1)
+        sr_sampler(::dsp* dsp):decorator_dsp(dsp), fSliceSize(1), fHostSampleRate(0)
         {
             for (int chan = 0; chan < fDSP->getNumInputs(); chan++) {
                 fInputLowPass.push_back(FILTER());
@@ -649,7 +658,8 @@ class dsp_down_sampler : public sr_sampler<FILTER> {
         // The inputs of the caller, filtered: the caller may share its input buffers with another DSP
         std::vector<FAUSTFLOAT> fFiltered;
 
-        void computeSlice(int offset, int count, FAUSTFLOAT** inputs, FAUSTFLOAT** outputs)
+        void computeSlice(int offset, int count, FAUSTFLOAT** inputs, FAUSTFLOAT** outputs,
+                          bool dated, double date_usec)
         {
             int factor = this->getFactor();
             int real_count = count / factor;
@@ -664,7 +674,11 @@ class dsp_down_sampler : public sr_sampler<FILTER> {
             }
 
             // Compute at lower rate
-            this->fDSP->compute(real_count, this->fInputs.data(), this->fOutputs.data());
+            if (dated) {
+                this->fDSP->compute(date_usec, real_count, this->fInputs.data(), this->fOutputs.data());
+            } else {
+                this->fDSP->compute(real_count, this->fInputs.data(), this->fOutputs.data());
+            }
 
             // Adapt outputs
             for (int chan = 0; chan < this->fDSP->getNumOutputs(); chan++) {
@@ -695,18 +709,21 @@ class dsp_down_sampler : public sr_sampler<FILTER> {
     
         virtual void init(int sample_rate)
         {
+            this->fHostSampleRate = sample_rate;
             this->fDSP->init(sample_rate / this->getFactor());
             this->clearFilters();
         }
     
         virtual void instanceInit(int sample_rate)
         {
+            this->fHostSampleRate = sample_rate;
             this->fDSP->instanceInit(sample_rate / this->getFactor());
             this->clearFilters();
         }
     
         virtual void instanceConstants(int sample_rate)
         {
+            this->fHostSampleRate = sample_rate;
             this->fDSP->instanceConstants(sample_rate / this->getFactor());
         }
     
@@ -715,11 +732,18 @@ class dsp_down_sampler : public sr_sampler<FILTER> {
         virtual void compute(int count, FAUSTFLOAT** inputs, FAUSTFLOAT** outputs)
         {
             for (int offset = 0; offset < count; offset += this->fSliceSize) {
-                computeSlice(offset, (std::min)(this->fSliceSize, count - offset), inputs, outputs);
+                computeSlice(offset, (std::min)(this->fSliceSize, count - offset), inputs, outputs,
+                             false, 0);
             }
         }
 
-        virtual void compute(double /*date_usec*/, int count, FAUSTFLOAT** inputs, FAUSTFLOAT** outputs) { compute(count, inputs, outputs); }
+        virtual void compute(double date_usec, int count, FAUSTFLOAT** inputs, FAUSTFLOAT** outputs)
+        {
+            for (int offset = 0; offset < count; offset += this->fSliceSize) {
+                computeSlice(offset, (std::min)(this->fSliceSize, count - offset), inputs, outputs,
+                             true, this->sliceDate(date_usec, offset));
+            }
+        }
 };
 
 // Up sample-rate adapter
@@ -728,7 +752,8 @@ class dsp_up_sampler : public sr_sampler<FILTER> {
 
     private:
 
-        void computeSlice(int offset, int count, FAUSTFLOAT** inputs, FAUSTFLOAT** outputs)
+        void computeSlice(int offset, int count, FAUSTFLOAT** inputs, FAUSTFLOAT** outputs,
+                          bool dated, double date_usec)
         {
             int factor = this->getFactor();
             int real_count = count * factor;
@@ -747,7 +772,11 @@ class dsp_up_sampler : public sr_sampler<FILTER> {
             }
 
             // Compute at upper rate
-            this->fDSP->compute(real_count, this->fInputs.data(), this->fOutputs.data());
+            if (dated) {
+                this->fDSP->compute(date_usec, real_count, this->fInputs.data(), this->fOutputs.data());
+            } else {
+                this->fDSP->compute(real_count, this->fInputs.data(), this->fOutputs.data());
+            }
 
             // Adapt outputs
             for (int chan = 0; chan < this->fDSP->getNumOutputs(); chan++) {
@@ -773,18 +802,21 @@ class dsp_up_sampler : public sr_sampler<FILTER> {
     
         virtual void init(int sample_rate)
         {
+            this->fHostSampleRate = sample_rate;
             this->fDSP->init(sample_rate * this->getFactor());
             this->clearFilters();
         }
     
         virtual void instanceInit(int sample_rate)
         {
+            this->fHostSampleRate = sample_rate;
             this->fDSP->instanceInit(sample_rate * this->getFactor());
             this->clearFilters();
         }
     
         virtual void instanceConstants(int sample_rate)
         {
+            this->fHostSampleRate = sample_rate;
             this->fDSP->instanceConstants(sample_rate * this->getFactor());
         }
     
@@ -793,11 +825,18 @@ class dsp_up_sampler : public sr_sampler<FILTER> {
         virtual void compute(int count, FAUSTFLOAT** inputs, FAUSTFLOAT** outputs)
         {
             for (int offset = 0; offset < count; offset += this->fSliceSize) {
-                computeSlice(offset, (std::min)(this->fSliceSize, count - offset), inputs, outputs);
+                computeSlice(offset, (std::min)(this->fSliceSize, count - offset), inputs, outputs,
+                             false, 0);
             }
         }
     
-        virtual void compute(double /*date_usec*/, int count, FAUSTFLOAT** inputs, FAUSTFLOAT** outputs) { compute(count, inputs, outputs); }
+        virtual void compute(double date_usec, int count, FAUSTFLOAT** inputs, FAUSTFLOAT** outputs)
+        {
+            for (int offset = 0; offset < count; offset += this->fSliceSize) {
+                computeSlice(offset, (std::min)(this->fSliceSize, count - offset), inputs, outputs,
+                             true, this->sliceDate(date_usec, offset));
+            }
+        }
 };
 
 // Create a UP/DS + Filter adapted DSP
