@@ -428,6 +428,20 @@ the buffers with any data : the intervals must not fold a computation by the ran
 python3 tests/compile-tests/soundfile-sample-range.py --faust build/bin/faust
 ```
 
+### A FIR of a delay that becomes constant
+
+`fir-delayed-source.py` compiles 8 small programs that gather the taps of a delayed
+signal in a FIR, the amount of the delay becoming a number only afterwards, by its
+interval : `((+ : abs) ~ _) @ (0 : + ~ _) <: @(2) - @(70)`, or a slider with a single
+value. The generators found a delay as the source of the FIR, which has no line of its
+own, and faust stopped on an assertion of `instructions_compiler.cpp` or on a segmentation
+fault. The script runs the code of `cpp`, `cpp -vec`, `ocpp` and `c`, `-single` and
+`-double`, and compares the samples, exactly, with those it computes itself :
+
+```sh
+python3 tests/compile-tests/fir-delayed-source.py --faust build/bin/faust
+```
+
 ### An affine sum keeps its exact root
 
 `affine-root.py` compiles six programs on `(h - 20) / 230`, the sum, its square root (also
