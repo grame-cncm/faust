@@ -71,6 +71,8 @@ static double eval2double(Tree exp, Tree visited, Tree localValEnv);
 static string evalLabel(const char* l, Tree visited, Tree localValEnv);
 
 static Tree evalIdDef(Tree id, Tree visited, Tree env);
+static bool findVisibleDef(Tree id, Tree& def, Tree& lenv);
+static void undefinedSymbol(Tree id, Tree use);
 
 static Tree evalCase(Tree rules, Tree env);
 static Tree evalRuleList(Tree rules, Tree env);
@@ -450,9 +452,13 @@ static Tree realeval(Tree exp, Tree visited, Tree localValEnv)
         Tree val = eval(body, visited, localValEnv);
         if (isClosure(val, exp2, notused, visited2, lenv2)) {
             // It is a closure, we have an environment to access
+            Tree def, env = lenv2;
+            if (isBoxIdent(var) && !findVisibleDef(var, def, env)) {
+                undefinedSymbol(var, exp);
+            }
             return eval(closure(var, notused, visited2, lenv2), visited, localValEnv);
         } else {
-            evalerror(getDefFileProp(exp), getDefLineProp(exp), "no environment to access", exp);
+            evalerror(getUseFileProp(exp), getUseLineProp(exp), "no environment to access", exp);
         }
 
         //////////////////////en chantier////////////////////////////
@@ -1534,6 +1540,43 @@ static Tree larg2par(Tree larg)
 }
 
 /**
+ * Search an environment, then those that enclose it, for the definition of a symbol.
+ *
+ * @param id the symbol ID to search
+ * @param def the definition found
+ * @param lenv the environment where to search, then the one that holds the definition
+ * @return false if the symbol is not visible from lenv, which is then nil
+ */
+static bool findVisibleDef(Tree id, Tree& def, Tree& lenv)
+{
+    while (!isNil(lenv) && !getProperty(lenv, id, def)) {
+        faustassert(lenv->arity() > 0);
+        lenv = lenv->branch(0);
+    }
+    return !isNil(lenv);
+}
+
+/**
+ * Report a symbol that is not visible where it is used. A definition found in another
+ * scope, for instance inside an environment of a library, is only given as a hint.
+ *
+ * @param id the undefined symbol
+ * @param use the expression that uses it, which has the location to report: id or an access
+ */
+static void undefinedSymbol(Tree id, Tree use)
+{
+    stringstream error;
+    error << getUseFileProp(use) << ":" << getUseLineProp(use)
+          << " : ERROR : undefined symbol : " << boxpp(use) << endl;
+    if (hasDefProp(id)) {
+        error << boxpp(id) << " is defined in another scope : " << getDefFileProp(id) << ":"
+              << getDefLineProp(id) << endl;
+    }
+    gGlobal->gErrorCount++;
+    throw faustexception(error.str());
+}
+
+/**
  * Search the environment for the definition of a symbol
  * ID and evaluate it. Detects recursive definitions using
  * a set of visited IDxENV. Associates the symbol as a definition name
@@ -1550,21 +1593,8 @@ static Tree evalIdDef(Tree id, Tree visited, Tree lenv)
     Tree name = nullptr;
 
     // Search the environment env for a definition of symbol id
-    while (!isNil(lenv) && !getProperty(lenv, id, def)) {
-        faustassert(lenv->arity() > 0);
-        lenv = lenv->branch(0);
-    }
-
-    // Check that the definition exists
-    if (isNil(lenv)) {
-        if (hasDefProp(id)) {
-            stringstream error;
-            error << "ERROR : " << *id << " is defined here : " << getDefFileProp(id) << ":"
-                  << getDefLineProp(id) << endl;
-            throw faustexception(error.str());
-        } else {
-            evalerror(getUseFileProp(id), getUseLineProp(id), "undefined symbol", id);
-        }
+    if (!findVisibleDef(id, def, lenv)) {
+        undefinedSymbol(id, id);
     }
 
     // Check that it is not a recursive definition

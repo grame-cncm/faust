@@ -2617,7 +2617,7 @@ yyreduce:
 
   case 80:
 #line 497 "faustparser.y"
-    { (yyval.exp) = boxAccess((yyvsp[(1) - (3)].exp),(yyvsp[(3) - (3)].exp)); ;}
+    { (yyval.exp) = boxAccess((yyvsp[(1) - (3)].exp),(yyvsp[(3) - (3)].exp)); setUseProp((yyval.exp), FAUSTfilename, FAUSTlineno); ;}
     break;
 
   case 81:
@@ -3002,7 +3002,7 @@ yyreduce:
 
   case 157:
 #line 600 "faustparser.y"
-    { Tree z = boxInt(0); Tree p = boxPar(z,(yyvsp[(2) - (2)].exp)); (yyval.exp) = boxSeq(p, boxSub()); ;}
+    { setUseProp((yyvsp[(2) - (2)].exp), FAUSTfilename, FAUSTlineno); Tree z = boxInt(0); Tree p = boxPar(z,(yyvsp[(2) - (2)].exp)); (yyval.exp) = boxSeq(p, boxSub()); ;}
     break;
 
   case 158:
@@ -3157,7 +3157,7 @@ yyreduce:
 
   case 188:
 #line 644 "faustparser.y"
-    { (yyval.exp) = boxIdent(FAUSTtext); setUseProp((yyval.exp), FAUSTfilename, FAUSTlineno);  ;}
+    { (yyval.exp) = boxIdent(FAUSTtext); ;}
     break;
 
   case 189:

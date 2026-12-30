@@ -494,7 +494,7 @@ infixexp        : infixexp ADD infixexp     { Tree p = boxPar($1,$3); $$ = boxSe
                 | infixexp POWOP infixexp   { Tree p = boxPar($1,$3); $$ = boxSeq(p, boxPow()); }
                 | infixexp FDELAY infixexp  { Tree p = boxPar($1,$3); $$ = boxSeq(p, boxDelay()); }
                 | infixexp DELAY1           { $$ = boxSeq($1,boxDelay1()); }
-                | infixexp DOT ident        { $$ = boxAccess($1,$3); }
+                | infixexp DOT ident        { $$ = boxAccess($1,$3); setUseProp($$, FAUSTfilename, FAUSTlineno); }
 
                 | infixexp AND infixexp     { Tree p = boxPar($1,$3); $$ = boxSeq(p, boxAND()); }
                 | infixexp OR infixexp      { Tree p = boxPar($1,$3); $$ = boxSeq(p, boxOR()); }
@@ -597,7 +597,7 @@ primitive       : INT                           { $$ = boxInt(str2int(FAUSTtext)
                 | HIGHEST                        { $$ = boxHighest(); }
 
                 | ident                          { $$ = $1; setUseProp($1, FAUSTfilename, FAUSTlineno);}
-                | SUB ident                      { Tree z = boxInt(0); Tree p = boxPar(z,$2); $$ = boxSeq(p, boxSub()); }
+                | SUB ident                      { setUseProp($2, FAUSTfilename, FAUSTlineno); Tree z = boxInt(0); Tree p = boxPar(z,$2); $$ = boxSeq(p, boxSub()); }
 
                 | LPAR expression RPAR            { $$ = $2; }
                 | LAMBDA LPAR params RPAR DOT LPAR expression RPAR
@@ -641,7 +641,7 @@ primitive       : INT                           { $$ = boxInt(str2int(FAUSTtext)
                 | foutputs                      { $$ = $1; }
                 ;
 
-ident           : IDENT                         { $$ = boxIdent(FAUSTtext); setUseProp($$, FAUSTfilename, FAUSTlineno);  }
+ident           : IDENT                         { $$ = boxIdent(FAUSTtext); }
                 ;
 
 name            : IDENT                         { $$ = tree(FAUSTtext); setUseProp($$, FAUSTfilename, FAUSTlineno);  }
