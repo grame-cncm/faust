@@ -81,6 +81,9 @@ class ConstantPropagationAlgebra final : public TransformAlgebra {
         if (r.out != orig && isSigDelay(r.out, x, d)) {
             return o(normalizeDelayTerm(x, d));
         }
+        if (r.out != orig) {
+            if (Tree fir = undelayedSource(r.out)) return o(fir);
+        }
         if (Tree b = selectedBranch(r.out)) return o(b);
         return o(numericFrame(r.out));
     }
@@ -127,6 +130,23 @@ class ConstantPropagationAlgebra final : public TransformAlgebra {
         }
         if (hasSideEffect(first ? s1 : s0)) return nullptr;
         return first ? s0 : s1;
+    }
+
+    // FIR[x@n, c0, c1, ...] is FIR[x, 0, ..., 0, c0, c1, ...], n null coefficients added. The
+    // normal form gathers the taps x@k of a source x, but a delay whose amount becomes a
+    // constant after it was written is still the source of its FIR : a nested delay, which the
+    // backends do not expect (a fixed delay is read in the line of x and has no line of its own).
+    static Tree undelayedSource(Tree sig)
+    {
+        tvec fir;
+        Tree x, d;
+        int  n;
+        if (!isSigFIR(sig, fir) || !isSigDelay(fir[0], x, d) || !isSigInt(d, &n) || n < 0) {
+            return nullptr;
+        }
+        fir[0] = x;
+        fir.insert(fir.begin() + 1, n, sigInt(0));
+        return sigFIR(fir);
     }
 
     // The generic frame: rules valid FOR ALL binary operators, driven by the op
