@@ -44,6 +44,16 @@ check-sr-adapter-long-block:
 	  done; \
 	done; exit $$status
 
+.PHONY: check-sr-adapter-timestamp
+check-sr-adapter-timestamp:
+	@set -eu; status=0; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+	for precision in float double; do \
+	  $(CXX) $(CXXFLAGS) -std=c++11 -ffp-contract=off -DFAUSTFLOAT=$$precision \
+	    -I"$(ARCH)" sr-adapter-timestamp.cpp -o "$$tmp/test"; \
+	  echo "Sample-rate adapter timestamps ($$precision)"; \
+	  "$$tmp/test" || status=1; \
+	done; exit $$status
+
 .PHONY: check-combiner-control
 check-combiner-control:
 	@set -eu; status=0; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
